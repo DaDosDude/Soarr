@@ -1,0 +1,152 @@
+# API notes per service
+
+Verify against the real server before relying on a field; versions differ. Dos's stack: NZBGet, qBittorrent (≥ 5.2),
+Sonarr, Radarr, Prowlarr, Bazarr on a Ugreen NAS.
+
+## Sonarr (v3 and v4: `/api/v3`)
+
+| Purpose | Call |
+|---|---|
+| Status / version | `GET /api/v3/system/status` (`appName`, `version`) |
+| Health | `GET /api/v3/health` → `[{type: warning|error, message}]` |
+| Queue count | `GET /api/v3/queue/status` → `totalCount`, `errors`, `warnings` |
+| Queue | `GET /api/v3/queue?page=1&pageSize=100&includeSeries=true&includeEpisode=true` → `records[]` |
+| Remove from queue | `DELETE /api/v3/queue/{id}?removeFromClient=true&blocklist=false` |
+| Series list | `GET /api/v3/series` (can be large: pass a 60 s timeout) |
+| Series detail | `GET /api/v3/series/{id}`; update `PUT /api/v3/series/{id}` with the full object |
+| Episodes | `GET /api/v3/episode?seriesId={id}` |
+| Monitor episodes | `PUT /api/v3/episode/monitor` `{episodeIds:[…], monitored}` |
+| Calendar | `GET /api/v3/calendar?start=ISO&end=ISO&includeSeries=true` |
+| Wanted | `GET /api/v3/wanted/missing?page=1&pageSize=100&sortKey=airDateUtc&sortDirection=descending&includeSeries=true&monitored=true` |
+| History | `GET /api/v3/history?page=1&pageSize=50&sortKey=date&sortDirection=descending&includeSeries=true&includeEpisode=true` |
+| Lookup | `GET /api/v3/series/lookup?term=` (existing series have `id > 0`) |
+| Add | `POST /api/v3/series` (lookup object + `qualityProfileId`, `rootFolderPath`, `monitored`, `seasonFolder`, `seriesType`, `addOptions{monitor, searchForMissingEpisodes}`) |
+| Profiles / folders | `GET /api/v3/qualityprofile`, `GET /api/v3/rootfolder` |
+| Releases (interactive) | `GET /api/v3/release?episodeId=` or `?seriesId=&seasonNumber=` (slow: 120–180 s timeout) |
+| Grab release | `POST /api/v3/release` `{guid, indexerId}` |
+| Commands | `POST /api/v3/command` `{name: SeriesSearch|SeasonSearch|EpisodeSearch|RefreshSeries|MissingEpisodeSearch, …}` |
+| Delete | `DELETE /api/v3/series/{id}?deleteFiles=false` |
+
+Gotchas:
+- **Sonarr v3 requires `languageProfileId` on add**; v4 dropped language profiles. Fetch
+  `GET /api/v3/languageprofile`; if it returns items, send the first id. Harmless on v4.
+- Images: `images[].url` is local (`/MediaCover/{id}/poster.jpg?lastWrite=…`, Radarr 7: `?h=…`).
+  **Fetch it as `/api/v3/mediacover/{id}/poster.jpg?…&apikey=`**: when the server has
+  "Authentication required: Enabled" (Dos's Radarr), the static `/MediaCover/` path redirects to the
+  login page and ignores `apikey=`; the API route always accepts the key (Sonarr 4 and Radarr 7 checked).
+  Smaller variants: `poster-250.jpg`, `poster-500.jpg`. With a URL base, the path already includes it
+  (`Api.imageUrl` handles that). Lookup results only have `remoteUrl`/`remotePoster`.
+- Release `rejections` are strings in v3; treat objects (`{reason}`) defensively too.
+- Timespans (`timeleft`) look like `"02:03:04"` or `"1.02:03:04"`: `Format.timespan()`.
+
+## Radarr (v3–v5: `/api/v3`)
+
+Same patterns as Sonarr with `movie` instead of `series`:
+- `GET /api/v3/movie`, `/movie/{id}`, `PUT /movie/{id}`, `/movie/lookup?term=`, `POST /movie`
+  (`qualityProfileId`, `rootFolderPath`, `monitored`, `minimumAvailability`, `addOptions{searchForMovie}`)
+- Queue: `includeMovie=true`. Calendar returns movies that have any of `inCinemas`, `digitalRelease`,
+  `physicalRelease` in range; Soarr lists each date in range as its own row. These are calendar dates sent as
+  UTC midnight: use the date part as it is (converting to local time moves them a day west of UTC), and ask the
+  server one day wider on both sides (`Arr.calendar`).
+- Commands: `MoviesSearch {movieIds}`, `RefreshMovie {movieIds}`.
+- Releases: `GET /api/v3/release?movieId=`.
+- `/wanted/missing` exists only in newer Radarr; for "missing", filter the movie list on
+  `monitored && !hasFile && isAvailable`.
+
+## Prowlarr (`/api/v1`)
+
+- `GET /api/v1/system/status`, `GET /api/v1/indexer`, `GET /api/v1/indexerstatus` (`disabledTill`)
+- Test: `POST /api/v1/indexer/test` (full indexer object); `POST /api/v1/indexer/testall`
+- Enable/disable: `PUT /api/v1/indexer/{id}` with full object
+- Search: `GET /api/v1/search?query=…&type=search&limit=100` (slow, long timeout)
+- Grab: `POST /api/v1/search` `{guid, indexerId}` → sent to Prowlarr's download client
+
+## Bazarr (`/api`, header `X-API-KEY`, case-insensitive)
+
+- `GET /api/system/status` → `data.bazarr_version`
+- `GET /api/badges` → `episodes`, `movies`, `providers`
+- Wanted: `GET /api/episodes/wanted?start=0&length=50`, `GET /api/movies/wanted?start=0&length=50` → `{data, total}`
+- Search all wanted: `PATCH /api/episodes/wanted`, `PATCH /api/movies/wanted`
+- Search one: `PATCH /api/episodes/subtitles?seriesid=&episodeid=&language=&hi=&forced=`,
+  `PATCH /api/movies/subtitles?radarrid=&language=&hi=&forced=`
+
+## SABnzbd (`/api?mode=…`)
+
+`path` passed to `Api.call` is the query string; `apikey` and `output=json` are added.
+- Queue: `mode=queue&start=0&limit=100` → `queue.{slots[], kbpersec, paused, sizeleft, timeleft, noofslots_total}`
+- Pause/resume all: `mode=pause`, `mode=resume`
+- Item: `mode=queue&name=pause|resume|delete&value=<nzo_id>` (`&del_files=1` on delete)
+- Move top: `mode=switch&value=<nzo_id>&value2=0`
+- Speed limit: `mode=config&name=speedlimit&value=<N>K` (verify how to clear on the real version)
+- History: `mode=history&start=0&limit=50`; retry `mode=retry&value=<nzo_id>`; delete `mode=history&name=delete&value=<nzo_id>`
+- Errors come as HTTP 200 with `{status:false, error}`: ApiClient turns that into `ok=false`.
+
+## NZBGet (JSON-RPC `/jsonrpc`, Basic auth)
+
+`Api.call(svc, "POST", "", {method, params}, cb)`; `data` is the `result`.
+- `version`, `status` (`DownloadRate` B/s, `RemainingSizeMB`, `DownloadPaused`, `DownloadLimit`)
+- `listgroups` → `NZBID, NZBName, Status, FileSizeMB, RemainingSizeMB, DownloadedSizeMB, Category, Health`
+- `pausedownload`, `resumedownload`, `rate(limitKB)` (0 = unlimited)
+- `editqueue(Command, Param, IDs)` (v18+ signature): `GroupPause`, `GroupResume`, `GroupMoveTop`,
+  `GroupDelete`, `HistoryRedownload`, `HistoryRetryFailed`, `HistoryDelete`. Answers `false` (not an
+  error) for an unknown command.
+- `listgroups(0)`: `Health`/`CriticalHealth` in per mille; ETA per item = remaining in queue order ÷
+  `DownloadRate` (Soarr computes it, NZBGet doesn't send one). History entries of `Kind: "DUP"` are hidden.
+- `history(false)` → `NZBID, Name, Status ("SUCCESS/ALL", "FAILURE/PAR"…), FileSizeMB, HistoryTime`
+- Errors come as HTTP 200 with `{error:{message}}`: ApiClient turns that into `ok=false`.
+
+## qBittorrent (WebUI API v2)
+
+- Login handled by ApiClient (cookie, `Referer` header set to the base URL for CSRF checks).
+  LAN-whitelisted setups work without login.
+- **Login reply changed in 5.2.0**: up to 5.1 `200 "Ok."` / `200 "Fails."`; from 5.2 `204` (empty body)
+  on success and `401 "Unauthorized"` on bad credentials. `403` = IP banned after too many failures.
+  Session cookie may be named `QBT_SID_<port>` (the cookie jar doesn't care). ApiClient accepts both.
+  5.2 also adds API keys (not supported yet).
+- `GET /api/v2/app/version` (plain text), `GET /api/v2/app/webapiVersion` (plain text)
+- `GET /api/v2/torrents/info?filter=all&sort=added_on&reverse=true`
+- `GET /api/v2/transfer/info` → `dl_info_speed`, `up_info_speed`
+- **qBittorrent 5 (WebAPI ≥ 2.11) renamed pause/resume to stop/start**
+  (`/torrents/stop`, `/torrents/start`; filter `stopped` instead of `paused`; states `stoppedDL/UP`).
+  Detect via `webapiVersion`.
+- `POST /api/v2/torrents/delete` `{hashes, deleteFiles: "true"|"false"}`, `/torrents/recheck`
+- `hashes=all` targets every torrent
+- Alt speed: `POST /api/v2/transfer/toggleSpeedLimitsMode`, state `GET /api/v2/transfer/speedLimitsMode`
+- Add: `POST /api/v2/torrents/add` as **multipart** (`{__multipart: true, urls: magnet}`)
+- Download limit: `POST /api/v2/transfer/setDownloadLimit` `{limit: bytesPerSec}` (0 = unlimited);
+  the current one is `dl_rate_limit` in `/transfer/info`.
+- `speedLimitsMode` answers plain `1`/`0` (ApiClient parses it as a JSON number).
+- `/torrents/add` answers `200 "Fails."` when nothing was added; Soarr treats that as an error.
+  v5 option `stopped=true`, v4 `paused=true`. `urls` takes several links separated by newlines.
+- `eta` 8640000 = unknown/infinite.
+
+### Cover / interactive search (Sonarr 4, Radarr 7)
+- Latest imports: `GET /api/v3/history?eventType=3&sortKey=date&sortDirection=descending&includeSeries=true`
+  (Radarr: `includeMovie=true`); 3 = downloadFolderImported in both. Records carry the series/movie with images.
+- `/api/v3/release` returns everything at once; filtering (approved, quality, size, protocol, indexer) and
+  sorting are done on the device (`Arr.filterReleases/sortReleases`).
+- Size limits (interactive search switch "Quality settings", next to the "Max size" slider; sizes in
+  GB = 1024³ bytes, like `Format.bytes`). The server applies two checks, Soarr uses the lower:
+  - `GET /qualitydefinition` → `minSize/maxSize/preferredSize` in MiB per minute of runtime
+    (`maxSize: null` = no limit). Limit = maxSize × 1048576 × runtime × episodes (season pack: episodes
+    in the season; Radarr: 1). Runtime 0 → no limit from this check. Server rejection: "too large".
+  - `GET /config/indexer` → `maximumSize` in MiB for the whole release, 0 = none (Settings → Indexers →
+    Maximum Size; Dos: Sonarr 5000, Radarr 8000). Rejection: "6.7 GB is too big, maximum size is 4.9 GB".
+  The release line shows "server max X" only with the switch on or when the release is over it.
+- Edit: `PUT /series/{id}` / `PUT /movie/{id}` with the full object; `?moveFiles=true` when `path` changed.
+
+## TMDB (Discover, opt-in only)
+
+- Only via `ApiClient::sendTmdb` (`Api.call({type: "tmdb"}, "GET", path)`), refused unless Settings →
+  "Discover online" is on and a key is there (Soarr's built-in key from `tmdb.key`, or the user's own). GET only. Base `https://api.themoviedb.org/3`
+  (`SOARR_TMDB_URL` overrides it for tests).
+- Key: a v3 API key goes in `api_key=`; a v4 read access token (JWT, three dot-separated parts) as
+  `Authorization: Bearer`. Errors: `{status_code, status_message}`, shown as "TMDB: <status_message>".
+- Lists: `/trending/{movie|tv}/week`, `/{movie|tv}/popular`, `/{movie|tv}/top_rated`; coming soon:
+  `/discover/movie?sort_by=popularity.desc&primary_release_date.gte=<today>` (tv: `first_air_date.gte`).
+  `page` (20 per page, `total_pages`), `language=en-US` from the phone's locale.
+  Posters: `https://image.tmdb.org/t/p/w342<poster_path>` (grid size).
+- Adding goes through the user's server: Radarr `/movie/lookup?term=tmdb:<id>`, Sonarr 4
+  `/series/lookup?term=tmdb:<id>` (verified on Dos's Sonarr 4.0.20); a result with `id` is in the library.
+  Library items carry `tmdbId` (Radarr always; Sonarr 4 for most series) for marking.
+

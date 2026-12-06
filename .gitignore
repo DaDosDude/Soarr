@@ -1,0 +1,17 @@
+build*/
+RPMS/
+*.o
+moc_*
+Makefile
+.qmake.stash
+*.pro.user*
+harbour-soarr
+!harbour-soarr.pro
+!harbour-soarr.desktop
+# TMDB key (built in from here; never in git)
+tmdb.key
+TMDB key.txt
+documentation.list
+.sfdk/
+android/linkhelper/build/
+__pycache__/

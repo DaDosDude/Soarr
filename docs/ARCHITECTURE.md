@@ -1,0 +1,198 @@
+# Architecture
+
+## Layers
+
+```
+QML pages ──► Logic.js (per-type knowledge) ──► Api.call()  [C++ ApiClient] ──► HTTP
+    │                                                  ▲
+    └──► Services (C++ ServiceManager) ── SecretStore ─┘ (service map incl. decrypted secrets)
+```
+
+- **C++ owns transport and storage**: auth, cookies, SSL, timeouts, JSON parsing, encrypted settings.
+- **QML/JS owns API semantics**: which endpoint, which fields, how to render. Endpoints live in the page
+  that uses them, or in `Logic.js` when shared (connection test, dashboard summary).
+
+## Service map
+
+`Services.get(id)` returns:
+
+```js
+{ id, type, name, url, apiKey, username, password, insecure, outside }
+```
+
+`type` ∈ `sonarr radarr prowlarr bazarr sabnzbd nzbget qbittorrent`.
+`url` is normalised on save (scheme added, trailing slash removed) and includes any URL base
+(`https://host/sonarr`).
+
+Type metadata exists in two places on purpose; keep them in sync:
+- C++ `ServiceManager::serviceTypes()`: label, category, auth kind (`apikey`/`userpass`), example URL (dialog)
+- `Logic.js types`: label, category, API prefix, entry page
+
+## ApiClient
+
+`Api.call(service, method, path, body, callback, timeoutMs = 30000)`
+
+| type | URL | auth | body |
+|---|---|---|---|
+| sonarr, radarr, prowlarr, bazarr | `url + path` | `X-Api-Key`; optional `Authorization: Basic` (proxy) | Map/List → JSON |
+| sabnzbd | `url/api?<path>&apikey=..&output=json` | apikey query; optional Basic | none, all in query |
+| nzbget | `url/jsonrpc`, always POST | Basic (username/password) | `{method, params}`; callback `data` = `result` |
+| qbittorrent | `url + path` | Cookie `SID`; on 401/403 logs in at `/api/v2/auth/login`, retries once | Map → form-urlencoded; `{__multipart: true, …}` → multipart |
+
+Callback `(ok, status, data, error)`:
+- `ok`: network OK and HTTP 2xx; additionally no NZBGet `error` and no SABnzbd `status:false`
+- `data`: parsed JSON (JS object/array) or raw string when not JSON (qBit often returns plain text)
+- `error`: readable message (server `message`/`error`, or mapped network error); empty when ok
+
+Form keys starting with `__` are control flags and never sent.
+Form values are strictly percent-encoded (QUrlQuery would leave `+`, which servers decode as a space).
+
+`Api.imageUrl(service, path)`: absolute URL with `apikey=` appended; handles *arr image paths that already
+contain the URL base; absolute `http(s)` URLs pass through unchanged.
+
+## Storage
+
+`~/.config/harbour-soarr/harbour-soarr/services.conf` (INI array `services`).
+`apiKey` and `password` stored as `v1:<base64(nonce|ciphertext|hmac)>`, key = 32 random bytes in `~/.local/share/harbour-soarr/harbour-soarr/secret.key` (0600, outside the config dir). Not machine-id: Sailjail hides it (see KNOWN-PITFALLS). Blobs from the old machine-id key are still read and re-encrypted on load.
+Tampered, copied to another device or key file lost → decrypt returns empty, a warning is logged, the stored ciphertext is kept as-is until the user re-enters the secret (a failed decrypt never wipes it).
+Protects against casual reads and backups, not against root on the same device.
+
+## SSL
+
+Per-service `insecure` flag:
+- `ApiClient` ignores SSL errors for that service's replies
+- `NetworkFactory` (QML images) ignores SSL errors for hosts in `ServiceManager::isInsecureHost()`
+
+## Home and outside address
+
+Per-service optional `outside` address: a host (`nas.internal`, `host:port`: same scheme, port and URL base as
+`url`) or a full URL (`ServiceManager::outsideBase()`). Without one, nothing below happens.
+With one, `ApiClient::route()` picks per request, by reachability (never by guessing from address ranges, so it
+works for `.local` names, DNS names and IPs, servers on other VLANs, VPNs that do or don't route the home LAN):
+- `.local` name known (looked up, or remembered in `network.conf`) on a network the phone is on now: home, no wait.
+- otherwise a check: mDNS lookup (2 s), then a TCP connect to the home address (2 s). Answers: home for 60 s
+  (then checked again, milliseconds at home). Nothing: away.
+- away: straight to the outside address; home is re-checked in the background every 30 s.
+- a request to the home address that can't connect (refused, unreachable, timeout ≤ 30 s): away, resent outside.
+State is per `host:port` of the home URL (`m_reach`), so services on one server share the check.
+`imageUrl()` builds poster URLs on the outside address while away. The outside host also counts for `insecure`.
+
+## Discover and navigation
+
+- `DashboardPage` (services overview) is always the first page. With "Discover online (TMDB)" on, it attaches
+  `arr/DiscoverPage.qml` to its right (`syncDiscover()` on Active and on `Services.prefsChanged`); off: detached.
+  Pushing a service page drops the attached page; it is attached again when the overview is active.
+- Start page (`Services.startPage`): "dashboard", "calendar", "discover", "service:<id>". `app.openStart()`
+  pushes it on top of the overview; "discover" goes forward to the attached page (`app.goDiscover` /
+  `app.showDiscover()`, also after the welcome dialog). Switching Discover on makes it the start page if the
+  start page was the overview; off moves it back.
+- `DiscoverPage`: Movies | Series switch, one `components/DiscoverRow.qml` per list (`Discover.ROWS`). A row
+  keeps its items in a JS array and appends `{idx}` rows to its own ListModel (a new model would jump the
+  sideways row back to the start); it loads the next TMDB page near the end. Marking: `Discover.markOwned` against
+  `app.store.library(...)`; an add goes through `app.store.putItem`, which marks it in every row.
+- TMDB requests only via `ApiClient::sendTmdb` (see API-NOTES, DEVELOPMENT.md privacy rule).
+
+## Adding a service type
+
+1. `ServiceManager::serviceTypes()`: add entry
+2. `Logic.js types`: add entry; implement `test()` and `summary()` cases
+3. New auth pattern → branch in `ApiClient::send()`
+4. Mock endpoints in `tests/mock_server.py`, cases in `tests/api_test.qml`
+5. Pages in `qml/pages/<type>/`; point `Logic.js types[type].page` at the entry page
+   (relative to `qml/pages/`, e.g. `"arr/ArrHomePage.qml"`)
+
+## Adding a page
+
+- `Page { property var service; allowedOrientations: Orientation.All }`
+- Load in `Component.onCompleted`; poll with a `Timer` gated on page and app being active
+- Load errors → `ViewPlaceholder`; action results → `app.notify(text)`, or pass `app.report(okText)`
+  as the callback of a fire-and-forget action (shows okText or the error)
+- Push children with `pageStack.push(Qt.resolvedUrl("X.qml"), { service: page.service, … })`
+- Data shown on more than one page lives in `app.store` (see below): pages bind to it and write through
+  it. `needsReload` on a parent page (reload in `onStatusChanged` when it becomes active again) is only
+  left for SeasonPage → SeriesDetailPage
+
+## Sonarr / Radarr pages (`qml/pages/arr/`)
+
+One set of pages for both, branching on `Arr.isSonarr(service)`; endpoints and payloads live in `Arr.js`.
+
+```
+Dashboard ─► MediaListPage (gallery/list) ─► SeriesDetailPage ─► SeasonPage ─► ReleasesPage
+               │  ⇢ ArrHomePage           └─► MovieDetailPage ─────────────► ReleasesPage
+               │    (attached: swipe left)  ├─► QueuePage (5 s poll)  ├─► WantedPage (paged)
+               │                            ├─► HistoryPage (paged)   └─► AddMediaPage
+               └─► AddMediaPage ─► MediaOptionsDialog (also Edit… on detail pages)
+```
+
+- Tapping Sonarr/Radarr opens the library directly. `ArrHomePage` (version, health, queue count,
+  queue/wanted/history/add, search all missing, edit service) is `pushAttached` on first activation.
+  On service removal MediaListPage pops back to the page below it (the Dashboard).
+- MediaListPage shows a poster gallery (`SilicaGridView`, 3+ columns, badge from `Arr.badge`) or, with one
+  column, a list; the choice is stored via `Services.setting("arrLibraryView")`.
+- Shared state: `app.store` (`components/ArrStore.qml`) holds per service the queue count and the
+  library. Dashboard, overview, library and queue page bind to it; detail/add pages `putItem`/`removeItem`;
+  every action calls `touched(service)` (queue count refreshed now, after 3 s and after 10 s; Dashboard row
+  refreshed). Reopening a library shows the cached list and reloads it quietly if older than 30 s.
+  Data of removed or re-pointed services is dropped (`prune`).
+- Delete and add use a Dialog for the options only; the page underneath sends the request.
+- Interactive search (`ReleasesPage`) uses a 180 s timeout: the server asks every indexer.
+
+## Magnet links, torrent and NZB files from other apps
+
+Sailfish: browser tap on a magnet link, or a `.torrent` / `.nzb` opened from the downloads (MimeType
+`application/x-bittorrent`, `application/x-nzb`) → libcontentaction → D-Bus `harbour.soarr.openUrl(uris)` (X-Maemo-* keys in the
+.desktop) on `harbour-soarr.harbour-soarr` `/harbour_soarr/harbour_soarr` (`src/appservice.*`; Sailjail starts
+Soarr via `ExecDBus` if needed; `org.freedesktop.Application` is served there too) →
+`LinkHandler` (context property `Links`) keeps magnet links and `.torrent` / `.nzb` paths (file:// URLs become
+paths) → `app.openLinks()` in `harbour-soarr.qml` splits them (`Qbit.isNzb`): torrents to qBittorrent, NZBs to
+NZBGet. An open add dialog of that kind (`downloader`) takes them (`addLinks`); else that downloader's page
+(picker if several services, a notice if none) opens with `AddTorrentDialog` / `AddNzbDialog` prefilled. A second start
+from the command line forwards its links to the running instance and exits.
+
+Android apps (AppSupport, e.g. Firefox): Android only hands a link to an app inside AppSupport that claims it.
+`android/linkhelper` (Android APK, installed by hand, not part of the RPM) claims `magnet:` and
+`application/x-bittorrent` / `application/x-nzb` and passes the link explicitly to Jolla's browser stub
+`com.jolla.nativeapp.browser/com.jolla.nativeapp.NativeAppLauncher`; with `android/linkhelper/30-soarr.conf`
+(`NativeCalls=magnet;…`) in /etc/appsupport.conf.d the stub calls `harbour.soarr.openUrl` directly → the
+path above. A `.torrent` travels as a magnet link that also carries the file
+(`x.soarr.torrent=<base64url>`, up to 512 KB), an `.nzb` likewise compressed (`x.soarr.nzb`, qCompress format:
+4-byte big-endian size + zlib, up to ~700 KB packed). Larger files (an intent carries ~1 MB) go by their Android
+path (`x.soarr.android=/storage/emulated/0/…`); `LinkHandler` maps that to `~/android_storage/…` (Downloads
+permission); a larger public torrent without a path goes as a plain magnet link.
+
+`Qbit.sortLinks()` splits what arrives into links (magnet / URL, into the text field), torrent files
+(`{name, path}` or `{name, data}`) and NZBs (`{name, path}` or `{name, zdata}`); `Qbit.add` sends torrent files as
+multipart `torrents` parts, `Nzbget.append` puts `{__upload: file}` in its params; `ApiClient` reads the file from
+disk or decodes it (64 MB cap) and sends the bytes (NZBGet: base64 in the JSON). Uploading the file, not a magnet link, keeps private torrents
+private (a magnet link has no private flag, so qBittorrent would use DHT).
+
+## Downloader pages (`qml/pages/download/`)
+
+- `NzbgetPage` (queue, 3 s poll) → `NzbgetHistoryPage`; `QbittorrentPage` (3 s poll) → `AddTorrentDialog`.
+  API semantics in `js/Nzbget.js` and `js/Qbit.js`; speed-limit choices in `Format.speedLimitChoices()`,
+  picked on an `OptionPage`.
+- Polled lists keep a `ListModel` of ids synced in place with `js/Rows.js` (`Rows.sync(model, ids)`);
+  delegates read their data from a `byId`/`byHash` map. Never reassign the model on a timer.
+- Actions end with `app.store.touched(service)`: for downloaders that only refreshes the Dashboard row.
+- qBittorrent: `webapiVersion` once per page → `v5` (stop/start) or v4 (pause/resume); labels follow.
+
+## Tests
+
+- `tests/run_api_tests.sh`: ApiClient, SecretStore, mDNS, Logic.js, Arr.js against `tests/mock_server.py`
+  (+ `mock_arr.py`, shapes copied from real Sonarr 4 / Radarr 7 responses). `GET /__log` returns the
+  requests the mock received, to check query strings and bodies.
+- `tests/run_page_tests.sh`: `page_harness.cpp` loads `harbour-soarr.qml` with stub Silica modules
+  (`tests/qmlstub`) and runs `page_steps.js`; any QML warning, JS error or `EXPECT FAILED` fails.
+  `STEPS=tests/page_steps_readonly.js` with `SOARR_TEST_SONARR/RADARR="url|key"` walks real servers.
+
+## Planned page structure (phases 3–4)
+
+```
+qml/pages/arr/        ArrHomePage, MediaListPage, SeriesDetailPage, SeasonPage, MovieDetailPage,
+                      ReleasesPage, QueuePage, CalendarPage, WantedPage, HistoryPage,
+                      AddMediaPage, MediaOptionsDialog    (shared by Sonarr and Radarr via `isSonarr`)
+qml/pages/download/   NzbgetPage, NzbgetHistoryPage, QbittorrentPage, AddTorrentDialog (done);
+                      SabnzbdPage, SabnzbdHistoryPage (later, on request)
+qml/pages/prowlarr/   ProwlarrPage, ProwlarrSearchPage
+qml/pages/bazarr/     BazarrPage
+```

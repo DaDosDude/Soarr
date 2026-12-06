@@ -1,0 +1,394 @@
+import QtQuick 2.0
+import "../qml/js/Logic.js" as Logic
+import "../qml/js/Arr.js" as Arr
+import "../qml/js/Format.js" as Format
+import "../qml/js/Nzbget.js" as Nzbget
+import "../qml/js/Qbit.js" as Qbit
+import "../qml/js/Discover.js" as Discover
+Item {
+  property int pending: 0
+  function done(n, ok, msg) { console.log("RESULT", n, ok, msg); pending--; if (pending===0) Qt.quit() }
+  // Runs fn(finish) where finish(ok, msg) records the result.
+  function run(n, fn) { pending++; fn(function(ok, msg) { done(n, ok, msg === undefined ? "" : msg) }) }
+  Component.onCompleted: {
+    var base="http://127.0.0.1:8765"
+    var tests = [
+      ["sonarr ok", {type:"sonarr",url:base,apiKey:"k1"}, "test"],
+      ["sonarr badkey", {type:"sonarr",url:base,apiKey:"bad"}, "test"],
+      ["sonarr summary", {type:"sonarr",url:base,apiKey:"k1"}, "summary"],
+      ["sab ok", {type:"sabnzbd",url:base,apiKey:"sab"}, "summary"],
+      ["sab bad", {type:"sabnzbd",url:base,apiKey:"x"}, "test"],
+      ["nzbget", {type:"nzbget",url:base,username:"u",password:"p"}, "test"],
+      ["qbit relogin", {type:"qbittorrent",url:base,username:"admin",password:"p+ss w&rd"}, "summary"],
+      ["qbit52 relogin", {type:"qbittorrent",url:base,username:"v52",password:"p+ss w&rd"}, "summary"],
+      ["qbit52 badpw", {type:"qbittorrent",url:base,username:"v52",password:"nope"}, "summary"],
+      ["unreachable", {type:"radarr",url:"http://127.0.0.1:1",apiKey:"k"}, "test"],
+      ["mdns summary", {type:"sonarr",url:"http://mock.local:8765",apiKey:"k1"}, "summary"],
+      ["mdns qbit", {type:"qbittorrent",url:"http://MOCK.local:8765",username:"admin",password:"p+ss w&rd"}, "summary"],
+      ["mdns missing", {type:"sonarr",url:"http://nope.local:8765",apiKey:"k1"}, "test"],
+      // remembered address, used because a local network (lo) contains it; no mDNS answer needed
+      ["mdns remembered", {type:"sonarr",url:"http://remembered.local:8765",apiKey:"k1"}, "summary"],
+      // remembered address refuses (another network with the same range): forgotten, lookup, outside address
+      ["mdns moved", {type:"sonarr",url:"http://moved.local:8765",outside:"127.0.0.1",apiKey:"k1"}, "summary"],
+      // remembered address on no current network: not used; nothing answers, no outside address
+      ["mdns elsewhere", {type:"sonarr",url:"http://elsewhere.local:8765",apiKey:"k1"}, "test"],
+      // outside address as a host (same port), as a full URL (other port), and for qBittorrent's login
+      ["mdns outside-host", {type:"sonarr",url:"http://gone1.local:8765",outside:"127.0.0.1",apiKey:"k1"}, "summary"],
+      ["mdns outside-url", {type:"sonarr",url:"http://gone2.local:9999",outside:"http://127.0.0.1:8765/",apiKey:"k1"}, "summary"],
+      // other setups: IP that refuses, IP that never answers (not routed through the VPN), DNS name that
+      // doesn't resolve, and a home address that answers (its broken outside address is never used)
+      ["away ip-refused", {type:"sonarr",url:"http://127.0.0.1:1",outside:"http://127.0.0.1:8765",apiKey:"k1"}, "summary"],
+      ["away ip-silent", {type:"sonarr",url:"http://10.255.255.1:8989",outside:"http://127.0.0.1:8765",apiKey:"k1"}, "summary"],
+      ["away dns", {type:"radarr",url:"http://soarr-test.invalid:7878",outside:"http://127.0.0.1:8765",apiKey:"k1"}, "summary"],
+      ["home ip", {type:"sonarr",url:base,outside:"http://127.0.0.1:1",apiKey:"k1"}, "summary"],
+      ["mdns outside-qbit", {type:"qbittorrent",url:"http://gone3.local:8765",outside:"127.0.0.1",username:"admin",password:"p+ss w&rd"}, "summary"]
+    ]
+    pending = tests.length
+    tests.forEach(function(t){ Logic[t[2]](Api, t[1], function(ok,msg,spd){ done(t[0], ok, msg + (spd!==undefined?" spd="+spd:"")) }) })
+    console.log("IMG", Api.imageUrl({url:"http://h/sonarr",apiKey:"k"}, "/sonarr/MediaCover/1/poster.jpg?lastWrite=1"))
+    arrTests(base)
+  }
+
+  function arrTests(base) {
+    var son = {type:"sonarr",url:base,apiKey:"k1"}, rad = {type:"radarr",url:base,apiKey:"k1"}
+    run("arr library-sonarr", function(f) { Arr.loadLibrary(Api, son, function(ok, st, d) { f(ok && d.length === 2, d.length) }) })
+    run("arr library-radarr", function(f) { Arr.loadLibrary(Api, rad, function(ok, st, d) { f(ok && d.length === 3, d.length) }) })
+    run("arr episodes", function(f) { Arr.loadEpisodes(Api, son, 1, function(ok, st, d) { f(ok && d.length === 4, d.length) }) })
+    run("arr season-monitor", function(f) {
+      Arr.loadItem(Api, son, 1, function(ok, st, s) {
+        if (!ok) return f(false, "load")
+        Arr.setSeasonMonitored(Api, son, s, 1, false, function(ok2, st2, d) {
+          f(ok2 && d.seasons[1].monitored === false && s.seasons[1].monitored === true, "copy, not mutated")
+        })
+      })
+    })
+    run("arr episode-monitor", function(f) { Arr.setEpisodesMonitored(Api, son, [101, 102], false, function(ok) { f(ok) }) })
+    run("arr command", function(f) { Arr.searchItem(Api, rad, 2, function(ok, st, d) { f(ok && d.name === "MoviesSearch", d && d.name) }) })
+    run("arr releases", function(f) {
+      Arr.releases(Api, son, {episodeId: 103}, function(ok, st, d) {
+        var r = Arr.rejections(d[1])
+        f(ok && d.length === 2 && r.join("|") === "Quality not wanted|Too old", r.join("|"))
+      })
+    })
+    run("arr grab", function(f) { Arr.grab(Api, son, {guid: "g1", indexerId: 4}, function(ok, st, d) { f(ok && d.guid === "g1") }) })
+    run("arr queue", function(f) {
+      Arr.queue(Api, son, function(ok, st, d) { f(ok && Arr.queueTitle(son, d.records[0]) === "The Expanse S01E03", ok && Arr.queueTitle(son, d.records[0])) })
+    })
+    run("arr queue-radarr", function(f) {
+      Arr.queue(Api, rad, function(ok, st, d) { f(ok && Arr.queueTitle(rad, d.records[0]) === "Arrival", ok && Arr.queueTitle(rad, d.records[0])) })
+    })
+    run("arr wanted-sonarr", function(f) {
+      Arr.wanted(Api, son, 1, function(ok, recs, total) { f(ok && recs.length === 1 && !Arr.hasMore(1, total, recs.length), total) })
+    })
+    run("arr wanted-radarr", function(f) {
+      Arr.wanted(Api, rad, 1, function(ok, recs) { f(ok && recs.length === 1 && recs[0].title === "Arrival", recs.length) })
+    })
+    run("arr history", function(f) {
+      Arr.history(Api, son, 1, function(ok, recs) { f(ok && recs.length === 2 && Arr.historyLabel(recs[1].eventType) === "Download failed") })
+    })
+    run("arr add-sonarr", function(f) {
+      Arr.addOptions(Api, son, function(ok, o, err) {
+        if (!ok) return f(false, err)
+        Arr.lookup(Api, son, "sev erance", function(ok2, st, res) {
+          if (!ok2) return f(false, "lookup")
+          var p = Arr.addPayload(son, res[1], {qualityProfileId: o.profiles[0].id, rootFolderPath: o.folders[0].path,
+                                                monitor: "future", search: true})
+          Arr.add(Api, son, p, function(ok3, st3, d) {
+            f(ok3 && d.id === 99 && d.addOptions.monitor === "future" && d.addOptions.searchForMissingEpisodes === true
+              && d.monitored === true && d.languageProfileId === undefined && o.languageProfiles.length === 1, ok3 && JSON.stringify(d.addOptions))
+            run("arr lookup-encoding", function(g) {
+              Api.call(son, "GET", "/__log", null, function(ok4, st4, log) {
+                g(log.some(function(e) { return e.path === "/api/v3/series/lookup" && e.query === "term=sev%20erance" }))
+              })
+            })
+          })
+        })
+      })
+    })
+    run("arr delete-radarr", function(f) {
+      Arr.deleteItem(Api, rad, 2, true, true, function(ok) {
+        Api.call(son, "GET", "/__log", null, function(ok2, st, log) {
+          var hit = log.filter(function(e) { return e.method === "DELETE" && e.path === "/api/v3/movie/2" })
+          f(ok && hit.length === 1 && hit[0].query === "deleteFiles=true&addImportExclusion=true", hit.length && hit[0].query)
+        })
+      })
+    })
+    // pure helpers
+    var movies = [{title:"B",monitored:true,hasFile:false,isAvailable:true},
+                  {title:"A",monitored:true,hasFile:true,isAvailable:true,digitalRelease:"2999-01-01T00:00:00Z"},
+                  {title:"C",monitored:false,hasFile:false,isAvailable:true}]
+    run("arr sort-filter", function(f) {
+      var next = Arr.sortList(rad, movies, "next").map(function(m) { return m.title }).join("")
+      var missing = movies.filter(function(m) { return Arr.matches(rad, m, "missing", "") }).map(function(m) { return m.title }).join("")
+      var search = movies.filter(function(m) { return Arr.matches(rad, m, "all", "a") }).length
+      f(next === "ABC" && missing === "B" && search === 1, next + " " + missing + " " + search)
+    })
+    run("arr payload-v3", function(f) {
+      var p = Arr.addPayload(son, {id: 0, title: "X"}, {qualityProfileId: 1, rootFolderPath: "/tv", monitor: "none", languageProfileId: 3})
+      var m = Arr.addPayload(rad, {title: "Y"}, {qualityProfileId: 1, rootFolderPath: "/m", monitor: false, search: false})
+      f(p.languageProfileId === 3 && p.monitored === false && p.id === undefined && m.monitored === false
+        && m.minimumAvailability === "released" && m.addOptions.searchForMovie === false)
+    })
+    run("arr poster", function(f) {
+      var item = {images: [{coverType: "poster", url: "/radarr/MediaCover/1/poster.jpg?h=abc", remoteUrl: "https://x/y.jpg"}]}
+      var sub = {type: "radarr", url: "http://h/radarr", apiKey: "k"}
+      var small = Arr.poster(Api, sub, item, true), big = Arr.poster(Api, sub, item, false)
+      var remote = Arr.poster(Api, sub, {remotePoster: "https://x/z.jpg", images: []}, true)
+      f(small === "http://h/radarr/api/v3/mediacover/1/poster-250.jpg?h=abc&apikey=k"
+        && big === "http://h/radarr/api/v3/mediacover/1/poster.jpg?h=abc&apikey=k" && remote === "https://x/z.jpg", small)
+    })
+    run("arr badge", function(f) {
+      var bytes = function(n) { return n + "B" }
+      var son = {type: "sonarr"}, rad = {type: "radarr"}
+      var a = Arr.badge(son, {monitored: true, statistics: {episodeFileCount: 9, episodeCount: 9, sizeOnDisk: 21}}, bytes)
+      var b = Arr.badge(rad, {monitored: true, hasFile: false, isAvailable: true}, bytes)
+      var c = Arr.badge(rad, {monitored: true, hasFile: true, sizeOnDisk: 5}, bytes)
+      var r = Arr.rating({ratings: {imdb: {value: 6.83}, tmdb: {value: 6.5}}}) + "|" + Arr.rating({ratings: {votes: 1, value: 8}})
+      f(a.text === "↓ 9/9 · 21B" && a.ok && b.text === "Missing" && !b.ok && c.text === "↓ 5B" && r === "6.8|8.0",
+        a.text + "|" + b.text + "|" + c.text + "|" + r)
+    })
+    run("arr release-filter", function(f) {
+      var l = [{guid: "a", approved: true, size: 3e9, ageHours: 10, protocol: "usenet", indexer: "X", quality: {quality: {name: "WEBDL-1080p"}}},
+               {guid: "b", approved: false, size: 1e9, ageHours: 2, protocol: "torrent", indexer: "Y", seeders: 50, quality: {quality: {name: "HDTV-720p"}}},
+               {guid: "c", approved: true, size: 9e9, ageHours: 5, protocol: "torrent", indexer: "Y", seeders: 5, quality: {quality: {name: "WEBDL-1080p"}}}]
+      function g(x) { return x.map(function(r) { return r.guid }).join("") }
+      var o = Arr.releaseOptions(l)
+      var res = [g(Arr.filterReleases(l, {approved: "approved"})), g(Arr.filterReleases(l, {maxGb: 4})),
+                 g(Arr.filterReleases(l, {quality: "WEBDL-1080p", protocol: "torrent"})), g(Arr.filterReleases(l, {indexer: "X"})),
+                 g(Arr.sortReleases(l, "preferred")), g(Arr.sortReleases(l, "size")), g(Arr.sortReleases(l, "sizeDesc")),
+                 g(Arr.sortReleases(l, "age")), g(Arr.sortReleases(l, "seeders")),
+                 o.qualities.join(","), o.indexers.join(","), o.protocols.join(",")].join("|")
+      f(res === "ac|ab|c|a|acb|bac|cab|bca|bca|HDTV-720p,WEBDL-1080p|X,Y|torrent,usenet", res)
+    })
+    run("arr size-slider", function(f) {
+      var l = [{guid: "a", size: 3 * Arr.GB, quality: {quality: {id: 3}}}, {guid: "b", size: Arr.GB / 2, quality: {quality: {id: 3}}}]
+      function lim(r) { return 2 * Arr.GB }
+      function g(x) { return x.map(function(r) { return r.guid }).join("") }
+      var n = Arr.RELEASE_SIZES.length
+      var res = [Arr.sizeStep(0), Arr.sizeStep(0.5), Arr.sizeStep(4), Arr.sizeStep(7), Arr.sizeStep(500),
+                 Arr.stepSize(0), Arr.stepSize(n), Arr.stepSize(Arr.sizeStep(15)),
+                 g(Arr.filterReleases(l, {maxGb: 0.5})), g(Arr.filterReleases(l, {useLimits: true, limitOf: lim})),
+                 g(Arr.filterReleases(l, {useLimits: false, limitOf: lim}))].join("|")
+      // 7 GB is nearer to 8 than to 6 on a log scale; 500 GB → the largest step, not "any"
+      var want = [n, 0, Arr.RELEASE_SIZES.indexOf(4), Arr.RELEASE_SIZES.indexOf(8), n - 1, 0.5, 0, 15, "b", "b", "ab"].join("|")
+      f(res === want, res + " != " + want)
+    })
+    run("arr release-limit", function(f) {
+      Arr.qualityLimits(Api, son, function(ok, lim) {
+        var ep = {quality: {quality: {id: 3}}, episodeNumbers: [3], fullSeason: false}
+        var two = {quality: {quality: {id: 3}}, episodeNumbers: [3, 4]}
+        var pack = {quality: {quality: {id: 4}}, fullSeason: true}
+        var uhd = {quality: {quality: {id: 19}}}
+        // Indexer Maximum Size 5000 MiB caps the quality limit; it alone applies without a quality max or runtime
+        var big = 5000 * 1048576
+        var r = [Arr.releaseLimit(ep, lim, 45, 0), Arr.releaseLimit(two, lim, 45, 0), Arr.releaseLimit(pack, lim, 45, 10),
+                 Arr.releaseLimit(uhd, lim, 45, 0), Arr.releaseLimit(ep, lim, 0, 0),
+                 Arr.releaseLimit(ep, {qualities: lim.qualities, maxSize: 0}, 0, 0)].join(",")
+        f(ok && lim.maxSize === big && r === [20 * 1048576 * 45, 20 * 1048576 * 90, big, big, big, 0].join(","), r)
+      })
+    })
+    run("arr recent-imports", function(f) {
+      Arr.recentImports(Api, {type: "sonarr", url: base, apiKey: "k1", id: "s"}, 4, function(list) {
+        var t = list.map(function(x) { return x.title }).join(",")
+        f(t === "The Expanse,Andor" && list[0].poster.indexOf("/api/v3/mediacover/1/poster-250.jpg") > 0, t + " " + (list[0] || {}).poster)
+      })
+    })
+    // TMDB only when allowed, with a key; one chain because the setting is app-wide
+    run("discover tmdb", function(f) {
+      var steps = []
+      Services.setTmdbKey("")
+      Services.onlineDiscover = false
+      Api.call({type: "tmdb"}, "GET", "/tv/popular?page=1", null, function(ok0, st0, d0, err0) {
+        steps.push("off:" + (!ok0 && err0.indexOf("off") >= 0))
+        Services.onlineDiscover = true
+        Api.call({type: "tmdb"}, "GET", "/tv/popular?page=1", null, function(ok1, st1, d1, err1) {
+          steps.push("nokey:" + (!ok1))
+          Services.setTmdbKey(" tk ")
+          // Andor is in the library: marked, still listed (it's still trending)
+          Discover.tmdbItems(Api, "series", "trending", 1, "en-US", [{id: 2, tmdbId: 83867}], function(ok2, items, more) {
+            steps.push("v3:" + (ok2 && items.length === 2 && items[0].inLibrary && items[0].libraryItem.id === 2
+                                && !items[1].inLibrary && more
+                                && items[1].poster === "https://image.tmdb.org/t/p/w342/p1396.jpg"
+                                && items[1].year === 2008 && items[1].rating === "8.5"))
+            Services.setTmdbKey("eyJhbGciOiJIUzI1NiJ9.eyJhdWQiOiJ0ZXN0LXRva2VuLWZvci1zb2Fyci1tb2NrIn0.c2lnbmF0dXJlLXRlc3Q")
+            Discover.tmdbItems(Api, "movies", "trending", 1, "", [{id: 1, tmdbId: 438631}], function(ok3, items3, more3) {
+              steps.push("bearer+movies:" + (ok3 && items3.length === 2 && items3[0].inLibrary
+                                             && items3[1].title === "Blade Runner" && items3[1].year === 1982 && !more3))
+              Services.setTmdbKey("bad")
+              Discover.tmdbItems(Api, "series", "popular", 1, "", [], function(ok4, i4, m4, err4) {
+                steps.push("badkey:" + (!ok4 && err4.indexOf("TMDB: Invalid API key") === 0))
+                Services.setTmdbKey("tk")
+                Discover.tmdbItems(Api, "movies", "upcoming", 1, "", [], function(ok5, i5) {
+                  Discover.tmdbItems(Api, "series", "upcoming", 1, "", [], function(ok6, i6) {
+                    steps.push("upcoming:" + (ok5 && i5.length === 1 && i5[0].date === "2099-05-01"
+                                              && ok6 && i6[0].title === "Soon Show"))
+                    Services.setTmdbKey("")
+                    Services.onlineDiscover = false
+                    f(steps.join(" ").indexOf("false") < 0, steps.join(" ") + " " + err4)
+                  })
+                })
+              })
+            })
+          })
+        })
+      })
+    })
+    run("discover lookup", function(f) {
+      Discover.lookupForAdd(Api, son, 1396, function(ok, s) {
+        Discover.lookupForAdd(Api, son, 83867, function(ok2, s2) {
+          Discover.lookupForAdd(Api, rad, 78, function(ok3, m3) {
+            Discover.lookupForAdd(Api, rad, 5, function(ok4, m4, err4) {
+              f(ok && !s.id && s.title === "Breaking Bad" && ok2 && s2.id === 2 && ok3 && m3.tmdbId === 78 && !m3.id
+                && !ok4 && err4 === "Radarr doesn't know this movie", err4)
+            })
+          })
+        })
+      })
+    })
+    run("arr calendar", function(f) {
+      var day = 86400000, now = new Date(), start = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1)
+      var end = new Date(start.getTime() + 30 * day)
+      Arr.calendar(Api, son, start, end, function(ok, rs, err) {
+        Arr.calendar(Api, rad, start, end, function(ok2, rr, err2) {
+          var all = Arr.mergeCalendar(rs.concat(rr))
+          var t = all.map(function(r) { return r.kind + r.id + ":" + r.state }).join(",")
+          // a movie's release date is a calendar date: "2027-01-05T00:00:00Z" is 5 January in every time zone
+          var m = Arr.calendarRows(rad, [{id: 9, title: "X", digitalRelease: "2027-01-05T00:00:00Z", monitored: true}],
+                                   "2027-01-05", "2027-01-06")
+          f(ok && ok2 && t === "episode203:downloaded,movie3:unaired,episode202:unaired,movie3:unaired"
+            && m.length === 1 && m[0].day === "2027-01-05", t + " " + (err || err2 || ""))
+        })
+      })
+    })
+    run("arr edit-payload", function(f) {
+      var folders = [{path: "/data/tv"}, {path: "/data/tv2/"}]
+      var son = {type: "sonarr"}, rad = {type: "radarr"}
+      var s = {id: 1, title: "X", path: "/data/tv/The Expanse", qualityProfileId: 1, monitored: true, seriesType: "standard", seasonFolder: true}
+      var a = Arr.editPayload(son, s, {qualityProfileId: 4, rootFolderPath: "/data/tv", monitored: false, seriesType: "anime", seasonFolder: false}, folders)
+      var b = Arr.editPayload(son, s, {qualityProfileId: 1, rootFolderPath: "/data/tv2/", monitored: true, seriesType: "standard", seasonFolder: true}, folders)
+      var m = Arr.editPayload(rad, {id: 2, path: "/m/Dune (2021)", rootFolderPath: "/m"}, {qualityProfileId: 2, rootFolderPath: "/m", monitored: true, minimumAvailability: "announced"}, [])
+      var r = [a.moved, a.item.qualityProfileId, a.item.monitored, a.item.seriesType, a.item.seasonFolder, a.item.path,
+               b.moved, b.item.path, m.moved, m.item.minimumAvailability, s.qualityProfileId].join("|")
+      f(r === "false|4|false|anime|false|/data/tv/The Expanse|true|/data/tv2/The Expanse|false|announced|1", r)
+    })
+    run("arr save-item", function(f) {
+      Arr.saveItem(Api, rad, {id: 1, title: "Dune", path: "/m/x"}, true, function(ok) {
+        Api.call(rad, "GET", "/__log", null, function(ok2, st, log) {
+          var hit = log.filter(function(l) { return l.method === "PUT" && l.query === "moveFiles=true" }).pop() || {}
+          f(ok && hit.path === "/api/v3/movie/1" && JSON.parse(hit.body).path === "/m/x", JSON.stringify(hit).slice(0, 120))
+        })
+      })
+    })
+    run("dl nzbget-logic", function(f) {
+      var g = [{NZBID: 1, Status: "DOWNLOADING", FileSizeMB: 100, RemainingSizeMB: 50},
+               {NZBID: 2, Status: "PAUSED", FileSizeMB: 100, RemainingSizeMB: 100},
+               {NZBID: 3, Status: "QUEUED", FileSizeMB: 100, RemainingSizeMB: 100}]
+      var e = Nzbget.etas(g, Nzbget.MB, false)
+      var h = [Nzbget.historyStatus({Status: "SUCCESS/ALL"}).text, Nzbget.historyStatus({Status: "FAILURE/PAR"}).text,
+               Nzbget.historyStatus({Status: "DELETED/MANUAL"}).kind].join("|")
+      var r = [e[1], e[2], e[3], Object.keys(Nzbget.etas(g, Nzbget.MB, true)).length, Nzbget.progress(g[0]), h].join(",")
+      f(r === "50,,150,0,0.5,Completed|Failed (par)|deleted", r)
+    })
+    run("dl nzbget-rpc", function(f) {
+      var n = {type: "nzbget", url: base, username: "u", password: "p"}
+      Nzbget.groups(Api, n, function(ok, st, d) {
+        if (!ok || d.length !== 3) return f(false, "groups " + (d && d.length))
+        Nzbget.edit(Api, n, "NoSuchCommand", [11], function(ok2, st2, d2) {
+          Nzbget.rpc(Api, n, "nosuchmethod", [], function(ok3, st3, d3, err3) {
+            // editqueue answers false for an unknown command; an unknown method is an RPC error
+            f(ok2 && d2 === false && !ok3 && err3 === "Method not found", d2 + " " + err3)
+          })
+        })
+      })
+    })
+    run("dl qbit-logic", function(f) {
+      var t = [{hash: "a", name: "b", state: "downloading", progress: 0.5, size: 2, added_on: 1, dlspeed: 5, upspeed: 0},
+               {hash: "b", name: "A", state: "pausedUP", progress: 1, size: 9, added_on: 3, dlspeed: 0, upspeed: 0},
+               {hash: "c", name: "c", state: "stalledUP", progress: 1, size: 1, added_on: 2, dlspeed: 0, upspeed: 7}]
+      function hs(l) { return l.map(function(x) { return x.hash }).join("") }
+      function fl(k) { return hs(t.filter(function(x) { return Qbit.matches(x, k) })) }
+      var r = [Qbit.isV5("2.11.4"), Qbit.isV5("2.9.3"), Qbit.isV5("3.0"), Qbit.isV5(""),
+               fl("downloading"), fl("seeding"), fl("completed"), fl("stopped"), fl("active"),
+               hs(Qbit.sortList(t, "added")), hs(Qbit.sortList(t, "name")), hs(Qbit.sortList(t, "size")),
+               Format.speedLimitKey(0), Format.speedLimitKey(1000000), Format.speedLimitChoices().labels["0"]].join(",")
+      f(r === "true,false,true,true,a,c,bc,b,ac,bca,bac,bac,0,1048576,Unlimited", r)
+    })
+    run("dl qbit-upload", function(f) {
+      // Torrent files: a path (opened on Sailfish) and the content carried in a magnet link (Android helper)
+      var path = String(Qt.resolvedUrl("data/sample.torrent")).replace(/^file:\/\//, "")
+      var link = "magnet:?xt=urn:btih:9370&dn=Sample+File&tr=http%3A%2F%2Ft&x.soarr.torrent=ZDg6YW5ub3VuY2UxODpodHRwOi8vdC5leGFtcGxlL2E0OmluZm9kNjpsZW5ndGhpNWU0Om5hbWUxMTpTYW1wbGUgRmlsZTEyOnBpZWNlIGxlbmd0aGkxNjM4NGU2OnBpZWNlczIwOmFhYWFhYWFhYWFhYWFhYWFhYWFhZWU"
+      var s = Qbit.sortLinks([" magnet:?xt=urn:btih:plain ", link, path, "magnet:?xt=urn:btih:plain", "https://x/y.torrent", ""])
+      var sorted = s.links.join(",") + "|" + s.files.map(function(x) { return x.name + ":" + (x.path ? "path" : x.data.length) }).join(",")
+      var q = {type: "qbittorrent", url: base, username: "admin", password: "p+ss w&rd"}
+      Qbit.add(Api, q, true, "magnet:?xt=urn:btih:withfiles", s.files, false, function(ok, st, d, err) {
+        Qbit.add(Api, q, true, "", [{name: "gone.torrent", path: "/nonexistent/gone.torrent"}], false, function(ok2, st2, d2, err2) {
+          Qbit.torrents(Api, q, function(ok3, st3, list) {
+            var up = list.filter(function(x) { return x.hash === "f33676dda" }).map(function(x) { return x.name }).sort().join(",")
+            var r = [sorted, ok, up, ok2, err2].join(" ; ")
+            f(r === "magnet:?xt=urn:btih:plain,https://x/y.torrent|Sample File.torrent:167,sample.torrent:path ; true ; Sample File.torrent,sample.torrent ; false ; Can't read gone.torrent", r)
+          })
+        })
+      })
+    })
+    run("mdns outside-flow", function(f) {
+      // First request waits for the 2 s lookup, the next goes straight outside; posters follow
+      var svc = {type: "sonarr", url: "http://gone4.local:8765", outside: "127.0.0.1", apiKey: "k1"}
+      var t0 = Date.now()
+      Api.call(svc, "GET", "/api/v3/system/status", null, function(ok1) {
+        var first = Date.now() - t0, t1 = Date.now()
+        Api.call(svc, "GET", "/api/v3/system/status", null, function(ok2) {
+          var second = Date.now() - t1
+          var img = Api.imageUrl(svc, "/MediaCover/1/poster.jpg")
+          f(ok1 && ok2 && first >= 1500 && first < 4000 && second < 1000
+            && img === "http://127.0.0.1:8765/MediaCover/1/poster.jpg?apikey=k1", [ok1, ok2, first, second, img].join(" "))
+        })
+      })
+    })
+    run("dl nzbget-append", function(f) {
+      // NZB files: a path (opened on Sailfish) and compressed in a magnet link (Android helper); a file that
+      // isn't an NZB is refused by NZBGet (append returns 0)
+      var dir = String(Qt.resolvedUrl("data/")).replace(/^file:\/\//, "")
+      var link = "magnet:?dn=Packed.nzb&x.soarr.nzb=AAAAvXicPc1BDoIwEIXhPadoZi8F3RjTFhfEE-ABKI5Y0w6EKRY5vSEx7L7Fn_dUtQQvPjixG0hDmRcgkLrh4ajXcG9uhzNUJlO0WrEET6zhFeN4kTKllBOm1TrKuyHIuqnlsShOklYLRj2dR8GzfWMXNXAbRo9gFGMfkCLvEvYbkTWUIGgOFqeNpr1aJf-F2cVGyW3XqO3EZD8nSD7s"
+      var uris = [dir + "sample.nzb", link, "magnet:?xt=urn:btih:x", dir + "sample.torrent"]
+      var s = Qbit.sortLinks(uris)
+      var sorted = uris.map(function(u) { return Qbit.isNzb(u) ? "n" : "t" }).join("") + " "
+                   + s.nzbs.map(function(x) { return x.name + ":" + (x.path ? "path" : "zdata") }).join(",")
+                   + " " + s.files.length + s.links.length
+      var q = {type: "nzbget", url: base}
+      Nzbget.categories(Api, q, function(okc, stc, cats) {
+        Nzbget.append(Api, q, s.nzbs[0], "Movies", true, function(ok1, st1, id1) {
+          Nzbget.append(Api, q, s.nzbs[1], "", false, function(ok2, st2, id2) {
+            Nzbget.append(Api, q, s.files[0], "", false, function(ok3, st3, d3, err3) {
+              Nzbget.groups(Api, q, function(okg, stg, groups) {
+                var added = groups.filter(function(g) { return g.NZBID === id1 || g.NZBID === id2 })
+                                  .map(function(g) { return g.NZBName + "/" + g.Category + "/" + g.Status + "/" + g.DupeKey }).join(",")
+                var r = [sorted, cats.join(","), ok1, ok2, added, ok3, err3].join(" ; ")
+                f(r === "nntt sample.nzb:path,Packed.nzb:zdata 11 ; Movies,Series ; true ; true ; "
+                      + "sample/Movies/PAUSED/md5:3dc89c57,Packed//QUEUED/md5:3dc89c57 ; false ; NZBGet could not add sample.torrent", r)
+              })
+            })
+          })
+        })
+      })
+    })
+    run("dl qbit-v4-names", function(f) {
+      // qBittorrent 4 (WebAPI < 2.11) uses pause/resume; the mock is v5 and answers those with 404
+      var q = {type: "qbittorrent", url: base, username: "admin", password: "p+ss w&rd"}
+      Qbit.stop(Api, q, false, ["aaa"], function(ok) {
+        Qbit.remove(Api, q, ["bbb"], true, function(ok2) {
+          Api.call(son, "GET", "/__log", null, function(ok3, st3, log) {
+            var paths = log.filter(function(e) { return e.path.indexOf("/api/v2/torrents/") === 0 })
+                           .map(function(e) { return e.path + " " + e.body }).join("|")
+            f(!ok && ok2 && paths.indexOf("/api/v2/torrents/pause hashes=aaa") >= 0
+              && paths.indexOf("/api/v2/torrents/delete") >= 0 && paths.indexOf("deleteFiles=true") >= 0, paths)
+          })
+        })
+      })
+    })
+    run("format", function(f) {
+      var ok = Format.age(30.5) === "31 h" && Format.age(9000) === "375 d" && Format.runtime(155) === "2 h 35 min"
+               && Format.relativeDate(new Date().toISOString()) === "Today" && Arr.episodeCode(1, 3) === "S01E03"
+      f(ok, Format.age(30.5) + " " + Format.age(9000) + " " + Format.runtime(155))
+    })
+  }
+}

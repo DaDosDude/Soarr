@@ -1,0 +1,23 @@
+[Desktop Entry]
+Type=Application
+X-Nemo-Application-Type=silica-qt5
+Icon=harbour-soarr
+Exec=harbour-soarr
+Name=Soarr
+# Magnet links tapped in the browser and .torrent files opened from the downloads go to qBittorrent,
+# .nzb files to NZBGet. They come over D-Bus (src/appservice.cpp):
+# the link handler calls X-Maemo-Method with the URL (a URL on the command line is refused by the
+# sandbox); org.freedesktop.Application (X-DBusActivatable) serves Activate/Open. When Soarr isn't
+# running, D-Bus starts it through the service file Sailjail generates from ExecDBus.
+# Downloads: read the .torrent / .nzb files (~/Downloads and Android's Download folder).
+MimeType=x-scheme-handler/magnet;application/x-bittorrent;application/x-nzb;
+X-DBusActivatable=true
+X-Maemo-Service=harbour-soarr.harbour-soarr
+X-Maemo-Object-Path=/harbour_soarr/harbour_soarr
+X-Maemo-Method=harbour.soarr.openUrl
+
+[X-Sailjail]
+Permissions=Internet;Downloads
+OrganizationName=harbour-soarr
+ApplicationName=harbour-soarr
+ExecDBus=harbour-soarr

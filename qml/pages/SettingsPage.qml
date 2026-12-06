@@ -1,0 +1,119 @@
+import QtQuick 2.0
+import Sailfish.Silica 1.0
+import "../js/Logic.js" as Logic
+import "../components"
+
+// App-wide settings: start page, online discovery (TMDB) and its key.
+Page {
+    id: page
+    allowedOrientations: Orientation.All
+
+    // "dashboard", "calendar", "discover", "service:<id>"
+    readonly property var startKeys: ["dashboard", "calendar"].concat(Services.onlineDiscover ? ["discover"] : []).concat(
+        Services.services.map(function(s) { return "service:" + s.id }))
+    readonly property var startLabels: {
+        var l = { dashboard: qsTr("Services overview"), calendar: qsTr("Calendar"), discover: qsTr("Discover") }
+        Services.services.forEach(function(s) { l["service:" + s.id] = s.name || Logic.typeLabel(s.type) })
+        return l
+    }
+    property alias tmdbKeyText: keyField.text
+
+    function saveKey() {
+        Qt.inputMethod.commit()
+        if (!keyField.text.trim()) return
+        Services.setTmdbKey(keyField.text)
+        keyField.text = ""
+        keyField.focus = false
+        app.notify(qsTr("TMDB key saved"))
+    }
+
+    SilicaFlickable {
+        anchors.fill: parent
+        contentHeight: column.height + Theme.paddingLarge
+
+        Column {
+            id: column
+            width: parent.width
+
+            PageHeader { title: qsTr("Settings") }
+
+            NavItem {
+                width: parent.width
+                text: qsTr("About Soarr")
+                icon: "image://theme/icon-m-about"
+                onClicked: pageStack.push(Qt.resolvedUrl("AboutPage.qml"))
+            }
+
+            SectionHeader { text: qsTr("Start") }
+            ChoiceButton {
+                id: startButton
+                width: parent.width
+                label: qsTr("Start page")
+                keys: page.startKeys
+                labels: page.startLabels
+                // A removed service: back to the overview
+                value: page.startKeys.indexOf(Services.startPage) >= 0 ? Services.startPage : "dashboard"
+                onPicked: Services.startPage = key
+            }
+
+            SectionHeader { text: qsTr("Discover") }
+            TextSwitch {
+                id: onlineSwitch
+                text: qsTr("Discover online (TMDB)")
+                description: qsTr("Soarr then also talks to TMDB (themoviedb.org) for lists of trending, popular and "
+                                  + "top rated movies and series, and their posters. Off: Soarr only talks to your own "
+                                  + "servers; movie lists then come from your Radarr, and there are no series lists.")
+                automaticCheck: false
+                checked: Services.onlineDiscover
+                onClicked: Services.onlineDiscover = !Services.onlineDiscover
+            }
+
+            Column {
+                width: parent.width
+                visible: Services.onlineDiscover
+
+                Label {
+                    x: Theme.horizontalPageMargin
+                    width: parent.width - 2 * Theme.horizontalPageMargin
+                    wrapMode: Text.Wrap
+                    font.pixelSize: Theme.fontSizeExtraSmall
+                    color: Services.hasTmdbKey ? Theme.secondaryHighlightColor : Theme.errorColor
+                    text: Services.ownTmdbKey ? qsTr("Uses your own TMDB key (saved encrypted).")
+                          : Services.builtinTmdbKey ? qsTr("Uses Soarr's TMDB key: nothing to set up. "
+                                                           + "Optional: your own key instead.")
+                          : qsTr("TMDB needs an API key: free with an account at themoviedb.org, "
+                                 + "under Settings → API. The API key or the read access token both work.")
+                }
+                Item { width: 1; height: Theme.paddingMedium }
+                TextField {
+                    id: keyField
+                    width: parent.width
+                    label: Services.builtinTmdbKey ? qsTr("Own TMDB API key (optional)") : qsTr("TMDB API key")
+                    placeholderText: Services.ownTmdbKey ? qsTr("New TMDB API key") : label
+                    echoMode: TextInput.Password
+                    inputMethodHints: Qt.ImhNoPredictiveText | Qt.ImhNoAutoUppercase | Qt.ImhSensitiveData
+                    EnterKey.enabled: text.trim().length > 0
+                    EnterKey.iconSource: "image://theme/icon-m-enter-accept"
+                    EnterKey.onClicked: page.saveKey()
+                }
+                ButtonLayout {
+                    Button {
+                        text: qsTr("Save key")
+                        enabled: keyField.text.trim().length > 0
+                        onClicked: page.saveKey()
+                    }
+                    Button {
+                        text: qsTr("Remove key")
+                        visible: Services.ownTmdbKey
+                        onClicked: remorse.execute(qsTr("Removing TMDB key"), function() { Services.setTmdbKey("") })
+                    }
+                }
+            }
+
+        }
+
+        VerticalScrollDecorator { }
+    }
+
+    RemorsePopup { id: remorse }
+}

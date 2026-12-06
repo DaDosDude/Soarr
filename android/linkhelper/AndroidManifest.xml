@@ -1,0 +1,53 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Soarr link helper: runs inside Sailfish AppSupport (Android). Claims magnet: links tapped in
+     Android apps (e.g. Firefox), and .torrent / .nzb files opened there, and hands them to Jolla's browser
+     stub, which passes them to the Sailfish side, where they reach Soarr. A .torrent file travels as a
+     magnet link that also carries the file (x.soarr.torrent; NZB compressed: x.soarr.nzb). No UI, no launcher icon, no permissions. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="harbour.soarr.linkhelper"
+    android:versionCode="3"
+    android:versionName="1.2">
+
+    <uses-sdk android:minSdkVersion="24" android:targetSdkVersion="34" />
+
+    <queries>
+        <package android:name="com.jolla.nativeapp.browser" />
+    </queries>
+
+    <application
+        android:label="@string/app_name"
+        android:allowBackup="false"
+        android:hasCode="true">
+        <activity
+            android:name=".Forward"
+            android:exported="true"
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:theme="@android:style/Theme.NoDisplay">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="magnet" />
+            </intent-filter>
+            <!-- .torrent files opened from a browser's downloads or a file manager -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="content" />
+                <data android:scheme="file" />
+                <data android:mimeType="application/x-bittorrent" />
+            </intent-filter>
+            <!-- .nzb files -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="content" />
+                <data android:scheme="file" />
+                <data android:mimeType="application/x-nzb" />
+            </intent-filter>
+        </activity>
+    </application>
+</manifest>

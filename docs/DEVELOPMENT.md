@@ -1,0 +1,116 @@
+# Development
+
+Rules, commands and conventions for working on Soarr. Background: `ARCHITECTURE.md`, `API-NOTES.md`,
+`ROADMAP.md`, and `KNOWN-PITFALLS.md` (bug classes seen in this app and in Threadfish, a Sailfish app on the
+same stack: read it before changing code, and add to it when a new one turns up).
+
+## Rules
+
+- **Qt 5.6 / C++11 only.** No Qt ≥ 5.7 APIs:
+  no `sendCustomRequest(req, verb, QByteArray)` (5.8; use the QIODevice overload),
+  no `QList::swapItemsAt` (5.13; the `swap` deprecation warning on desktop Qt is expected),
+  no `QOverload`, no `std::make_unique`, no structured bindings, no `QStringView`,
+  no `QNetworkRequest::RedirectPolicyAttribute` (use `FollowRedirectsAttribute`),
+  no `QRandomGenerator` (5.10), no `Qt::SkipEmptyParts` (5.14; use `QString::SkipEmptyParts`).
+- **QML: `import QtQuick 2.0` and `import Sailfish.Silica 1.0`.** No QtQuick.Controls. Use Silica components
+  (`SilicaListView`, `PullDownMenu`, `ListItem` + `ContextMenu`, `RemorsePopup`, `DetailItem`,
+  `ViewPlaceholder`, `SearchField`, `Dialog` + `DialogHeader`).
+- **Harbour-compatible**: only allowed QML imports/libraries (Silica, Nemo.Notifications, QtQuick, QtNetwork).
+  No Sailfish Secrets, no private APIs, no extra `Requires:` in the spec.
+- **Privacy**: talk only to the user's own configured servers. No analytics, no push services, no third-party
+  APIs. Lookup results may show TVDB/TMDB poster URLs because that is what *arr returns.
+  The only exception, approved by the maintainer (2026-12-06): the Discover lists (movies and series) may come from TMDB
+  (themoviedb.org), only after the user switched on "Discover online" (off by default); only through
+  `ApiClient::sendTmdb`. Soarr's own key is built in from `tmdb.key` (never in git;
+  approved 2026-12-06); a user's own key goes first. This is not a general loosening: no other use of
+  TMDB, no other outside service, unless the maintainer explicitly approves it first.
+- **Secrets never in plain text on disk**: always via `ServiceManager` / `SecretStore`.
+- **All HTTP through `Api.call`** (C++ `ApiClient`). No `XMLHttpRequest` in QML.
+- **Sailjail**: config in `QStandardPaths::AppConfigLocation` (`~/.config/harbour-soarr/harbour-soarr/`).
+  Org/app names in `main.cpp` must match `[X-Sailjail]` in `harbour-soarr.desktop`.
+- Fast and responsive: never block the UI thread; poll only while visible; avoid loading huge lists twice.
+
+## Commands
+
+```sh
+# Lint all QML/JS (syntax only; Silica imports are not resolved on desktop)
+find qml -name '*.qml' -o -name '*.js' | xargs qmllint
+
+# Desktop compile check of all C++ (uses tests/stub/sailfishapp.h)
+tests/compile_check.sh
+
+# Runtime test: ApiClient + Logic.js + Arr.js against a mock server
+tests/run_api_tests.sh
+
+# Page test: every page with stub Silica (tests/qmlstub) against the mock; fails on any QML warning
+tests/run_page_tests.sh
+
+# Same pages, read-only, against a real Sonarr/Radarr (never commit keys)
+SOARR_TEST_SONARR="http://<host>:8989|<key>" SOARR_TEST_RADARR="http://<host>:7878|<key>" \
+  STEP_MS=2500 STEPS=tests/page_steps_readonly.js tests/run_page_tests.sh
+
+# Real build (Sailfish SDK)
+sfdk config --push target SailfishOS-<ver>-aarch64
+sfdk build
+```
+
+Desktop deps (Debian/Ubuntu): `qtbase5-dev qtdeclarative5-dev qtdeclarative5-dev-tools qml-module-qtquick2 python3`.
+Arch/CachyOS: `qt5-base qt5-declarative python`.
+
+Done means: qmllint clean, `compile_check.sh` builds, `run_api_tests.sh` reports all PASS,
+`run_page_tests.sh` reports PASS.
+When changing `ApiClient` or `Logic.js`, add a mock endpoint in `tests/mock_server.py` and a case in
+`tests/api_test.qml`. New page or page action: add steps to `tests/page_steps.js` (and a stub in
+`tests/qmlstub` for any new Silica type/property). UI itself is verified on the device (`sfdk build` → install → run from the terminal for logs, and also from
+the app icon: a terminal start runs outside Sailjail and hides sandbox bugs, see `docs/KNOWN-PITFALLS.md`).
+
+## Layout
+
+```
+src/apiclient.*        All HTTP: auth per type, timeouts, SSL opt-in, qBit cookie login, home/outside address, JSON → JS callback
+src/servicemanager.*   Service instances (CRUD, ordering), persisted with encrypted secrets; app settings
+                       (setupDone, startPage, onlineDiscover, TMDB key encrypted)
+src/secretstore.*      Encrypt/decrypt secrets (random 0600 key file in AppDataLocation, CTR keystream + HMAC)
+src/mdnsresolver.*     *.local names via own mDNS query (Sailfish has no nss-mdns, all interfaces); remembered IPs; rewrite to IP
+src/networkfactory.*   NAM for QML Image (mDNS rewrite, honours per-host "accept invalid certificates")
+src/appservice.*       org.freedesktop.Application on D-Bus (magnet links from the browser, Activate)
+src/linkhandler.*      Queues incoming links for QML (context property `Links`)
+src/main.cpp           Exposes context properties `Services`, `Api` and `Links`
+qml/harbour-soarr.qml  ApplicationWindow
+qml/js/Logic.js        Per-type registry: labels, categories, page routing, test(), summary()
+qml/js/Arr.js          Sonarr/Radarr API semantics + list/filter/sort/presentation helpers
+qml/js/Format.js       bytes/speed/duration/timespan/date helpers
+qml/js/Discover.js     Discover lists: TMDB (online, opt-in) or Radarr's own; library marking; tmdb: lookup for adding
+qml/pages/             DashboardPage, ServiceDialog, ServicePage (placeholder), SettingsPage, WelcomeDialog (first start)
+qml/pages/arr/         Sonarr + Radarr pages (shared, branch on Arr.isSonarr)
+qml/pages/download/    NZBGet (queue, history) and qBittorrent pages, AddTorrentDialog, AddNzbDialog
+qml/js/Nzbget.js, Qbit.js  Downloader API semantics; Rows.js syncs polled ListModels in place
+qml/components/        ArrStore (app.store: shared queue counts + libraries), Notifier (toast, via app.notify),
+                       NavItem, ThinProgress, PosterImage, InfoLabel, ChoiceButton + OptionPage
+qml/cover/             CoverPage (posters of the latest imports + total download speed)
+android/linkhelper/    Android APK for AppSupport: passes magnet links / .torrent / .nzb files from Android apps to
+                       Soarr (build.sh: Docker + Android command-line tools, no Gradle; not part of the RPM)
+tests/                 Mock server (+ mock_arr.py, mock_dl.py), API tests, page harness + Silica stubs, compile check
+docs/                  Architecture, API notes, roadmap, known pitfalls
+```
+
+## Conventions
+
+- UI strings: English source in `qsTr()`. Dutch translation later.
+- Pages take `property var service` (map from `Services.get(id)`) and pass it on when pushing.
+- Callbacks are `function(ok, status, data, error)`. Always handle `!ok` visibly
+  (`ViewPlaceholder` hint for load failures, `app.notify(error)` / `app.report(okText)` for actions).
+  Never fail silently.
+- Polling timers: `running: page.status === PageStatus.Active && Qt.application.active`
+  (cover: `cover.status === Cover.Active`).
+- To update a binding on a JS object/array property, assign a new copy; don't mutate in place.
+- `ListModel` when `section.property` is needed; plain JS arrays (`modelData`) otherwise.
+- Pickers: `ChoiceButton` + `OptionPage` (always a page), not `ComboBox`: its inline menu can open under the
+  camera cutout and switches to a page only for long lists, so the look differs per list.
+- Data shown on more than one screen lives in `app.store` (`components/ArrStore.qml`): pages bind to it
+  and write through it, never pass copies between pages. Actions on a server end with
+  `app.reportFor(service, okText)` or `app.store.touched(service)`, so counts refresh everywhere.
+- Destructive actions: `RemorsePopup` or `ListItem.remorseDelete`.
+- Dialogs that close on accept must not own async API calls; hand the work to the page underneath.
+- Callbacks can fire after a page was popped: guard with a check on the page's state where it matters.
+- One page per file; shared bits in `components/`.

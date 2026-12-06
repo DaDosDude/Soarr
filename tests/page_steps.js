@@ -1,0 +1,574 @@
+// Page test steps (tests/run_page_tests.sh). Steps are separated by a line "---";
+// each runs after the previous one had 600 ms to settle. $P = qml/pages URL.
+// Globals: T (state), expect(cond, msg), top(), pageStack, Services, Api, app.
+T.son = Services.services.filter(function(s) { return s.type === "sonarr" })[0]
+T.rad = Services.services.filter(function(s) { return s.type === "radarr" })[0]
+expect(T.son && T.rad, "two mock services")
+T.dash = top()
+T.dash.refresh()
+---
+// Dashboard rows get their summary (regression: ASI turned the refresh loop into "true(...)")
+expect(T.dash.children !== undefined, "dashboard is up")
+T.rows = []
+for (var i = 0; i < 2; i++) T.rows.push(T.dash.svcSummary(i))
+expect(T.rows.join("|").indexOf("Connecting") < 0 && T.rows[0].indexOf("in queue") >= 0, "dashboard summaries: " + T.rows.join("|"))
+---
+// Service dialog: type via ChoiceButton → OptionPage (no ComboBox)
+T.sd = pageStack.push("$P/ServiceDialog.qml")
+---
+expect(T.sd.typeKey === T.sd.types[0].type && T.sd.typePicker.enabled, "new service: first type, picker enabled")
+T.sd.testMessage = "old"
+T.op = T.sd.typePicker.open()
+---
+expect(top() === T.op && T.op.keys.indexOf("nzbget") >= 0 && T.op.labels.nzbget, "type options page: " + T.op.keys.join(","))
+T.op.picked("nzbget"); pageStack.pop()
+---
+expect(top() === T.sd && T.sd.typeKey === "nzbget" && !T.sd.usesApiKey && T.sd.collect().type === "nzbget" && T.sd.testMessage === "",
+       "picked nzbget: user/password auth, test message cleared")
+pageStack.pop()
+---
+T.sd = pageStack.push("$P/ServiceDialog.qml", { service: Services.get(T.son.id) })
+---
+expect(T.sd.typeKey === "sonarr" && T.sd.usesApiKey && !T.sd.typePicker.enabled && T.sd.typePicker.value === "sonarr",
+       "edit: type fixed to sonarr")
+// Outside address: offered for every URL; saved with the service
+T.sd.urlText = "http://nas.local:8989"
+T.sd.outsideText = " nas.internal "
+---
+expect(T.sd.collect().outside === "nas.internal", "outside address for a .local URL")
+T.sd.urlText = "http://192.168.1.250:8989"
+---
+expect(T.sd.collect().outside === "nas.internal", "outside address for an IP URL too")
+T.tmp = T.sd.collect(); T.tmp.id = ""; T.tmp.url = "http://nas.local:8989"; T.tmp.outside = "nas.internal/"
+T.tmpId = Services.save(T.tmp)
+expect(Services.get(T.tmpId).outside === "nas.internal", "outside address saved (trailing / dropped)")
+Services.remove(T.tmpId)
+pageStack.pop()
+---
+// Cover: posters of the latest imports across Sonarr + Radarr, newest first
+T.cover = Qt.createComponent("$P/../cover/CoverPage.qml").createObject(app)
+T.cover.status = 2   // Cover.Active
+---
+expect(T.cover.posters.map(function(p) { return p.title }).join(",") === "The Expanse,Dune,Andor",
+       "cover posters: " + T.cover.posters.map(function(p) { return p.title }).join(","))
+expect(T.cover.tiles.join(",") === "0,1,2", "cover tiles: " + T.cover.tiles.join(","))
+T.cover.posters = [1,2,3,4,5,6].map(function(i) { return { key: "k" + i, title: "t" + i, poster: "" } })
+T.cover.tiles = [0, 1, 2, 3]; T.cover.nextPoster = 4
+T.cover.rotate(); T.cover.rotate(); T.cover.rotate()
+T.ct = T.cover.tiles.slice(0).sort()
+expect(T.ct.length === 4 && T.ct[0] !== T.ct[1] && T.ct[1] !== T.ct[2] && T.ct[2] !== T.ct[3] && T.cover.tiles.join(",") !== "0,1,2,3",
+       "cover rotates without duplicates: " + T.cover.tiles.join(","))
+T.cover.destroy()
+---
+// Sonarr: the Dashboard opens the library; the overview is attached to its right
+T.list = pageStack.push("$P/arr/MediaListPage.qml", { service: T.son })
+T.list.status = 2   // PageStatus.Active: attaches the overview
+---
+expect(T.list.all.length === 2 && T.list.shown.length === 2, "library loaded")
+expect(T.list.canNavigateForward && T.list.overview, "overview attached")
+T.home = T.list.overview
+expect(T.home.version === "Sonarr 4.0.9", "home version: " + T.home.version)
+expect(T.home.health.length === 1, "home health")
+expect(T.home.queueCount === 3 && T.list.queueCount === 3, "queue count on overview and library: " + T.list.queueCount)
+T.list.filter = "missing"
+expect(T.list.shown.length === 1 && T.list.shown[0].title === "The Expanse", "filter missing")
+T.list.filter = "all"; T.list.sort = "next"
+expect(T.list.shown[0].title === "Andor", "sort next airing")
+T.view = null; for (var i = 0; i < T.list.children.length; i++) if (T.list.children[i].cellWidth !== undefined) T.view = T.list.children[i]
+T.model0 = T.view.model
+T.list.search = "exp"
+expect(T.list.shown.length === 1 && T.view.count === 1, "search")
+// Qt 5.6 rebuilds a view's header (and its SearchField) when the model is replaced
+expect(T.view.model === T.model0, "search keeps the view model (keyboard stays open)")
+T.list.search = ""; T.list.sort = "title"
+expect(T.list.gallery && T.list.columns === 3, "gallery by default, 3 columns")
+expect(T.list.subtitle(T.list.shown[0]).indexOf("Next:") > 0, "subtitle next airing: " + T.list.subtitle(T.list.shown[0]))
+T.picker = T.list.openPicker("show")
+---
+expect(top() === T.picker && T.picker.keys.length === 7 && T.picker.current === "all", "filter picker page")
+T.picker.current = "x"; T.picker.picked("missing"); pageStack.pop()
+---
+expect(top() === T.list && T.list.filter === "missing" && T.list.shown.length === 1, "picked a filter")
+T.list.filter = "all"
+T.picker = T.list.openPicker("sort")
+---
+expect(T.picker.current === "title" && T.picker.labels["next"] === "Next airing", "sort picker page")
+pageStack.pop()
+T.list.setGallery(false)
+---
+expect(!T.list.gallery && Services.setting("arrLibraryView") === "list", "list view remembered")
+T.list.setGallery(true)
+T.list.openItem(T.list.shown[1])
+---
+T.series = top()
+expect(T.series.item.title === "The Expanse", "series detail")
+expect(T.series.seasons.length === 2 && T.series.seasons[0].seasonNumber === 1, "seasons: specials last")
+T.series.toggleMonitored()
+---
+expect(T.series.item.monitored === false, "series unmonitored")
+expect(T.list.all.filter(function(s) { return s.id === 1 })[0].monitored === false, "list got the update")
+T.series.setSeasonMonitored(1, false)
+---
+expect(T.series.item.seasons.filter(function(s) { return s.seasonNumber === 1 })[0].monitored === false, "season unmonitored")
+T.season = pageStack.push("$P/arr/SeasonPage.qml", { service: T.son, series: T.series.item, seasonNumber: 1, detailPage: T.series })
+---
+expect(T.season.episodes.length === 3 && T.season.episodes[0].episodeNumber === 1, "season episodes")
+T.season.setMonitored([101], false)
+---
+expect(!T.season.episodes[0].monitored && T.series.needsReload, "episode unmonitored, detail marked")
+T.rel = pageStack.push("$P/arr/ReleasesPage.qml", { service: T.son, query: { episodeId: 103 }, title: "x", media: T.series.item })
+---
+expect(T.rel.releases.length === 2 && T.rel.releases[0].approved, "releases, approved first")
+expect(T.rel.details(T.rel.releases[1]).indexOf("375 d") > 0, "release details: " + T.rel.details(T.rel.releases[1]))
+// Server size limits (mock: WEBDL-1080p 20, HDTV-720p 30 MiB/min; 45 min episode)
+expect(T.rel.details(T.rel.releases[0]).indexOf("server max 900.0 MB") > 0 && T.rel.overLimit(T.rel.releases[0]), "limit shown, over: " + T.rel.details(T.rel.releases[0]))
+expect(T.rel.details(T.rel.releases[1]).indexOf("max") < 0, "limit hidden when under it and the switch is off: " + T.rel.details(T.rel.releases[1]))
+T.rel.setUseLimits(true)
+expect(T.rel.details(T.rel.releases[0]).indexOf("server max 1.32 GB") > 0, "limit shown with the switch on: " + T.rel.details(T.rel.releases[0]))
+expect(T.rel.releases.length === 1 && T.rel.releases[0].guid === "g2" && Services.setting("releases.sonarr.limits") === "1",
+       "within quality settings, remembered")
+T.rel.setMaxGb(0.5)
+expect(T.rel.releases.length === 1 && T.rel.releases[0].guid === "g2", "slider ignored while the server limit is on")
+T.rel.setUseLimits(false); T.rel.setMaxGb(1)
+expect(T.rel.releases.length === 1 && T.rel.releases[0].guid === "g2", "max size filter")
+T.rel.setMaxGb(0.5)
+expect(T.rel.releases.length === 0 && Number(Services.setting("releases.sonarr.maxGb")) === 0.5, "fractional max size, remembered")
+T.rel.setMaxGb(0); T.rel.approved = "approved"
+expect(T.rel.releases.length === 1 && T.rel.releases[0].guid === "g1", "approved only")
+T.rel.approved = "all"; T.rel.protocol = "torrent"
+expect(T.rel.releases.length === 1 && T.rel.releases[0].guid === "g2", "torrent only")
+T.rel.protocol = "all"; T.rel.setSort("size")
+expect(T.rel.releases[0].guid === "g2" && Services.setting("releases.sonarr.sort") === "size", "sort by size, remembered")
+T.rel.setSort("preferred")
+T.rel.grab(T.rel.releases[0])
+---
+expect(T.rel.grabbed["g1"] === true, "grabbed")
+pageStack.pop(); pageStack.pop()
+T.series.status = 2   // PageStatus.Active: reloads the counts it was told changed
+---
+// Edit: options dialog → page saves (PUT), detail + shared library updated
+T.series.askEdit()
+---
+T.ed = top()
+expect(T.ed.editing && T.ed.profileId === "1" && T.ed.rootPath === T.ed.originalRoot && T.ed.rootPath !== "" && !T.ed.rootChanged, "edit dialog prefilled: " + T.ed.profileId + " " + T.ed.rootPath)
+T.ed.seriesType = "anime"; T.ed.monitored = true
+T.ed.accept()
+pageStack.pop()     // the real Dialog closes itself
+---
+expect(T.series.item.seriesType === "anime" && T.series.item.monitored === true, "series saved")
+expect(app.store.library(T.son.id).items.filter(function(s) { return s.id === 1 })[0].seriesType === "anime", "edit reached the shared library")
+---
+// Delete the series from its page: dialog → page does the call → back to the list
+T.series.askDelete()
+---
+T.del = top()
+T.del.deleteFiles = true
+T.del.accept()
+pageStack.pop()     // the real Dialog closes itself
+---
+expect(top() === T.list, "back on the list after delete")
+expect(T.list.all.length === 1, "removed from the list")
+expect(app.store.library(T.son.id).items.length === 1, "removed from the shared library")
+expect(pageStack.navigateForward() === T.home && top() === T.home, "swipe to the overview")
+---
+// Queue, wanted, history, add
+T.home.open("QueuePage.qml")
+---
+T.q = top()
+expect(T.q.records.length === 1 && T.q.statusLine(T.q.records[0]).indexOf("1d 2h") >= 0, "queue: " + T.q.statusLine(T.q.records[0]))
+expect(T.q.messages(T.q.records[0]) === "Not enough seeders", "queue messages")
+T.qview = null; for (var i = 0; i < T.q.children.length; i++) if (T.q.children[i].highlightRangeMode !== undefined) T.qview = T.q.children[i]
+T.qview.currentIndex = 0
+T.qrow = T.qview.currentItem
+T.q.load()
+---
+// a refresh must keep the row (a remorse countdown or open menu lives in it)
+expect(T.qview.currentItem === T.qrow && T.qrow.rec.id === 21, "queue row survives a refresh")
+// Remove via the long-press menu like a user: the menu is destroyed before the countdown ends
+T.qrow.openMenu()
+T.qrow.menuItem.items[1].clicked()   // "Remove and blocklist"
+---
+expect(T.q.records.length === 0, "queue item removed")
+// Shared state: every screen shows the new count without a manual refresh
+expect(T.home.queueCount === 2 && T.list.queueCount === 2, "queue count follows on overview and library: " + T.home.queueCount)
+expect(T.dash.svcSummary(0).indexOf("2 in queue") === 0, "Dashboard row follows: " + T.dash.svcSummary(0))
+pageStack.pop()
+T.home.open("WantedPage.qml")
+---
+T.w = top()
+expect(T.w.records.length === 1 && !T.w.more, "wanted")
+expect(T.w.subtitle(T.w.records[0]).indexOf("S01E03") === 0, "wanted subtitle")
+T.w.reload()
+---
+expect(T.w.records.length === 1, "wanted reload")
+pageStack.pop()
+T.home.open("HistoryPage.qml")
+---
+T.h = top()
+expect(T.h.records.length === 2 && T.h.title(T.h.records[0]) === "The Expanse S01E02", "history")
+pageStack.pop()
+T.home.open("CalendarPage.qml", { services: [T.home.service] })
+---
+T.cal = top()
+expect(T.cal.rows.map(function(r) { return r.id }).join(",") === "203,202", "sonarr calendar: yesterday..4 weeks: "
+       + T.cal.rows.map(function(r) { return r.id }).join(","))
+expect(T.cal.dayLabel(T.cal.rows[0].day) === "Yesterday" && T.cal.stateText(T.cal.rows[0]) === "Downloaded"
+       && T.cal.rows[1].subtitle === "S01E02 · Upcoming", "calendar rows: " + T.cal.rows[1].subtitle)
+T.cal.loadMore()
+---
+expect(T.cal.rows.length === 3 && T.cal.rows[2].id === 204, "calendar: 4 more weeks")
+T.cal.detail(T.cal.rows[1])
+---
+expect(top().item && top().item.id === 2 && top().item.title === "Andor", "calendar opens the series")
+pageStack.pop(); pageStack.pop()
+T.home.open("AddMediaPage.qml")
+---
+T.add = top()
+T.add.search("severance")
+---
+expect(T.add.results.length === 2, "lookup results")
+T.add.open(T.add.results[1])
+---
+T.dlg = top()
+expect(T.dlg.canAccept, "add dialog ready")
+T.p = T.dlg.payload()
+expect(T.p.qualityProfileId === 1 && T.p.rootFolderPath === "/data/media" && T.p.addOptions.monitor === "all"
+       && T.p.languageProfileId === 1, "add payload")
+T.dlg.accept()
+pageStack.pop()
+---
+expect(T.add.results[1].id === 99, "added: result marked in library")
+T.add.open(T.add.results[0])
+---
+expect(top().item && top().item.id === 1, "existing result opens its detail page")
+pageStack.pop(); pageStack.pop(); pageStack.pop()
+expect(top() === T.list, "back on the library")
+pageStack.pop()   // library + its attached overview
+---
+// Reopening the library: the shared list shows at once (no spinner, no second download)
+T.list2 = pageStack.push("$P/arr/MediaListPage.qml", { service: T.son })
+expect(T.list2.all.length === 3 && T.list2.shown.length === 3, "library reopens instantly from the store (Andor + added Severance + The Expanse re-put by its detail page): " + T.list2.all.length + "/" + T.list2.shown.length)
+pageStack.pop()
+---
+// Radarr
+T.rlist = pageStack.push("$P/arr/MediaListPage.qml", { service: T.rad })
+T.rlist.status = 2
+---
+T.rhome = T.rlist.overview
+expect(T.rlist.all.length === 3, "movies loaded")
+T.rlist.filter = "missing"
+expect(T.rlist.shown.length === 1 && T.rlist.shown[0].title === "Arrival", "movies missing")
+T.rlist.filter = "all"
+T.rlist.openItem(T.rlist.all.filter(function(m) { return m.id === 1 })[0])
+---
+T.movie = top()
+expect(T.movie.statusText() === "Downloaded" && T.movie.file && T.movie.rating() === "", "movie detail")
+T.movie.toggleMonitored()
+---
+expect(T.movie.item.monitored === false, "movie unmonitored")
+T.movie.askEdit()
+---
+T.ed = top()
+T.ed.availability = "announced"
+T.ed.accept()
+pageStack.pop()
+---
+expect(T.movie.item.minimumAvailability === "announced", "movie saved: " + T.movie.item.minimumAvailability)
+pageStack.pop()
+pageStack.navigateForward()
+T.rhome.open("WantedPage.qml")
+---
+expect(top().records.length === 1 && top().title(top().records[0]) === "Arrival", "radarr wanted")
+pageStack.pop()
+T.rhome.open("QueuePage.qml")
+---
+expect(top().records.length === 1 && Math.abs(top().progress(top().records[0]) - 0.75) < 0.01, "radarr queue")
+pageStack.pop()
+T.rhome.open("HistoryPage.qml")
+---
+expect(top().records.length === 1 && top().title(top().records[0]) === "Arrival", "radarr history")
+pageStack.pop()
+T.rhome.open("AddMediaPage.qml")
+---
+top().search("blade")
+---
+top().open(top().results[1])
+---
+T.rp = top().payload()
+expect(T.rp.minimumAvailability === "released" && T.rp.addOptions.searchForMovie === true && T.rp.monitored === true, "radarr add payload")
+pageStack.pop(); pageStack.pop()
+---
+// Calendar of every Sonarr + Radarr (Dashboard pull-down): merged by day; a movie per release date
+T.cal = pageStack.push("$P/arr/CalendarPage.qml")
+---
+T.ids = function() { return T.cal.rows.map(function(r) { return r.kind[0] + r.id + (r.kind === "movie" ? r.subtitle.split(" ")[0] : "") }).join(",") }
+expect(T.ids() === "e203,m3In,e202,m3Digital", "merged calendar: " + T.ids())
+T.cal.loadMore()
+---
+expect(T.ids() === "e203,m3In,e202,m3Digital,m3Disc,e204", "merged calendar, 4 more weeks: " + T.ids())
+T.cal.detail(T.cal.rows[1])
+---
+expect(top().item && top().item.id === 3, "calendar opens the movie")
+pageStack.pop(); pageStack.pop()
+---
+// About: author, project page, TMDB credit
+T.about = pageStack.push("$P/AboutPage.qml")
+---
+expect(T.about.projectUrl === "https://github.com/DaDosDude/Soarr", "about page")
+pageStack.pop()
+---
+// First start: welcome dialog sets online discovery and is not shown again
+T.wel = pageStack.push("$P/WelcomeDialog.qml")
+---
+T.wel.online = true
+T.wel.accept()
+expect(Services.onlineDiscover && Services.setupDone && app.goDiscover, "welcome: online discovery on, setup done, Discover next")
+app.goDiscover = false
+pageStack.pop()
+Services.onlineDiscover = false
+---
+// Settings: start page and TMDB key (stored encrypted)
+T.set = pageStack.push("$P/SettingsPage.qml")
+---
+expect(T.set.startKeys.indexOf("service:" + T.son.id) >= 0 && T.set.startLabels.calendar === "Calendar", "start page choices")
+Services.startPage = "calendar"
+pageStack.pop()
+app.openStart()
+---
+expect(top().weeks === 4, "start page: calendar opens on start")
+pageStack.pop()
+Services.startPage = "service:" + T.rad.id
+app.openStart()
+---
+expect(top().service && top().service.id === T.rad.id && top().gallery !== undefined, "start page: a service")
+pageStack.pop()
+Services.startPage = "dashboard"
+T.set = pageStack.push("$P/SettingsPage.qml")
+---
+Services.onlineDiscover = true
+T.set.tmdbKeyText = "tk"
+T.set.saveKey()
+expect(Services.hasTmdbKey && String(Services.setting("tmdbKey")).indexOf("v1:") === 0 && T.set.tmdbKeyText === "",
+       "TMDB key saved encrypted: " + String(Services.setting("tmdbKey")).substring(0, 3))
+pageStack.pop()
+---
+// Discover: only when on; then attached to the right of the overview (swipe), rows of TMDB lists
+pageStack.pop(T.dash)
+Services.onlineDiscover = false
+T.dash.status = 0; T.dash.status = 2
+---
+expect(!T.dash.canNavigateForward && !T.dash.discoverOn, "discover off: nothing attached")
+Services.onlineDiscover = true
+Services.setTmdbKey("tk")
+---
+expect(Services.startPage === "discover", "discover on: it becomes the start page")
+expect(T.dash.canNavigateForward, "discover attached to the overview")
+Services.setSetting("discoverKind", "movies")
+pageStack.navigateForward()
+---
+T.disc = top()
+T.titles = function(i) { return T.disc.row(i).items.map(function(x) { return x.title + (x.inLibrary ? "*" : "") }).join(",") }
+expect(T.disc.discoverOn && T.disc.row(0).title === "Trending" && T.disc.row(1).title === "Coming soon"
+       && T.disc.row(2).title === "Top rated", "three rows")
+expect(T.titles(0) === "Dune*,Blade Runner" && T.titles(1) === "Soon Film" && T.titles(2) === "Blade Runner",
+       "movie rows, owned marked: " + T.titles(0) + " | " + T.titles(1) + " | " + T.titles(2))
+expect(T.disc.row(1).soonText(T.disc.row(1).items[0]).indexOf("2099") >= 0, "coming soon shows its date")
+T.disc.open(T.disc.row(0).items[1])
+---
+expect(top().payload !== undefined && top().payload().tmdbId === 78, "add dialog for a TMDB movie via Radarr lookup")
+top().accept()
+pageStack.pop()
+---
+expect(T.titles(0) === "Dune*,Blade Runner*" && T.titles(2) === "Blade Runner*", "added: marked in every row: " + T.titles(0))
+T.disc.open(T.disc.row(0).items[0])
+---
+expect(top().item && top().item.id === 1, "a title in the library opens its page")
+pageStack.pop()
+T.disc.setKind("series")
+---
+expect(T.titles(0) === "Andor*,Breaking Bad" && T.disc.row(0).more && T.titles(1) === "Soon Show",
+       "one tap to series: " + T.titles(0))
+T.disc.row(0).loadMore()
+---
+expect(T.titles(0) === "Andor*,Breaking Bad,Game of Thrones", "row loads the next page, no doubles: " + T.titles(0))
+T.disc.open(T.disc.row(0).items[1])
+---
+expect(top().payload !== undefined && top().payload().tvdbId === 81189, "add dialog for a TMDB series via Sonarr lookup")
+pageStack.pop()
+---
+pageStack.pop()     // back to the overview (swipe left-to-right)
+T.dash.status = 0; T.dash.status = 2
+---
+expect(top() === T.dash && T.dash.canNavigateForward, "back on the overview, Discover still to the right")
+Services.onlineDiscover = false
+---
+expect(!T.dash.canNavigateForward && Services.startPage === "dashboard", "discover off: detached, start page back")
+Services.setTmdbKey("")
+Services.setSetting("discoverKind", "movies")
+// Radarr library + overview open again, as the steps below expect
+T.rlist = pageStack.push("$P/arr/MediaListPage.qml", { service: T.rad })
+T.rlist.status = 2
+---
+T.rhome = T.rlist.overview
+pageStack.navigateForward()
+---
+// --- NZBGet (phase 3)
+T.view = function(pg) { for (var i = 0; i < pg.children.length; i++) if (pg.children[i].highlightRangeMode !== undefined) return pg.children[i] }
+T.nzb = Services.services.filter(function(s) { return s.type === "nzbget" })[0]
+T.ng = pageStack.push("$P/download/NzbgetPage.qml", { service: T.nzb })
+---
+expect(T.ng.groups.length === 3 && T.ng.srv && !T.ng.srv.DownloadPaused, "nzbget queue: " + T.ng.groups.length)
+expect(T.ng.eta[11] > 0 && T.ng.eta[12] > T.ng.eta[11] && T.ng.eta[13] === undefined, "nzbget eta in queue order, paused item none")
+T.ng.pause(12)
+---
+expect(T.ng.byId[12].Status === "PAUSED", "nzbget item paused")
+T.ng.resume(12); T.ng.moveTop(13)
+---
+expect(T.ng.byId[12].Status === "QUEUED" && T.ng.groups[0].NZBID === 13, "nzbget resumed, moved to top")
+T.ng.pauseAll()
+---
+expect(T.ng.srv.DownloadPaused && Object.keys(T.ng.eta).length === 0, "nzbget all paused")
+T.ng.resumeAll()
+T.ng.openLimits()
+---
+expect(top().title === "Speed limit" && top().keys.indexOf("1048576") >= 0, "speed limit options")
+top().picked("1048576"); pageStack.pop()
+---
+expect(top() === T.ng && T.ng.srv.DownloadLimit === 1048576 && !T.ng.srv.DownloadPaused, "nzbget speed limit, resumed")
+// Delete through the row menu like a user; a refresh during the countdown must not cancel it
+T.ngv = T.view(T.ng); T.ngv.currentIndex = 1
+T.ngrow = T.ngv.currentItem
+expect(T.ngrow.g.NZBID === 11, "nzbget row 2 is item 11")
+T.ngrow.openMenu()
+T.ngrow.menuItem.items[2].clicked()   // Delete
+T.ng.load()
+---
+expect(!T.ng.byId[11] && T.ng.groups.length === 2, "nzbget item deleted")
+T.ngh = pageStack.push("$P/download/NzbgetHistoryPage.qml", { service: T.nzb })
+---
+expect(T.ngh.items.length === 2 && T.ngh.items[1].NZBID === 8, "nzbget history")
+T.ngh.redownload(8)
+---
+expect(T.ngh.items.length === 1 && T.ngh.items[0].NZBID === 9, "redownload leaves the history")
+T.ngh.remove(9)
+---
+expect(T.ngh.items.length === 0, "deleted from history")
+pageStack.pop()
+T.ng.reload()
+---
+expect(T.ng.byId[8] && T.ng.groups.length === 3, "redownloaded item back in the queue")
+pageStack.pop()
+---
+// --- qBittorrent 5 (phase 3)
+T.qbs = Services.services.filter(function(s) { return s.type === "qbittorrent" })[0]
+T.qp = pageStack.push("$P/download/QbittorrentPage.qml", { service: T.qbs })
+---
+expect(T.qp.all.length === 3 && T.qp.shown === 3 && T.qp.v5 && T.qp.transfer.dl_info_speed > 0, "qbit torrents, v5, transfer")
+T.qp.setFilter("downloading")
+expect(T.qp.shown === 1, "qbit filter downloading")
+T.qp.setFilter("stopped")
+expect(T.qp.shown === 1 && Services.setting("qbit.filter") === "stopped", "qbit filter stopped, remembered")
+T.qp.setFilter("all")
+T.qp.stop(["aaa"]); T.qp.start(["ccc"])
+---
+expect(T.qp.byHash.aaa.state === "stoppedDL" && T.qp.byHash.ccc.state === "stalledDL", "qbit stop/start via the v5 names")
+T.qp.toggleAlt()
+---
+expect(T.qp.alt, "qbit alternative speed on")
+T.qp.toggleAlt()
+T.qp.openLimits()
+---
+top().picked("2097152"); pageStack.pop()
+---
+expect(!T.qp.alt && T.qp.transfer.dl_rate_limit === 2097152, "qbit alt speed off, limit 2 MB/s")
+T.qprow = null; T.qpv = T.view(T.qp)
+for (var i = 0; i < T.qp.shown; i++) { T.qpv.currentIndex = i; if (T.qpv.currentItem.t.hash === "bbb") T.qprow = T.qpv.currentItem }
+T.qprow.openMenu()
+T.qprow.menuItem.items[3].clicked()   // Delete with files
+T.qp.load()
+---
+expect(!T.qp.byHash.bbb && T.qp.all.length === 2, "qbit deleted with files")
+Qt.createQmlObject("import QtQuick 2.0; import Sailfish.Silica 1.0; QtObject { Component.onCompleted: Clipboard.text = \"magnet:?xt=urn:btih:from-clipboard\" }", app)
+T.ad = T.qp.openAdd()
+---
+expect(T.ad.input === "magnet:?xt=urn:btih:from-clipboard", "add dialog prefilled from the clipboard")
+T.ad.input = "magnet:?xt=urn:btih:abc   magnet:?xt=urn:btih:def"
+T.ad.accept()
+pageStack.pop()
+---
+expect(T.ad.urls === "magnet:?xt=urn:btih:abc\nmagnet:?xt=urn:btih:def" && T.qp.all.length === 4, "qbit added two magnets: " + T.qp.all.length)
+// A magnet link tapped in the browser while this page is open: its add dialog, prefilled (not the clipboard)
+Links.open(["https://example.org/not-a-magnet", "magnet:?xt=urn:btih:tapped"])
+---
+expect(top().prefill === "magnet:?xt=urn:btih:tapped" && top().input === "magnet:?xt=urn:btih:tapped" && pageStack.previousPage(top()) === T.qp,
+       "tapped magnet link opens the add dialog on this page")
+Links.open(["magnet:?xt=urn:btih:second"])
+---
+expect(top().input === "magnet:?xt=urn:btih:tapped\nmagnet:?xt=urn:btih:second" && pageStack.previousPage(top()) === T.qp,
+       "a second tapped link joins the open add dialog")
+// Torrent files: one opened from the downloads (file:// becomes a path), one carried in a link from the
+// Android helper; neither lands in the text field; the same file twice is added once
+Links.open(["file:///home/u/Downloads/My%20Show.torrent", "/home/u/Downloads/not-a-torrent.txt",
+            "magnet:?xt=urn:btih:9370&dn=Sample+File&x.soarr.torrent=ZDg6YW5ub3VuY2UxODpodHRwOi8vdC5leGFtcGxlL2E0OmluZm9kNjpsZW5ndGhpNWU0Om5hbWUxMTpTYW1wbGUgRmlsZTEyOnBpZWNlIGxlbmd0aGkxNjM4NGU2OnBpZWNlczIwOmFhYWFhYWFhYWFhYWFhYWFhYWFhZWU"])
+Links.open(["/home/u/Downloads/My Show.torrent"])
+---
+expect(top().files.length === 2 && top().files[0].path === "/home/u/Downloads/My Show.torrent"
+       && top().files[1].name === "Sample File.torrent" && top().input === "magnet:?xt=urn:btih:tapped\nmagnet:?xt=urn:btih:second",
+       "torrent files join the add dialog: " + JSON.stringify(top().files.map(function(f) { return f.name })))
+T.ad = top()
+T.ad.files = [T.ad.files[1]]   // the path one doesn't exist here
+T.ad.input = ""
+T.ad.accept()
+pageStack.pop()
+T.qp.load()
+---
+expect(T.qp.all.filter(function(t) { return t.name === "Sample File.torrent" }).length === 1, "torrent file uploaded from the add dialog")
+pageStack.pop()
+---
+// ... and from another page: a qBittorrent page opens underneath the dialog
+expect(top() !== T.qp && !top().openAdd, "back on a page that isn't qBittorrent")
+Links.open(["magnet:?xt=urn:btih:tapped2"])
+---
+expect(top().input === "magnet:?xt=urn:btih:tapped2" && pageStack.previousPage(top()).service.type === "qbittorrent",
+       "tapped magnet link from another page")
+expect(Links.takePending().length === 0, "link queue emptied")
+pageStack.pop()
+pageStack.pop()
+---
+// NZB files go to NZBGet: its page opens with the add dialog; categories come from the server config.
+// A torrent opened at the same time still goes to qBittorrent.
+T.depth = pageStack.depth
+Links.open(["file:///home/u/Downloads/Some%20Show.nzb", "/home/u/Downloads/Some Show.nzb",
+            "magnet:?dn=Packed.nzb&x.soarr.nzb=AAAAvXicPc1BDoIwEIXhPadoZi8F3RjTFhfEE-ABKI5Y0w6EKRY5vSEx7L7Fn_dUtQQvPjixG0hDmRcgkLrh4ajXcG9uhzNUJlO0WrEET6zhFeN4kTKllBOm1TrKuyHIuqnlsShOklYLRj2dR8GzfWMXNXAbRo9gFGMfkCLvEvYbkTWUIGgOFqeNpr1aJf-F2cVGyW3XqO3EZD8nSD7s"])
+---
+expect(top().downloader === "nzbget" && top().files.length === 2 && top().files[0].path === "/home/u/Downloads/Some Show.nzb"
+       && top().files[1].name === "Packed.nzb" && top().categories.join(",") === "Movies,Series"
+       && pageStack.previousPage(top()).service.type === "nzbget",
+       "NZB files open NZBGet's add dialog: " + JSON.stringify(top().files.map(function(f) { return f.name })) + " " + top().categories)
+// Too large to carry in the link: the helper sends the Android path; Soarr maps it to ~/android_storage
+// (and ignores paths that try to leave it)
+Links.open(["magnet:?dn=Big.nzb&x.soarr.android=%2Fstorage%2Femulated%2F0%2FDownload%2FBig%20One.nzb",
+            "magnet:?dn=Evil.nzb&x.soarr.android=%2Fstorage%2Femulated%2F0%2F..%2F..%2Fetc%2Fx.nzb",
+            "magnet:?dn=Other.nzb&x.soarr.android=%2Fdata%2Fx.nzb"])
+---
+expect(top().files.length === 3 && /\/android_storage\/Download\/Big One\.nzb$/.test(top().files[2].path)
+       && top().files[2].name === "Big One.nzb", "large NZB by its Android path: " + top().files.length + " " + (top().files[2] || {}).path)
+T.nd = top()
+T.nd.files = [T.nd.files[1]]   // the path ones don't exist here
+T.nd.category = "Series"
+T.nd.accept()
+pageStack.pop()
+T.np = top()
+T.np.load()
+---
+expect(T.np.groups.filter(function(g) { return g.NZBName === "Packed" && g.Category === "Series" }).length === 1,
+       "NZB uploaded with its category")
+pageStack.pop()
+---
+expect(pageStack.depth === T.depth, "back where we were")
+---
+// Service gone while its pages are open: back to the Dashboard
+T.wq = T.rhome.open("QueuePage.qml")
+Services.remove(T.rad.id)
+---
+expect(top() === T.dash, "back on the Dashboard after removal")

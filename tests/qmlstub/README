@@ -1,0 +1,2 @@
+// Silica / Nemo stubs for the desktop page test (copied from Threadfish tests/qmlstub, extended).
+// Silica is only on the device. Add a stub here when a page uses a new Silica type or property.
