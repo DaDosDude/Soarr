@@ -10,6 +10,26 @@ Native Sailfish OS app to manage your self-hosted media stack: Sonarr, Radarr, N
 - `.local` names over mDNS, and an outside address per server for when you are away (VPN)
 - API keys and passwords stored encrypted
 
+## Status
+
+Version 0.1.0, first release. Tested on a Jolla phone (Sailfish OS 5.1, aarch64); passes the Harbour
+validator but is not in the Jolla Store yet.
+
+| Service | State |
+|---|---|
+| Sonarr, Radarr | Full: library, details, search, add, queue, wanted, history, calendar |
+| NZBGet | Queue, history, speed limit, add `.nzb` |
+| qBittorrent | List, start/stop, delete, speed limits, add magnet links and `.torrent` |
+| Prowlarr, Bazarr, SABnzbd | Connection test and status on the overview only |
+
+Planned: search and add straight from Discover, service icons, quicker setup (one server address, tick the
+services on it), Lidarr, Overseerr/Jellyseerr, Transmission/Deluge, notifications. See `docs/ROADMAP.md`.
+
+## Install
+
+From the [releases](https://github.com/DaDosDude/Soarr/releases): `harbour-soarr-<version>.aarch64.rpm`,
+install it with the file manager or `pkcon install-local`. The Android link helper APK is optional (below).
+
 ## Build
 
 ```sh
