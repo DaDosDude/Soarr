@@ -28,7 +28,9 @@ services on it), Lidarr, Overseerr/Jellyseerr, Transmission/Deluge, notification
 ## Install
 
 From the [releases](https://github.com/DaDosDude/Soarr/releases): `harbour-soarr-<version>.aarch64.rpm`,
-install it with the file manager or `pkcon install-local`. The Android link helper APK is optional (below).
+install it with the file manager or `pkcon install-local`. Or add `https://github.com/DaDosDude/Soarr` in
+[Harpoon](https://github.com/JuhaniLehtimaeki/Harpoon) to install it and get updates. The Android link helper
+APK is optional (below).
 
 ## Build
 
