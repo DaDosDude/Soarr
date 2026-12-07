@@ -373,17 +373,50 @@ expect(T.disc.discoverOn && T.disc.row(0).title === "Trending" && T.disc.row(1).
 expect(T.titles(0) === "Dune*,Blade Runner" && T.titles(1) === "Soon Film" && T.titles(2) === "Blade Runner",
        "movie rows, owned marked: " + T.titles(0) + " | " + T.titles(1) + " | " + T.titles(2))
 expect(T.disc.row(1).soonText(T.disc.row(1).items[0]).indexOf("2099") >= 0, "coming soon shows its date")
-T.disc.open(T.disc.row(0).items[1])
+// A tap: the detail page (summary, trailers, cast), add from there
+T.det = T.disc.open(T.disc.row(0).items[1])
+---
+expect(T.det.details && T.det.details.overview === "Long summary." && T.det.details.trailers.length === 3
+       && T.det.details.cast.length === 2 && !T.det.libraryItem && T.det.facts() === "1982 · 117 min",
+       "movie detail page: " + T.det.facts())
+T.rt = function(d) { return d.ratingList().map(function(r) { return r.source + " " + r.text }).join(", ") }
+T.ln = function(d) { return d.linkList().map(function(l) { return l.name + "=" + l.url }).join(" ") }
+expect(T.rt(T.det) === "TMDB 7.9, IMDb 8.1, Rotten Tomatoes 89%, Metacritic 84", "movie ratings incl. Radarr's: " + T.rt(T.det))
+expect(T.ln(T.det) === "IMDb=https://www.imdb.com/title/tt0083658/ TMDB=https://www.themoviedb.org/movie/78", "movie links: " + T.ln(T.det))
+T.soon = T.det.details; T.c = {}; for (T.k in T.soon) T.c[T.k] = T.soon[T.k]; T.c.date = "2099-05-01"; T.det.details = T.c
+expect(T.det.ratingList().length === 0, "not out yet: no ratings")
+T.det.details = T.soon
+T.person = T.det.openPerson(T.det.details.cast[0])
+---
+T.cr = function() { return T.person.shown.map(function(c) { return c.kind[0] + c.tmdbId + (c.inLibrary ? "*" : "") }).join(",") }
+expect(T.person.person && T.person.person.name === "Harrison Ford" && T.cr() === "s83867*,m438631*,m78,m7000",
+       "actor page: credits newest first, talk show left out, library marked: " + T.cr())
+T.person.filter = "series"
+expect(T.cr() === "s83867*", "actor page: series only")
+T.person.filter = "all"
+T.det2 = T.person.open(T.person.shown[2])
+---
+expect(T.det2.kind === "movies" && T.det2.tmdbId === 78 && T.det2.details && T.det2.details.title === "Blade Runner",
+       "a credit opens its detail page")
+pageStack.pop(); pageStack.pop()
+---
+T.det.startAdd()
 ---
 expect(top().payload !== undefined && top().payload().tmdbId === 78, "add dialog for a TMDB movie via Radarr lookup")
 top().accept()
 pageStack.pop()
 ---
-expect(T.titles(0) === "Dune*,Blade Runner*" && T.titles(2) === "Blade Runner*", "added: marked in every row: " + T.titles(0))
-T.disc.open(T.disc.row(0).items[0])
----
-expect(top().item && top().item.id === 1, "a title in the library opens its page")
+expect(!!T.det.libraryItem, "detail page: in the library after adding")
 pageStack.pop()
+---
+expect(T.titles(0) === "Dune*,Blade Runner*" && T.titles(2) === "Blade Runner*", "added: marked in every row: " + T.titles(0))
+T.det = T.disc.open(T.disc.row(0).items[0])
+---
+expect(T.det.libraryItem && T.det.libraryItem.id === 1, "a title in the library: its detail page knows the library copy")
+T.det.openLibrary()
+---
+expect(top().item && top().item.id === 1, "and opens its library page")
+pageStack.pop(); pageStack.pop()
 T.disc.setKind("series")
 ---
 expect(T.titles(0) === "Andor*,Breaking Bad" && T.disc.row(0).more && T.titles(1) === "Soon Show",
@@ -391,10 +424,36 @@ expect(T.titles(0) === "Andor*,Breaking Bad" && T.disc.row(0).more && T.titles(1
 T.disc.row(0).loadMore()
 ---
 expect(T.titles(0) === "Andor*,Breaking Bad,Game of Thrones", "row loads the next page, no doubles: " + T.titles(0))
-T.disc.open(T.disc.row(0).items[1])
+T.det = T.disc.open(T.disc.row(0).items[1])
+---
+expect(T.det.details && T.det.details.makers.join() === "Vince Gilligan" && T.det.facts() === "2008 · 5 seasons",
+       "series detail page: " + T.det.facts())
+expect(T.rt(T.det) === "TMDB 7.9, Sonarr 9.5" && T.ln(T.det) === "IMDb=https://www.imdb.com/title/tt0903747/ "
+       + "TMDB=https://www.themoviedb.org/tv/1396 TVDB=https://thetvdb.com/dereferrer/series/81189", "series ratings + links: " + T.rt(T.det) + " | " + T.ln(T.det))
+T.det.startAdd()
 ---
 expect(top().payload !== undefined && top().payload().tvdbId === 81189, "add dialog for a TMDB series via Sonarr lookup")
 pageStack.pop()
+pageStack.pop()
+---
+T.srvPage = T.disc.openServer()
+---
+expect(T.srvPage.service && T.srvPage.service.type === (T.disc.movies ? "radarr" : "sonarr"), "Discover pull-down: Go to Radarr/Sonarr")
+pageStack.pop()
+---
+// Pull-down shortcuts: Discover → Calendar → Discover (via the overview) → Services
+app.openCalendar()
+---
+expect(top().addDays !== undefined, "Discover pull-down: Calendar")
+app.openDiscover()
+---
+T.dash.status = 0; T.dash.status = 2
+---
+expect(top() === T.disc, "Calendar pull-down: Discover (back over the overview)")
+app.goServices()
+---
+expect(top() === T.dash, "Discover pull-down: Services")
+pageStack.navigateForward()
 ---
 pageStack.pop()     // back to the overview (swipe left-to-right)
 T.dash.status = 0; T.dash.status = 2
@@ -457,6 +516,67 @@ pageStack.pop()
 T.ng.reload()
 ---
 expect(T.ng.byId[8] && T.ng.groups.length === 3, "redownloaded item back in the queue")
+pageStack.pop()
+---
+// Delete a service through its row menu on the overview, like a user (the menu is gone when the countdown ends)
+T.gone = Services.save({ type: "prowlarr", name: "Delete me", url: "http://127.0.0.1:1", apiKey: "x" })
+pageStack.pop(T.dash)
+---
+T.dv = T.view(T.dash)
+T.di = -1
+for (T.k = 0; T.k < T.dv.count; T.k++) { T.dv.currentIndex = T.k; if (T.dv.currentItem.children.length && T.dash.svcSummary !== undefined && T.dv.model.get(T.k).sid === T.gone) T.di = T.k }
+T.dv.currentIndex = T.di
+T.dv.currentItem.openMenu()
+T.dv.currentItem.menuItem.items[2].clicked()   // Delete
+---
+expect(T.di >= 0 && !Services.get(T.gone).id, "service deleted from its row menu")
+T.rlist = pageStack.push("$P/arr/MediaListPage.qml", { service: T.rad })
+T.rlist.status = 2
+---
+T.rhome = T.rlist.overview
+pageStack.navigateForward()
+---
+// --- SABnzbd
+T.sabs = Services.services.filter(function(s) { return s.type === "sabnzbd" })[0]
+T.sp = pageStack.push("$P/download/SabnzbdPage.qml", { service: T.sabs })
+---
+expect(T.sp.slots.length === 3 && T.sp.srv && !T.sp.srv.paused, "sab queue: " + T.sp.slots.length)
+T.sp.pause("SABnzbd_nzo_b")
+---
+expect(T.sp.byId["SABnzbd_nzo_b"].status === "Paused", "sab item paused")
+T.sp.resume("SABnzbd_nzo_b"); T.sp.moveTop("SABnzbd_nzo_c")
+---
+expect(T.sp.byId["SABnzbd_nzo_b"].status === "Queued" && T.sp.slots[0].nzo_id === "SABnzbd_nzo_c", "sab resumed, moved to top")
+T.sp.pauseAll()
+---
+expect(T.sp.srv.paused, "sab all paused")
+T.sp.resumeAll()
+T.sp.openLimits()
+---
+top().picked("1048576"); pageStack.pop()
+---
+expect(top() === T.sp && Number(T.sp.srv.speedlimit_abs) === 1048576 && !T.sp.srv.paused, "sab speed limit, resumed")
+T.spv = T.view(T.sp); T.spv.currentIndex = 1
+T.sprow = T.spv.currentItem
+expect(T.sprow.g.nzo_id === "SABnzbd_nzo_a", "sab row 2 is item a")
+T.sprow.openMenu()
+T.sprow.menuItem.items[2].clicked()   // Delete
+T.sp.load()
+---
+expect(!T.sp.byId["SABnzbd_nzo_a"] && T.sp.slots.length === 2, "sab item deleted")
+T.sph = pageStack.push("$P/download/SabnzbdHistoryPage.qml", { service: T.sabs })
+---
+expect(T.sph.items.length === 2 && T.sph.items[1].fail_message.indexOf("Not on your") >= 0, "sab history with failure reason")
+T.sph.retry("SABnzbd_nzo_h2")
+---
+expect(T.sph.items.length === 1, "retry leaves the history")
+T.sph.remove("SABnzbd_nzo_h1")
+---
+expect(T.sph.items.length === 0, "sab deleted from history")
+pageStack.pop()
+T.sp.reload()
+---
+expect(T.sp.slots.length === 3, "retried item back in the queue")
 pageStack.pop()
 ---
 // --- qBittorrent 5 (phase 3)
@@ -541,6 +661,9 @@ T.depth = pageStack.depth
 Links.open(["file:///home/u/Downloads/Some%20Show.nzb", "/home/u/Downloads/Some Show.nzb",
             "magnet:?dn=Packed.nzb&x.soarr.nzb=AAAAvXicPc1BDoIwEIXhPadoZi8F3RjTFhfEE-ABKI5Y0w6EKRY5vSEx7L7Fn_dUtQQvPjixG0hDmRcgkLrh4ajXcG9uhzNUJlO0WrEET6zhFeN4kTKllBOm1TrKuyHIuqnlsShOklYLRj2dR8GzfWMXNXAbRo9gFGMfkCLvEvYbkTWUIGgOFqeNpr1aJf-F2cVGyW3XqO3EZD8nSD7s"])
 ---
+expect(top().title === "Add to" && top().keys.length === 2, "NZB files: NZBGet or SABnzbd")
+top().picked(T.nzb.id); pageStack.pop()
+---
 expect(top().downloader === "nzbget" && top().files.length === 2 && top().files[0].path === "/home/u/Downloads/Some Show.nzb"
        && top().files[1].name === "Packed.nzb" && top().categories.join(",") === "Movies,Series"
        && pageStack.previousPage(top()).service.type === "nzbget",
@@ -563,6 +686,24 @@ T.np.load()
 ---
 expect(T.np.groups.filter(function(g) { return g.NZBName === "Packed" && g.Category === "Series" }).length === 1,
        "NZB uploaded with its category")
+pageStack.pop()
+---
+// The same to SABnzbd: its own add dialog, categories from the server, uploaded paused
+Links.open(["magnet:?dn=Packed.nzb&x.soarr.nzb=AAAAvXicPc1BDoIwEIXhPadoZi8F3RjTFhfEE-ABKI5Y0w6EKRY5vSEx7L7Fn_dUtQQvPjixG0hDmRcgkLrh4ajXcG9uhzNUJlO0WrEET6zhFeN4kTKllBOm1TrKuyHIuqnlsShOklYLRj2dR8GzfWMXNXAbRo9gFGMfkCLvEvYbkTWUIGgOFqeNpr1aJf-F2cVGyW3XqO3EZD8nSD7s"])
+---
+top().picked(T.sabs.id); pageStack.pop()
+---
+expect(top().downloader === "sabnzbd" && top().files.length === 1 && top().categories.join(",") === "movies,tv",
+       "NZB to SABnzbd's add dialog: " + top().categories)
+top().category = "tv"
+top().accept()
+---
+pageStack.pop()
+T.sp2 = top()
+T.sp2.load()
+---
+expect(T.sp2.slots.filter(function(x) { return x.filename === "Packed" && x.cat === "tv" }).length === 1,
+       "NZB uploaded to SABnzbd with its category")
 pageStack.pop()
 ---
 expect(pageStack.depth === T.depth, "back where we were")

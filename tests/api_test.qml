@@ -3,6 +3,7 @@ import "../qml/js/Logic.js" as Logic
 import "../qml/js/Arr.js" as Arr
 import "../qml/js/Format.js" as Format
 import "../qml/js/Nzbget.js" as Nzbget
+import "../qml/js/Sab.js" as Sab
 import "../qml/js/Qbit.js" as Qbit
 import "../qml/js/Discover.js" as Discover
 Item {
@@ -225,6 +226,37 @@ Item {
                     Services.setTmdbKey("")
                     Services.onlineDiscover = false
                     f(steps.join(" ").indexOf("false") < 0, steps.join(" ") + " " + err4)
+                          // after "discover tmdb", which switches discovery on and off: not at the same time
+                          run("discover details", function(f) {
+                          // TMDB details (credits + videos in one request) and a person's credits; same opt-in as the lists
+                          Services.onlineDiscover = true
+                          Services.setTmdbKey("tk")
+                          Discover.tmdbDetails(Api, "movies", 78, "nl-NL", function(ok1, d, e1) {
+                            Discover.tmdbDetails(Api, "series", 1396, "", function(ok2, tv, e2) {
+                              Discover.tmdbPerson(Api, 500, "", function(ok3, p, e3) {
+                                Api.call(son, "GET", "/__log", null, function(okl, stl, log) {
+                                  var detailQuery = log.filter(function(x) { return x.path === "/tmdb3/movie/78" }).map(function(x) { return x.query })[0] || ""
+                                  var lib = Discover.markCredits(p.credits, [{ id: 3, tmdbId: 78 }], [{ id: 4, tmdbId: 83867 }])
+                                  Services.onlineDiscover = false
+                                  Services.setTmdbKey("")
+                                  var r = [ok1, d.title, d.year, d.runtime, d.genres.join("/"), d.makers.join(), d.rating, d.backdrop.indexOf("w780/b78.jpg") > 0,
+                                           d.cast.map(function(c) { return c.id + ":" + c.character + ":" + (c.photo ? "photo" : "none") }).join(),
+                                           d.trailers.map(function(t) { return t.name + "=" + t.url.split("v=")[1] }).join(),
+                                           detailQuery.indexOf("include_video_language=nl,en,null") >= 0 && detailQuery.indexOf("language=nl-NL") >= 0,
+                                           ok2, tv.title, tv.seasons, tv.runtime, tv.makers.join(),
+                                           ok3, p.name, p.born, p.credits.map(function(c) { return c.kind[0] + c.tmdbId + "/" + c.role }).join(),
+                                           lib.filter(function(c) { return c.inLibrary }).map(function(c) { return c.key + "=" + c.libraryItem.id }).join()
+                                          ].join(" ; ")
+                                  f(r === "true ; Blade Runner ; 1982 ; 117 ; Science Fiction/Drama ; Ridley Scott ; 7.9 ; true ; "
+                                        + "500:Rick Deckard:photo,501:Roy Batty:none ; Official Trailer=offi,Fan trailer=trail,Teaser=tease ; true ; "
+                                        + "true ; Breaking Bad ; 5 ; 0 ; Vince Gilligan ; "
+                                        + "true ; Harrison Ford ; 1942-07-13 ; s83867/Guest,m438631/Cameo,m78/Rick Deckard, Producer,m7000/Lead ; "
+                                        + "series83867=4,movies78=3", r)
+                                })
+                              })
+                            })
+                          })
+                        })
                   })
                 })
               })
@@ -365,6 +397,44 @@ Item {
                 var r = [sorted, cats.join(","), ok1, ok2, added, ok3, err3].join(" ; ")
                 f(r === "nntt sample.nzb:path,Packed.nzb:zdata 11 ; Movies,Series ; true ; true ; "
                       + "sample/Movies/PAUSED/md5:3dc89c57,Packed//QUEUED/md5:3dc89c57 ; false ; NZBGet could not add sample.torrent", r)
+              })
+            })
+          })
+        })
+      })
+    })
+    run("web url", function(f) {
+      // Browser address: .local → its known IP, URL base kept, never the API key
+      var r = [Api.webUrl({type: "sonarr", url: "http://remembered.local:8989", apiKey: "k1"}),
+               Api.webUrl({type: "radarr", url: "https://nas.example.org/radarr", apiKey: "k1"}),
+               Api.webUrl({type: "qbittorrent", url: "http://10.0.0.5:8080/", username: "u", password: "p"})].join(" ")
+      f(r === "http://127.0.0.1:8989/ https://nas.example.org/radarr/ http://10.0.0.5:8080/", r)
+    })
+    run("dl sab", function(f) {
+      // SABnzbd: NZB upload (path and packed), paused, category; a non-NZB refused with a readable error;
+      // queue/limit/history parsing; time and status helpers
+      var dir = String(Qt.resolvedUrl("data/")).replace(/^file:\/\//, "")
+      var link = "magnet:?dn=Packed.nzb&x.soarr.nzb=AAAAvXicPc1BDoIwEIXhPadoZi8F3RjTFhfEE-ABKI5Y0w6EKRY5vSEx7L7Fn_dUtQQvPjixG0hDmRcgkLrh4ajXcG9uhzNUJlO0WrEET6zhFeN4kTKllBOm1TrKuyHIuqnlsShOklYLRj2dR8GzfWMXNXAbRo9gFGMfkCLvEvYbkTWUIGgOFqeNpr1aJf-F2cVGyW3XqO3EZD8nSD7s"
+      var s = Qbit.sortLinks([dir + "sample.nzb", link, dir + "sample.torrent"])
+      var q = {type: "sabnzbd", url: base, apiKey: "sab"}
+      Sab.categories(Api, q, function(okc, stc, cats) {
+        Sab.append(Api, q, s.nzbs[0], "movies", true, function(ok1) {
+          Sab.append(Api, q, s.nzbs[1], "", false, function(ok2) {
+            Sab.append(Api, q, s.files[0], "", false, function(ok3, st3, d3, err3) {
+              Sab.setLimit(Api, q, 512 * 1024, function(okl) {
+                Sab.queue(Api, q, function(okq, stq, qu) {
+                  Sab.history(Api, q, function(okh, sth, hist) {
+                    Sab.setLimit(Api, q, 0, function() {
+                      var added = qu.slots.slice(3).map(function(x) { return x.filename + "/" + x.cat + "/" + x.status }).join(",")
+                      var r = [cats.join(","), ok1, ok2, added, ok3, err3, Sab.limit(qu), Sab.statusLine(qu),
+                               Sab.line(qu.slots[0], false), hist.length, Sab.historyStatus(hist[1]).kind,
+                               Sab.seconds("1:02:03"), Sab.seconds("2:01:00:00")].join(" ; ")
+                      f(r === "movies,tv ; true ; true ; sample/movies/Paused,Packed/*/Queued ; false ; "
+                            + "SABnzbd could not add sample.torrent ; 524288 ; 5.00 MB/s · 40.5 GB left · 1h 2m · limit 512.0 KB/s ; "
+                            + "Downloading · 1.46 GB of 1.95 GB · 10m 0s · tv ; 2 ; failure ; 3723 ; 176400", r)
+                    })
+                  })
+                })
               })
             })
           })

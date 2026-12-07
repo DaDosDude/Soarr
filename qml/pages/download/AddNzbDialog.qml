@@ -4,7 +4,7 @@ import "../../js/Qbit.js" as Qbit
 import "../../components"
 
 // Add NZB files handed over from outside (opened from the downloads, or carried in a link from the
-// Android link helper) to NZBGet, with a category. Only collects the input: the page underneath sends
+// Android link helper) to NZBGet or SABnzbd (downloader), with a category. Only collects the input: the page underneath sends
 // it on accept (a dialog that closes must not own async calls).
 Dialog {
     id: dialog
@@ -15,7 +15,7 @@ Dialog {
     property string category: ""
     property bool paused: false
     property string prefill: ""
-    readonly property string downloader: "nzbget"   // app.openLinks() hands matching links to an open dialog
+    property string downloader: "nzbget"   // or "sabnzbd"; app.openLinks() hands matching links to an open dialog
 
     // Files arriving while the dialog is open join it
     function addLinks(list) {

@@ -100,6 +100,7 @@ def discover_movies():
 def tmdb_lookup(term):
     if term == "tmdb:83867": return [dict(SERIES[1])]
     if term == "tmdb:1396": return [{"title": "Breaking Bad", "year": 2008, "tvdbId": 81189, "tmdbId": 1396,
+                                     "imdbId": "tt0903747", "ratings": {"votes": 2712658, "value": 9.5},
                                      "status": "ended", "images": [], "seasons": [season(1, 0, 7, 7)]}]
     return []
 
@@ -194,7 +195,11 @@ def handle(h, method, u, q, body):
             if t == "5": return h.send(200, [])
             names = {"78": ("Blade Runner", 1982)}
             title, year = names.get(t, ("Movie " + t, 2024))
-            return h.send(200, [{"title": title, "year": year, "tmdbId": int(t), "images": []}])
+            return h.send(200, [{"title": title, "year": year, "tmdbId": int(t), "images": [], "imdbId": "tt0083658",
+                                 "ratings": {"imdb": {"votes": 800000, "value": 8.1, "type": "user"},
+                                             "tmdb": {"votes": 14000, "value": 7.9, "type": "user"},
+                                             "metacritic": {"votes": 0, "value": 84, "type": "user"},
+                                             "rottenTomatoes": {"votes": 0, "value": 89, "type": "user"}}}])
         if path == "/importlist/movie" and one("includeRecommendations") == "true":
             return h.send(200, discover_movies())
         if path == "/series/lookup":

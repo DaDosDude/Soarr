@@ -155,6 +155,19 @@ Page {
 
         PullDownMenu {
             MenuItem {
+                text: qsTr("Settings")
+                onClicked: app.openSettings()
+            }
+            MenuItem {
+                text: qsTr("Services")
+                onClicked: app.goServices()
+            }
+            MenuItem {
+                text: qsTr("Discover")
+                visible: Services.onlineDiscover && Services.hasTmdbKey
+                onClicked: app.openDiscover()
+            }
+            MenuItem {
                 text: qsTr("Refresh")
                 onClicked: page.reload()
             }

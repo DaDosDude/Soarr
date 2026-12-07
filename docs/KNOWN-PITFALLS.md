@@ -472,3 +472,38 @@ Threadfish history reviewed: all 37 commits up to `a48e766` (2026-12-03). Lemmy/
 - Rule: decide by reachability (short connect to the home address), not by "private range not on my subnet".
   The subnet test is only a shortcut to skip the check when it clearly is home.
 
+## Opening a page from an OptionPage's `picked` gets it closed again
+
+- Symptom: two servers of one kind (e.g. two qBittorrents), open a magnet link, pick one: the add dialog
+  flashes and is gone (or the wrong page closes).
+- Cause: `OptionPage` emits `picked` and then calls `pageStack.pop()`. A handler that pushes a page from
+  `picked` pushes it on top of the picker, and that pop then removes the new page instead of the picker.
+  Pushing from `onCurrentPageChanged` while the stack is changing also gave binding loops on `currentPage`.
+- Fix: remember the choice (`app.pendingAdd`) and act once the picker is gone and the stack is idle
+  (`pageStack.busy` / `currentPage` changes, checked from a 1 ms Timer).
+- Where: `qml/harbour-soarr.qml` `handOver`. Pickers whose handler only sets a value (speed limit, start page)
+  are fine.
+
+## `parent` inside a BackgroundItem / ListItem is not the item
+
+- Symptom: a selected tab, a highlight or a custom flag never shows on the device (Movies | Series in
+  Discover looked the same whichever was selected); desktop tests passed.
+- Cause: Silica puts the children of a `BackgroundItem` (and `ListItem`) into an inner content item.
+  `parent.highlighted`, `parent.current` or any own property read through `parent` is undefined there.
+  `parent.width` happens to work, which hides the problem.
+- Fix: give the item an `id` and use that (`kindButton.current`). The test stub `BackgroundItem.qml` now
+  reparents the same way, so `parent.<property>` gives "Unable to assign [undefined]" and fails the page test.
+- Where: DiscoverPage (Movies | Series), TmdbPersonPage (filter, biography), TmdbDetailPage (trailers, cast).
+
+## A remorse callback from a context menu must not use names from the menu
+
+- Symptom: Delete on a service (overview row menu): the countdown runs, the service stays.
+- Cause: the `ContextMenu` is created from a Component when opened and destroyed when it closes. The remorse
+  callback runs seconds later; names it looks up through the menu's context (`Services`, model roles) no longer
+  resolve there, and nothing is reported. The desktop stub destroys the menu later than Silica, so the page test
+  passed anyway.
+- Fix: capture the page and the values before starting the countdown and call a page function
+  (`var p = page, id = sid; row.remorseDelete(function() { p.removeService(id) })`), as the downloader and
+  queue pages already did.
+- Where: DashboardPage (fixed 2026-12-07); every `remorseAction`/`remorseDelete` started from a menu.
+

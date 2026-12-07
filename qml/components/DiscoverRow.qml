@@ -13,6 +13,7 @@ Column {
     property var library: []            // Radarr/Sonarr items of that kind, for marking
     property real posterWidth: Theme.itemSizeExtraLarge
     signal picked(var item)
+    readonly property string today: Arr.dayKey(new Date())     // what is out yet (scores only for those)
 
     property var items: []
     property int tmdbPage: 0
@@ -108,23 +109,41 @@ Column {
                 height: Math.round(width * 1.5)
                 source: cell.entry.poster || ""
 
+                // Top left: "In library", or the date in "Coming soon". Top right: the score, once it is out.
                 Rectangle {
                     readonly property string text: cell.entry.inLibrary ? qsTr("In library")
-                        : row.list === "upcoming" && row.soonText(cell.entry) ? row.soonText(cell.entry)
-                        : cell.entry.rating ? "★ " + cell.entry.rating : ""
+                        : row.list === "upcoming" ? row.soonText(cell.entry) : ""
                     visible: text.length > 0
                     x: Theme.paddingSmall
                     y: Theme.paddingSmall
-                    width: Math.min(badgeText.implicitWidth + 2 * Theme.paddingSmall, parent.width - 2 * Theme.paddingSmall)
-                    height: badgeText.implicitHeight + Theme.paddingSmall
+                    width: Math.min(leftText.implicitWidth + 2 * Theme.paddingSmall,
+                                    parent.width - (rightBadge.visible ? rightBadge.width + 3 : 2) * Theme.paddingSmall)
+                    height: leftText.implicitHeight + Theme.paddingSmall
                     radius: height / 2
                     color: cell.entry.inLibrary ? Theme.rgba(Theme.highlightBackgroundColor, 0.9) : Theme.rgba("black", 0.65)
                     Label {
-                        id: badgeText
+                        id: leftText
                         anchors.centerIn: parent
                         width: Math.min(implicitWidth, parent.width - 2 * Theme.paddingSmall)
                         text: parent.text
                         truncationMode: TruncationMode.Fade
+                        font.pixelSize: Theme.fontSizeTiny
+                        color: "white"
+                    }
+                }
+                Rectangle {
+                    id: rightBadge
+                    readonly property bool out: !!cell.entry.date && cell.entry.date <= row.today
+                    visible: !!cell.entry.rating && out && row.list !== "upcoming"
+                    anchors { right: parent.right; rightMargin: Theme.paddingSmall; top: parent.top; topMargin: Theme.paddingSmall }
+                    width: rightText.implicitWidth + 2 * Theme.paddingSmall
+                    height: rightText.implicitHeight + Theme.paddingSmall
+                    radius: height / 2
+                    color: Theme.rgba("black", 0.65)
+                    Label {
+                        id: rightText
+                        anchors.centerIn: parent
+                        text: "★ " + (cell.entry.rating || "")
                         font.pixelSize: Theme.fontSizeTiny
                         color: "white"
                     }

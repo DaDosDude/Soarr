@@ -81,6 +81,13 @@ The core four work after phase 3; this makes Soarr pleasant for daily use.
   Titles in the library stay, marked "In library", open their page; others the add dialog (Radarr/Sonarr
   lookup `tmdb:<id>`). TMDB logo + notice on the page. Soarr's own TMDB key built in (`tmdb.key`); a user's
   own key optional. TMDB is the one approved exception to the privacy rule (see DEVELOPMENT.md).
+- [x] Discover detail pages (2026-12-07): a tap opens the title (backdrop, facts, genres, director/creator,
+  summary, trailers that open in the browser, cast); add to Radarr/Sonarr or open the library copy from
+  there. Cast members open their page (photo, biography, credits newest first with a yellow block for
+  movies and a blue one for series, All/Movies/Series, library marked), and their titles open the same
+  detail page. Ratings: TMDB plus IMDb / Rotten Tomatoes / Metacritic from Radarr (Sonarr: its score), none
+  before release; on posters the score sits top right, next to "In library". Links to IMDb, TMDB, TVDB.
+  Pull-down: Go to Radarr/Sonarr (by Movies | Series), Settings, Services, Calendar.
 - [ ] Discover: search movies/series right on the Discover page and add them to Radarr/Sonarr (Dos, 2026-12-06,
   "for another time").
 - [x] About page (2026-12-06): version, by DosDude, project page github.com/DaDosDude/Soarr, GPLv3, privacy,
@@ -92,6 +99,13 @@ The core four work after phase 3; this makes Soarr pleasant for daily use.
   → results with size/age/seeders/indexer → grab (`POST /api/v1/search`) to the download client.
   Needs Prowlarr configured; without it, Phase 2 interactive search covers per-item searching.
 - Poster disk cache (faster lists, less data), landscape layout, Dutch translation
+
+## Forum requests (forum.sailfishos.org thread, 2026-12-07)
+- [x] SABnzbd (2026-12-07): queue (pause/resume all or per item, move to top, delete, speed limit), history
+  (failure reason, retry, delete), `.nzb` files from Sailfish and Android to SABnzbd (picker when NZBGet is
+  there too). Tested against SABnzbd 5.1.3 in Docker; a forum user runs SAB and offered to test.
+- [ ] Wrap services Soarr doesn't support (as nzb360 does): own entries with name, address and icon.
+- [ ] Unraid Connect (and Proxmox, which nzb360 is getting).
 
 ## Phase 5: nzb360 parity
 - Lidarr (`/api/v1`, reuse arr pages)
@@ -106,6 +120,5 @@ The core four work after phase 3; this makes Soarr pleasant for daily use.
 ## Later (on request only)
 Status line + connection test exist; no feature pages planned. Dos doesn't run SABnzbd and rarely uses
 Prowlarr/Bazarr, so none of these can be tested on real servers.
-- SABnzbd: queue, pause/resume, history (same pages as NZBGet)
 - Prowlarr: indexer management (status, test, enable/disable); its search is in Phase 4
 - Bazarr: badges, wanted episodes/movies, search per language or all

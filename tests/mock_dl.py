@@ -33,9 +33,74 @@ def reset():
     QB["alt"] = False
     QB["limit"] = 0
 
+def _sab_slot(i, name, mb, left, status="Queued", cat="tv"):
+    return {"nzo_id": "SABnzbd_nzo_%s" % i, "filename": name, "status": status, "cat": cat, "mb": "%.2f" % mb,
+            "mbleft": "%.2f" % left, "percentage": str(int(100 * (1 - left / mb))) if mb else "0",
+            "timeleft": "0:10:00" if status != "Paused" else "0:00:00", "priority": "Normal", "index": 0}
+
+def sab_reset():
+    SAB["slots"] = [_sab_slot("a", "The.Expanse.S01E03.1080p", 2000, 500, "Downloading"),
+                    _sab_slot("b", "Andor.S01E01.720p", 1000, 1000),
+                    _sab_slot("c", "Dune.2021.2160p", 40000, 40000, "Paused", "movies")]
+    SAB["history"] = [{"nzo_id": "SABnzbd_nzo_h1", "name": "Arrival.2016.1080p", "status": "Completed", "fail_message": "",
+                       "bytes": 8 * 1024 * MB, "category": "movies", "completed": int(time.time()) - 3600},
+                      {"nzo_id": "SABnzbd_nzo_h2", "name": "Broken.Release.S01E01", "status": "Failed",
+                       "fail_message": "Download failed - Not on your server(s)", "bytes": 0, "category": "tv",
+                       "completed": int(time.time()) - 86400}]
+    SAB["paused"] = False
+    SAB["limit"] = 0
+    SAB["n"] = 0
+
+def sab(q, files):
+    """SABnzbd /api (shapes from 5.1). q: parsed query; files: [(filename, bytes)] for mode=addfile. Returns JSON."""
+    mode = (q.get("mode") or [""])[0]; name = (q.get("name") or [""])[0]; value = (q.get("value") or [""])[0]
+    slots = SAB["slots"]
+    def find(i): return [x for x in slots if x["nzo_id"] == i]
+    if mode == "queue" and not name:
+        left = sum(float(x["mbleft"]) for x in slots)
+        for i, x in enumerate(slots): x["index"] = i
+        return {"queue": {"version": "5.1.3", "paused": SAB["paused"], "status": "Paused" if SAB["paused"] else "Downloading",
+                          "kbpersec": "0.00" if SAB["paused"] else "5120.00", "mbleft": "%.2f" % left,
+                          "timeleft": "0:00:00" if SAB["paused"] else "1:02:03", "speedlimit_abs": str(SAB["limit"]),
+                          "noofslots_total": len(slots), "slots": slots}}
+    if mode == "queue" and name in ("pause", "resume"):
+        for x in find(value): x["status"] = "Paused" if name == "pause" else "Queued"
+        return {"status": True, "nzo_ids": [value]}
+    if mode == "queue" and name == "delete":
+        SAB["slots"] = [x for x in slots if x["nzo_id"] != value]; return {"status": True, "nzo_ids": [value]}
+    if mode == "switch":
+        x = find(value); SAB["slots"] = x + [y for y in slots if y["nzo_id"] != value]
+        return {"result": {"position": 0, "priority": 0}}
+    if mode == "pause": SAB["paused"] = True; return {"status": True}
+    if mode == "resume": SAB["paused"] = False; return {"status": True}
+    if mode == "config" and name == "speedlimit":
+        SAB["limit"] = int(value[:-1]) * 1024 if value.endswith("K") else 0; return {"status": True}
+    if mode == "history" and not name: return {"history": {"noofslots": len(SAB["history"]), "slots": SAB["history"]}}
+    if mode == "history" and name == "delete":
+        SAB["history"] = [h for h in SAB["history"] if h["nzo_id"] != value]; return {"status": True}
+    if mode == "retry":
+        h = [x for x in SAB["history"] if x["nzo_id"] == value]
+        if not h: return {"status": False, "error": "not found"}
+        SAB["history"].remove(h[0]); slots.append(_sab_slot(value[-2:], h[0]["name"], 700, 700, cat=h[0]["category"]))
+        return {"status": True}
+    if mode == "get_cats": return {"categories": ["*", "movies", "tv"]}
+    if mode == "addfile":
+        added = []
+        for fn, data in files:
+            if b"<nzb" not in data: continue
+            SAB["n"] += 1
+            slots.append(_sab_slot("n%d" % SAB["n"], fn[:-4] if fn.endswith(".nzb") else fn, 1, 1,
+                                   "Paused" if (q.get("priority") or [""])[0] == "-2" else "Queued",
+                                   (q.get("cat") or ["*"])[0]))
+            added.append(slots[-1]["nzo_id"])
+        return {"status": bool(added), "nzo_ids": added}
+    return {"status": False, "error": "not implemented: " + mode}
+
 NZB = {}
 QB = {}
+SAB = {}
 reset()
+sab_reset()
 
 def _status():
     rate = 0 if NZB["paused"] else 5 * MB

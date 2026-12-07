@@ -115,6 +115,47 @@ QByteArray formEncode(const QVariantMap &form)
     return out;
 }
 
+// multipart/form-data from a form map: list values are files (one part each, see uploadBytes), the rest
+// plain fields; keys starting with "__" are skipped. nullptr + error when a file can't be read.
+QHttpMultiPart *buildMultipart(const QVariantMap &form, const QString &fallbackName, const QString &fileType,
+                               QString *error)
+{
+    QHttpMultiPart *multi = new QHttpMultiPart(QHttpMultiPart::FormDataType);
+    for (auto it = form.constBegin(); it != form.constEnd(); ++it) {
+        if (it.key().startsWith(QLatin1String("__")))
+            continue;
+        const QVariant value = plain(it.value());
+        if (value.userType() == QMetaType::QVariantList) {
+            for (const QVariant &f : value.toList()) {
+                const QVariantMap file = plain(f).toMap();
+                QByteArray bytes;
+                if (!uploadBytes(file, &bytes, error)) {
+                    delete multi;
+                    return nullptr;
+                }
+                QString name = file.value(QStringLiteral("name")).toString();
+                name.replace(QLatin1Char('"'), QLatin1Char('\''));
+                name.remove(QLatin1Char('\r')).remove(QLatin1Char('\n'));
+                if (name.isEmpty())
+                    name = fallbackName;
+                QHttpPart part;
+                part.setHeader(QNetworkRequest::ContentDispositionHeader,
+                               QStringLiteral("form-data; name=\"%1\"; filename=\"%2\"").arg(it.key(), name));
+                part.setHeader(QNetworkRequest::ContentTypeHeader, fileType);
+                part.setBody(bytes);
+                multi->append(part);
+            }
+            continue;
+        }
+        QHttpPart part;
+        part.setHeader(QNetworkRequest::ContentDispositionHeader,
+                       QStringLiteral("form-data; name=\"%1\"").arg(it.key()));
+        part.setBody(value.toString().toUtf8());
+        multi->append(part);
+    }
+    return multi;
+}
+
 QVariant normalize(const QVariant &v)
 {
     if (v.userType() == qMetaTypeId<QJSValue>())
@@ -271,46 +312,28 @@ void ApiClient::send(const QVariantMap &service, const QString &methodIn, const 
         url.setQuery(q);
         if (!user.isEmpty())
             req.setRawHeader("Authorization", basicAuth(user, pass));
+        // mode=addfile: the NZB goes as a file part ("name"), the rest of the request stays in the query
+        const QVariantMap form = body.toMap();
+        if (form.value(QStringLiteral("__multipart")).toBool()) {
+            QString error;
+            multi = buildMultipart(form, QStringLiteral("upload.nzb"), QStringLiteral("application/x-nzb"), &error);
+            if (!multi) {
+                deliver(callback, false, 0, QVariant(), error);
+                return;
+            }
+            method = QStringLiteral("POST");
+        }
     } else if (type == QLatin1String("qbittorrent")) {
         url = QUrl(base + path);
         req.setRawHeader("Referer", base.toUtf8());
         const QVariantMap form = body.toMap();
         if (form.value(QStringLiteral("__multipart")).toBool()) {
-            multi = new QHttpMultiPart(QHttpMultiPart::FormDataType);
-            for (auto it = form.constBegin(); it != form.constEnd(); ++it) {
-                if (it.key().startsWith(QLatin1String("__")))
-                    continue;
-                const QVariant value = plain(it.value());
-                if (value.userType() == QMetaType::QVariantList) {
-                    // Files: one part each, e.g. qBittorrent's "torrents"
-                    for (const QVariant &f : value.toList()) {
-                        const QVariantMap file = plain(f).toMap();
-                        QByteArray bytes;
-                        QString error;
-                        if (!uploadBytes(file, &bytes, &error)) {
-                            delete multi;
-                            deliver(callback, false, 0, QVariant(), error);
-                            return;
-                        }
-                        QString name = file.value(QStringLiteral("name")).toString();
-                        name.replace(QLatin1Char('"'), QLatin1Char('\''));
-                        name.remove(QLatin1Char('\r')).remove(QLatin1Char('\n'));
-                        if (name.isEmpty())
-                            name = QStringLiteral("upload.torrent");
-                        QHttpPart part;
-                        part.setHeader(QNetworkRequest::ContentDispositionHeader,
-                                       QStringLiteral("form-data; name=\"%1\"; filename=\"%2\"").arg(it.key(), name));
-                        part.setHeader(QNetworkRequest::ContentTypeHeader, QStringLiteral("application/x-bittorrent"));
-                        part.setBody(bytes);
-                        multi->append(part);
-                    }
-                    continue;
-                }
-                QHttpPart part;
-                part.setHeader(QNetworkRequest::ContentDispositionHeader,
-                               QStringLiteral("form-data; name=\"%1\"").arg(it.key()));
-                part.setBody(it.value().toString().toUtf8());
-                multi->append(part);
+            QString error;
+            multi = buildMultipart(form, QStringLiteral("upload.torrent"), QStringLiteral("application/x-bittorrent"),
+                                   &error);
+            if (!multi) {
+                deliver(callback, false, 0, QVariant(), error);
+                return;
             }
         } else {
             payload = formEncode(form);
@@ -575,6 +598,21 @@ QString ApiClient::imageUrl(const QVariantMap &service, const QString &path) con
     if (!key.isEmpty())
         url += (url.contains(QLatin1Char('?')) ? QStringLiteral("&apikey=") : QStringLiteral("?apikey=")) + key;
     return url;
+}
+
+QString ApiClient::webUrl(const QVariantMap &service) const
+{
+    QUrl url(preferOutside(service) ? ServiceManager::outsideBase(service) : baseUrl(service));
+    const QString host = url.host();
+    if (host.endsWith(QLatin1String(".local"), Qt::CaseInsensitive)) {
+        const QString ip = MdnsResolver::cached(host);
+        if (!ip.isEmpty())
+            url.setHost(ip);
+    }
+    QString out = url.toString();
+    if (!out.endsWith(QLatin1Char('/')))
+        out += QLatin1Char('/');
+    return out;
 }
 
 // --- Home or outside address -------------------------------------------------------------------------

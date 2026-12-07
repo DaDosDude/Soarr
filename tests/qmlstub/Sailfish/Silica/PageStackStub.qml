@@ -1,5 +1,5 @@
 import QtQuick 2.0
-Item { id: ps; property bool _noGrabbing: false; property bool dragInProgress: false; property int grabs: 0; function _grabMouse() { grabs++ } property var pages: []; property var currentPage: pages.length ? pages[pages.length-1] : null; property int depth: pages.length
+Item { id: ps; property bool _noGrabbing: false; property bool dragInProgress: false; property bool busy: false; property int grabs: 0; function _grabMouse() { grabs++ } property var pages: []; property var currentPage: pages.length ? pages[pages.length-1] : null; property int depth: pages.length
   function push(p, props, op) { var c = (typeof p === "string" || p.toString().indexOf("qrc")===0 || p.toString().indexOf("file")===0) ? Qt.createComponent(p) : p;
     if (c.status === Component.Error) { console.warn("COMPONENT ERROR " + c.errorString()); return null }
     var o = c.createObject(ps, props || {}); if (o) { o.width = ps.width; o.height = ps.height; o.z = pages.length } if (!o) { console.warn("CREATE FAILED " + p); return null }

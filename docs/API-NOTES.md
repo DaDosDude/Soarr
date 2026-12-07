@@ -70,15 +70,22 @@ Same patterns as Sonarr with `movie` instead of `series`:
 - Search one: `PATCH /api/episodes/subtitles?seriesid=&episodeid=&language=&hi=&forced=`,
   `PATCH /api/movies/subtitles?radarrid=&language=&hi=&forced=`
 
-## SABnzbd (`/api?mode=…`)
+## SABnzbd (`/api?mode=…`), checked against 5.1.3
 
-`path` passed to `Api.call` is the query string; `apikey` and `output=json` are added.
-- Queue: `mode=queue&start=0&limit=100` → `queue.{slots[], kbpersec, paused, sizeleft, timeleft, noofslots_total}`
+`path` passed to `Api.call` is the query string; `apikey` and `output=json` are added. Numbers come as strings.
+- Queue: `mode=queue&start=0&limit=500` → `queue.{paused, kbpersec, mbleft, timeleft "H:MM:SS" (or "D:HH:MM:SS"),
+  speedlimit_abs (bytes/s, "0" = none), slots[{nzo_id, filename, status, mb, mbleft, percentage, timeleft, cat}]}`.
+  `noofslots_total` can lag behind `slots`: count the slots.
 - Pause/resume all: `mode=pause`, `mode=resume`
-- Item: `mode=queue&name=pause|resume|delete&value=<nzo_id>` (`&del_files=1` on delete)
-- Move top: `mode=switch&value=<nzo_id>&value2=0`
-- Speed limit: `mode=config&name=speedlimit&value=<N>K` (verify how to clear on the real version)
-- History: `mode=history&start=0&limit=50`; retry `mode=retry&value=<nzo_id>`; delete `mode=history&name=delete&value=<nzo_id>`
+- Item: `mode=queue&name=pause|resume|delete&value=<nzo_id>` (`&del_files=1` on delete; no history entry)
+- Move top: `mode=switch&value=<nzo_id>&value2=0` → `{result: {position, priority}}` (no `status` field)
+- Speed limit: `mode=config&name=speedlimit&value=500K`; `value=0` clears it
+- History: `mode=history&start=0&limit=200` → `history.slots[{nzo_id, name, status (Completed/Failed/…),
+  fail_message, bytes, category, completed (unix time)}]`; retry `mode=retry&value=<nzo_id>`;
+  delete `mode=history&name=delete&value=<nzo_id>` (answers `status: true` even for an unknown id)
+- Categories: `mode=get_cats` → `["*", …]` ("*" = default)
+- Add NZB: POST `mode=addfile&cat=…&priority=-2` (paused; -100 = default) with the file as multipart part `name`.
+  Refused (not an NZB, empty NZB): `{status: false, nzo_ids: []}` without `error`.
 - Errors come as HTTP 200 with `{status:false, error}`: ApiClient turns that into `ok=false`.
 
 ## NZBGet (JSON-RPC `/jsonrpc`, Basic auth)
@@ -146,6 +153,17 @@ Same patterns as Sonarr with `movie` instead of `series`:
   `/discover/movie?sort_by=popularity.desc&primary_release_date.gte=<today>` (tv: `first_air_date.gte`).
   `page` (20 per page, `total_pages`), `language=en-US` from the phone's locale.
   Posters: `https://image.tmdb.org/t/p/w342<poster_path>` (grid size).
+- Details (one request): `/{movie|tv}/<id>?append_to_response=credits,videos,external_ids&language=…&include_video_language=<lang>,en,null`
+  (without `include_video_language` the videos are only those in `language`). Movie: `runtime`, crew `job:
+  "Director"`; tv: `number_of_seasons`, `created_by`, `episode_run_time` (often empty). Videos: keep
+  `site` YouTube/Vimeo, `type` Trailer/Teaser (the rest are clips and featurettes); opened in the browser
+  (`https://www.youtube.com/watch?v=<key>`), Soarr itself never contacts YouTube.
+- Ids for links: movie `imdb_id`; tv `external_ids.{imdb_id, tvdb_id}`. More ratings come from the user's own
+  server: Radarr lookup `ratings.{imdb, tmdb, metacritic, rottenTomatoes, trakt}.value`; Sonarr lookup
+  `ratings.{votes, value}` (one score). No ratings shown before the release date.
+- Person: `/person/<id>?append_to_response=combined_credits` → `combined_credits.{cast, crew}` with
+  `media_type` movie/tv; the same title can be in both (actor + producer): merge. Talk shows (genre 10767)
+  and news (10763) are left out. Photos `w185`, backdrops `w780`.
 - Adding goes through the user's server: Radarr `/movie/lookup?term=tmdb:<id>`, Sonarr 4
   `/series/lookup?term=tmdb:<id>` (verified on Dos's Sonarr 4.0.20); a result with `id` is in the library.
   Library items carry `tmdbId` (Radarr always; Sonarr 4 for most series) for marking.

@@ -118,6 +118,12 @@ int main(int argc, char **argv)
         q.insert(QStringLiteral("username"), QStringLiteral("admin"));
         q.insert(QStringLiteral("password"), QStringLiteral("p+ss w&rd"));
         services.save(q);
+        QVariantMap sab;
+        sab.insert(QStringLiteral("type"), QStringLiteral("sabnzbd"));
+        sab.insert(QStringLiteral("name"), QStringLiteral("Test sabnzbd"));
+        sab.insert(QStringLiteral("url"), mock);
+        sab.insert(QStringLiteral("apiKey"), QStringLiteral("sab"));
+        services.save(sab);
     }
 
     qmlRegisterUncreatableType<EnterKey>("Sailfish.Silica", 1, 0, "EnterKey", "attached only");

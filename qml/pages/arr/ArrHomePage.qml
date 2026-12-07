@@ -78,6 +78,10 @@ Page {
                 onClicked: pageStack.push(Qt.resolvedUrl("../ServiceDialog.qml"), { service: page.service })
             }
             MenuItem {
+                text: qsTr("Open web interface")
+                onClicked: app.openWebUi(page.service)
+            }
+            MenuItem {
                 text: page.sonarr ? qsTr("Search all missing episodes") : qsTr("Search all missing movies")
                 onClicked: remorse.execute(qsTr("Searching all missing"), function() {
                     Arr.searchAllMissing(Api, page.service, app.reportFor(page.service, qsTr("Search started")))

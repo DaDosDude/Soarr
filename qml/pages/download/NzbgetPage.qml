@@ -165,6 +165,10 @@ Page {
                 onClicked: pageStack.push(Qt.resolvedUrl("../ServiceDialog.qml"), { service: page.service })
             }
             MenuItem {
+                text: qsTr("Open web interface")
+                onClicked: app.openWebUi(page.service)
+            }
+            MenuItem {
                 text: qsTr("History")
                 onClicked: pageStack.push(Qt.resolvedUrl("NzbgetHistoryPage.qml"), { service: page.service })
             }

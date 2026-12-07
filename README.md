@@ -1,29 +1,33 @@
 # Soarr
 
-Native Sailfish OS app to manage your self-hosted media stack: Sonarr, Radarr, NZBGet and qBittorrent
-(Prowlarr, Bazarr and SABnzbd: status only). Talks only to your own servers.
+Native Sailfish OS app to manage your self-hosted media stack: Sonarr, Radarr, NZBGet, SABnzbd and
+qBittorrent (Prowlarr and Bazarr: status only). Talks only to your own servers.
 
 - Library, details, monitoring, interactive search, add, queue, wanted, history
 - Calendar of upcoming episodes and movie releases
-- Discover: trending, coming soon and top rated from TMDB (optional, off by default)
-- NZBGet and qBittorrent: queue, history, speed limits, add magnet links, `.torrent` and `.nzb` files
+- Discover (optional, off by default): trending, coming soon and top rated movies and series from TMDB; each
+  title with summary, ratings (TMDB, plus IMDb, Rotten Tomatoes and Metacritic from your Radarr), trailers,
+  cast and links; actors with everything they worked on; add to Radarr/Sonarr in a few taps
+- NZBGet, SABnzbd and qBittorrent: queue, history, speed limits, add magnet links, `.torrent` and `.nzb` files
+- Open each service's own web interface from the app
 - `.local` names over mDNS, and an outside address per server for when you are away (VPN)
 - API keys and passwords stored encrypted
 
 ## Status
 
-Version 0.1.0, first release. Tested on a Jolla phone (Sailfish OS 5.1, aarch64); passes the Harbour
-validator but is not in the Jolla Store yet.
+Version 0.2.0. Built for Sailfish OS 5.1 and later (aarch64); tested on a Jolla Phone 2026 with Sailfish OS
+5.2. Passes the Harbour validator but is not in the Jolla Store yet.
 
 | Service | State |
 |---|---|
-| Sonarr, Radarr | Full: library, details, search, add, queue, wanted, history, calendar |
-| NZBGet | Queue, history, speed limit, add `.nzb` |
+| Sonarr, Radarr | Full: library, details, search, add, queue, wanted, history, calendar, Discover |
+| NZBGet, SABnzbd | Queue, history (retry), speed limit, add `.nzb` |
 | qBittorrent | List, start/stop, delete, speed limits, add magnet links and `.torrent` |
-| Prowlarr, Bazarr, SABnzbd | Connection test and status on the overview only |
+| Prowlarr, Bazarr | Connection test and status on the overview only |
 
 Planned: search and add straight from Discover, service icons, quicker setup (one server address, tick the
-services on it), Lidarr, Overseerr/Jellyseerr, Transmission/Deluge, notifications. See `docs/ROADMAP.md`.
+services on it), shortcuts to services Soarr doesn't support, Unraid, Lidarr, Overseerr/Jellyseerr,
+Transmission/Deluge, notifications. See `docs/ROADMAP.md`.
 
 ## Install
 

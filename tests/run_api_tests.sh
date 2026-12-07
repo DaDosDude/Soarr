@@ -116,7 +116,7 @@ for exp in "secret-roundtrip true" "secret-keyfile true" "secret-legacy true" "s
            "arr episode-monitor true" "arr command true" "arr releases true" "arr grab true" "arr queue true" \
            "arr queue-radarr true" "arr wanted-sonarr true" "arr wanted-radarr true" "arr history true" \
            "arr add-sonarr true" "arr delete-radarr true" "arr lookup-encoding true" "arr sort-filter true" \
-           "arr payload-v3 true" "arr poster true" "arr badge true" "arr release-filter true" "arr release-limit true" "arr recent-imports true" "arr calendar true" "discover tmdb true" "discover lookup true" "arr edit-payload true" "arr save-item true" "dl nzbget-logic true" "dl nzbget-rpc true" "dl nzbget-append true" "dl qbit-logic true" "dl qbit-upload true" "dl qbit-v4-names true" "format true"; do
+           "arr payload-v3 true" "arr poster true" "arr badge true" "arr release-filter true" "arr release-limit true" "arr recent-imports true" "arr calendar true" "discover tmdb true" "discover lookup true" "discover details true" "arr edit-payload true" "arr save-item true" "dl nzbget-logic true" "dl nzbget-rpc true" "dl nzbget-append true" "dl sab true" "web url true" "dl qbit-logic true" "dl qbit-upload true" "dl qbit-v4-names true" "format true"; do
     name=${exp% *}; want=${exp##* }
     got=$(grep -E "RESULT $name (true|false)" out.txt | head -1 | sed -E "s/.*RESULT $name (true|false).*/\1/")
     if [ "$got" = "$want" ]; then echo "PASS $name"; else echo "FAIL $name (want $want, got ${got:-nothing})"; FAIL=1; fi

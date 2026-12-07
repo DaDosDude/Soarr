@@ -80,11 +80,11 @@ qml/harbour-soarr.qml  ApplicationWindow
 qml/js/Logic.js        Per-type registry: labels, categories, page routing, test(), summary()
 qml/js/Arr.js          Sonarr/Radarr API semantics + list/filter/sort/presentation helpers
 qml/js/Format.js       bytes/speed/duration/timespan/date helpers
-qml/js/Discover.js     Discover lists: TMDB (online, opt-in) or Radarr's own; library marking; tmdb: lookup for adding
+qml/js/Discover.js     Discover: TMDB lists, details, people (online, opt-in); library marking; tmdb: lookup for adding
 qml/pages/             DashboardPage, ServiceDialog, ServicePage (placeholder), SettingsPage, WelcomeDialog (first start)
 qml/pages/arr/         Sonarr + Radarr pages (shared, branch on Arr.isSonarr)
-qml/pages/download/    NZBGet (queue, history) and qBittorrent pages, AddTorrentDialog, AddNzbDialog
-qml/js/Nzbget.js, Qbit.js  Downloader API semantics; Rows.js syncs polled ListModels in place
+qml/pages/download/    NZBGet and SABnzbd (queue, history) and qBittorrent pages, AddTorrentDialog, AddNzbDialog
+qml/js/Nzbget.js, Sab.js, Qbit.js  Downloader API semantics; Rows.js syncs polled ListModels in place
 qml/components/        ArrStore (app.store: shared queue counts + libraries), Notifier (toast, via app.notify),
                        NavItem, ThinProgress, PosterImage, InfoLabel, ChoiceButton + OptionPage
 qml/cover/             CoverPage (posters of the latest imports + total download speed)

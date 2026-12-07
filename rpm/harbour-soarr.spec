@@ -1,6 +1,6 @@
 Name:       harbour-soarr
 Summary:    Native manager for your *arr stack
-Version:    0.1.0
+Version:    0.2.0
 Release:    1
 License:    GPLv3+
 URL:        https://github.com/DaDosDude/Soarr

@@ -62,6 +62,10 @@ Page {
                 onClicked: pageStack.push(Qt.resolvedUrl("ServiceDialog.qml"), { service: page.service })
             }
             MenuItem {
+                text: qsTr("Open web interface")
+                onClicked: app.openWebUi(page.service)
+            }
+            MenuItem {
                 text: qsTr("Refresh")
                 onClicked: page.refresh()
             }

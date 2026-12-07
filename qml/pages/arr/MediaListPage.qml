@@ -198,6 +198,10 @@ Page {
 
         PullDownMenu {
             MenuItem {
+                text: qsTr("Open web interface")
+                onClicked: app.openWebUi(page.service)
+            }
+            MenuItem {
                 text: page.queueCount > 0 ? qsTr("Queue (%1)").arg(page.queueCount) : qsTr("Queue")
                 onClicked: pageStack.push(Qt.resolvedUrl("QueuePage.qml"), { service: page.service })
             }

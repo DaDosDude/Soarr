@@ -20,12 +20,14 @@ class H(http.server.BaseHTTPRequestHandler):
         if u.path.startswith("/tmdb3/"): return self.tmdb(u, q)
         if u.path.startswith("/api/v3/"): return mock_arr.handle(self, "GET", u, q, None)
         if u.path == "/api": 
-            if q.get("apikey")==["sab"] and q.get("output")==["json"]: return self.send(200,{"queue":{"version":"4.3.3","kbpersec":"1024","noofslots":2,"paused":False}})
+            if q.get("apikey")==["sab"] and q.get("output")==["json"]:
+                self.server.log.append({"method": "GET", "path": "/api", "query": u.query, "body": ""})
+                return self.send(200, mock_dl.sab(q, []))
             return self.send(200,{"status":False,"error":"API Key Incorrect"})
         if u.path.startswith("/api/v2/"):
             if not self.qbit_authed(): return self.send(403,"Forbidden","text/plain")
             return mock_dl.qbit(self, "GET", u.path, q, {})
-        if u.path == "/__reset": mock_dl.reset(); return self.send(200, {})
+        if u.path == "/__reset": mock_dl.reset(); mock_dl.sab_reset(); return self.send(200, {})
         self.send(404,{"message":"NotFound"})
     # TMDB (SOARR_TMDB_URL=http://127.0.0.1:8765/tmdb3): v3 key "tk" in the query, or a v4 token as Bearer
     def tmdb(self, u, q):
@@ -58,6 +60,36 @@ class H(http.server.BaseHTTPRequestHandler):
             return self.send(200, {"page": page, "total_pages": 1, "results": [film(78, "Blade Runner", "1982-06-25")]})
         if u.path in ("/tmdb3/tv/popular", "/tmdb3/tv/top_rated"):
             return self.send(200, {"page": page, "total_pages": 1, "results": [show(1399, "Game of Thrones", "2011-04-17")]})
+        # Details with credits + videos (append_to_response), and a person with combined credits
+        if u.path in ("/tmdb3/movie/78", "/tmdb3/tv/1396"):
+            if q.get("append_to_response") != ["credits,videos,external_ids"]: return self.send(400, {"status_message": "no append"})
+            movie = u.path.startswith("/tmdb3/movie")
+            d = {"id": 78 if movie else 1396, "overview": "Long summary.", "tagline": "More human than human." if movie else "",
+                 "poster_path": "/m78.jpg", "backdrop_path": "/b78.jpg", "vote_average": 7.9, "status": "Released",
+                 "genres": [{"id": 878, "name": "Science Fiction"}, {"id": 18, "name": "Drama"}],
+                 "credits": {"cast": [{"id": 500, "name": "Harrison Ford", "character": "Rick Deckard", "profile_path": "/hf.jpg"},
+                                      {"id": 501, "name": "Rutger Hauer", "character": "Roy Batty", "profile_path": None}],
+                             "crew": [{"id": 9, "name": "Ridley Scott", "job": "Director"}, {"id": 10, "name": "X", "job": "Writer"}]},
+                 "videos": {"results": [{"site": "YouTube", "key": "clip1", "type": "Clip", "official": True, "name": "A clip"},
+                                        {"site": "YouTube", "key": "tease", "type": "Teaser", "official": True, "name": "Teaser"},
+                                        {"site": "YouTube", "key": "trail", "type": "Trailer", "official": False, "name": "Fan trailer"},
+                                        {"site": "YouTube", "key": "offi", "type": "Trailer", "official": True, "name": "Official Trailer"},
+                                        {"site": "Dailymotion", "key": "dm", "type": "Trailer", "official": True, "name": "Elsewhere"}]}}
+            if movie: d.update({"title": "Blade Runner", "release_date": "1982-06-25", "runtime": 117, "imdb_id": "tt0083658"})
+            else: d.update({"name": "Breaking Bad", "first_air_date": "2008-01-20", "episode_run_time": [], "number_of_seasons": 5,
+                            "created_by": [{"name": "Vince Gilligan"}], "external_ids": {"imdb_id": "tt0903747", "tvdb_id": 81189}})
+            return self.send(200, d)
+        if u.path == "/tmdb3/person/500":
+            if q.get("append_to_response") != ["combined_credits"]: return self.send(400, {"status_message": "no append"})
+            return self.send(200, {"id": 500, "name": "Harrison Ford", "biography": "An actor.", "profile_path": "/hf.jpg",
+                "birthday": "1942-07-13", "deathday": None, "place_of_birth": "Chicago", "known_for_department": "Acting",
+                "combined_credits": {
+                    "cast": [{"media_type": "movie", "id": 78, "title": "Blade Runner", "release_date": "1982-06-25", "character": "Rick Deckard", "poster_path": "/m78.jpg"},
+                             {"media_type": "movie", "id": 438631, "title": "Dune", "release_date": "2021-09-15", "character": "Cameo"},
+                             {"media_type": "tv", "id": 83867, "name": "Andor", "first_air_date": "2022-09-21", "character": "Guest", "genre_ids": [10765]},
+                             {"media_type": "tv", "id": 999, "name": "Late Show", "first_air_date": "2015-09-08", "character": "Himself", "genre_ids": [10767]},
+                             {"media_type": "movie", "id": 7000, "title": "Soon Film", "release_date": "", "character": "Lead"}],
+                    "crew": [{"media_type": "movie", "id": 78, "title": "Blade Runner", "release_date": "1982-06-25", "job": "Producer"}]}})
         return self.send(404, {"status_code": 34, "status_message": "The resource you requested could not be found."})
 
     def do_POST(self):
@@ -74,6 +106,11 @@ class H(http.server.BaseHTTPRequestHandler):
             if f.get("password")==["p+ss w&rd"]: return self.send(200,"Ok.","text/plain",{"Set-Cookie":"SID=abc; path=/"})
             return self.send(200,"Fails.","text/plain")
         u = urllib.parse.urlparse(self.path)
+        if u.path == "/api":      # SABnzbd mode=addfile: the NZB as a multipart file part "name"
+            q = urllib.parse.parse_qs(u.query)
+            if q.get("apikey") != ["sab"]: return self.send(200, {"status": False, "error": "API Key Incorrect"})
+            self.server.log.append({"method": "POST", "path": "/api", "query": u.query, "body": body})
+            return self.send(200, mock_dl.sab(q, [v for v in self.form(raw).get("name", []) if isinstance(v, tuple)]))
         if u.path.startswith("/api/v3/"): return mock_arr.handle(self, "POST", u, urllib.parse.parse_qs(u.query), body)
         if u.path.startswith("/api/v2/"):
             if not self.qbit_authed(): return self.send(403,"Forbidden","text/plain")

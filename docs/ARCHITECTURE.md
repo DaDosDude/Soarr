@@ -90,6 +90,10 @@ State is per `host:port` of the home URL (`m_reach`), so services on one server 
   keeps its items in a JS array and appends `{idx}` rows to its own ListModel (a new model would jump the
   sideways row back to the start); it loads the next TMDB page near the end. Marking: `Discover.markOwned` against
   `app.store.library(...)`; an add goes through `app.store.putItem`, which marks it in every row.
+- A tap opens `arr/TmdbDetailPage.qml` (kind + tmdbId; `seed` shows what the row knew while details load);
+  it owns the add flow (lookup → `MediaOptionsDialog` → `Arr.add` → `app.store.putItem`). Cast →
+  `arr/TmdbPersonPage.qml` (`Discover.tmdbPerson`, marked against the first Radarr and Sonarr library) →
+  `TmdbDetailPage` again.
 - TMDB requests only via `ApiClient::sendTmdb` (see API-NOTES, DEVELOPMENT.md privacy rule).
 
 ## Adding a service type
@@ -168,12 +172,16 @@ private (a magnet link has no private flag, so qBittorrent would use DHT).
 
 ## Downloader pages (`qml/pages/download/`)
 
-- `NzbgetPage` (queue, 3 s poll) → `NzbgetHistoryPage`; `QbittorrentPage` (3 s poll) → `AddTorrentDialog`.
-  API semantics in `js/Nzbget.js` and `js/Qbit.js`; speed-limit choices in `Format.speedLimitChoices()`,
+- `NzbgetPage` / `SabnzbdPage` (queue, 3 s poll) → `NzbgetHistoryPage` / `SabnzbdHistoryPage`, both →
+  `AddNzbDialog` (`downloader` says which); `QbittorrentPage` (3 s poll) → `AddTorrentDialog`.
+  API semantics in `js/Nzbget.js`, `js/Sab.js` and `js/Qbit.js`; speed-limit choices in `Format.speedLimitChoices()`,
   picked on an `OptionPage`.
 - Polled lists keep a `ListModel` of ids synced in place with `js/Rows.js` (`Rows.sync(model, ids)`);
   delegates read their data from a `byId`/`byHash` map. Never reassign the model on a timer.
 - Actions end with `app.store.touched(service)`: for downloaders that only refreshes the Dashboard row.
+- Links: `.nzb` to NZBGet or SABnzbd, torrents to qBittorrent (`app.handOver`); with several candidates an
+  `OptionPage` asks, and the downloader page opens only after that picker has closed (`app.pendingAdd`):
+  opening it from `picked` would get it closed by the picker's own pop.
 - qBittorrent: `webapiVersion` once per page → `v5` (stop/start) or v4 (pause/resume); labels follow.
 
 ## Tests

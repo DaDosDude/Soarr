@@ -34,6 +34,9 @@ public:
 
     // Absolute URL for a service-relative image (e.g. /MediaCover/..), apikey appended.
     Q_INVOKABLE QString imageUrl(const QVariantMap &service, const QString &path) const;
+    // The service's own web interface for the browser: outside address when away, a .local name replaced by
+    // its known IP (the browser can't resolve .local on Sailfish). No credentials in it.
+    Q_INVOKABLE QString webUrl(const QVariantMap &service) const;
 
 private:
     // Home address or outside address for this request (only services with an outside address):

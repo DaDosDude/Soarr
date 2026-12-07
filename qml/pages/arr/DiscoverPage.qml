@@ -1,12 +1,12 @@
 import QtQuick 2.0
 import Sailfish.Silica 1.0
-import "../../js/Arr.js" as Arr
 import "../../js/Discover.js" as Discover
+import "../../js/Logic.js" as Logic
 import "../../components"
 
 // Discover (TMDB, only with online discovery on): rows of what is trending, coming soon and top rated, for
 // movies or series (one tap at the top). Attached to the right of the services overview (DashboardPage).
-// Titles in the library are marked and open their page; others open the add dialog of Radarr/Sonarr.
+// A tap opens the title's detail page (TmdbDetailPage), where it can be added to Radarr/Sonarr.
 Page {
     id: page
     allowedOrientations: Orientation.All
@@ -22,11 +22,6 @@ Page {
     readonly property var service: Services.get(movies ? radarrId : sonarrId)
     readonly property var library: service.id ? app.store.library(service.id).items : []
     readonly property real posterWidth: Math.round((width - Theme.horizontalPageMargin) / (isPortrait ? 3.3 : 5.5))
-    property var options: ({})          // service id -> add options (profiles, folders), loaded once
-    property bool busy: false
-    property int generation: 0
-
-    function alive(gen) { return typeof page !== "undefined" && page && gen === page.generation }
 
     function row(i) { return rows.itemAt(i) }        // tests
 
@@ -40,66 +35,19 @@ Page {
     function loadLibrary() { if (service.id) app.store.loadLibrary(service, 300000) }   // to mark what is there
 
     function reload() {
-        generation++
-        busy = false
         loadLibrary()
         for (var i = 0; i < rows.count; i++) rows.itemAt(i).reload()
     }
 
+    // A title: its detail page (summary, trailers, cast; add or open the library copy from there)
     function open(x) {
-        var svc = service
-        if (x.inLibrary && x.libraryItem)
-            return pageStack.push(Qt.resolvedUrl(movies ? "MovieDetailPage.qml" : "SeriesDetailPage.qml"),
-                                  { service: svc, item: x.libraryItem })
-        if (!svc.id)
-            return app.notify(movies ? qsTr("Add a Radarr service to add movies") : qsTr("Add a Sonarr service to add series"))
-        busy = true
-        var gen = generation
-        Discover.lookupForAdd(Api, svc, x.tmdbId, function(ok, item, err) {
-            if (!alive(gen)) return
-            busy = false
-            if (!ok) return app.notify(err)
-            if (item.id > 0) {          // in the library after all (not loaded yet): its page
-                app.store.putItem(svc.id, item)
-                return pageStack.push(Qt.resolvedUrl(page.movies ? "MovieDetailPage.qml" : "SeriesDetailPage.qml"),
-                                      { service: svc, item: item })
-            }
-            askAdd(svc, item)
-        })
+        return pageStack.push(Qt.resolvedUrl("TmdbDetailPage.qml"),
+                              { kind: kind, tmdbId: x.tmdbId, seed: x, serviceId: service.id || "" })
     }
 
-    function askAdd(svc, item) {
-        withOptions(svc, function(opts) {
-            var d = pageStack.push(Qt.resolvedUrl("MediaOptionsDialog.qml"), { service: svc, item: item, options: opts })
-            d.accepted.connect(function() { page.add(svc, item, d.payload()) })
-        })
-    }
-
-    function withOptions(svc, cb) {
-        if (options[svc.id]) return cb(options[svc.id])
-        busy = true
-        var gen = generation
-        Arr.addOptions(Api, svc, function(ok, o, err) {
-            if (!alive(gen)) return
-            busy = false
-            if (!ok) return app.notify(err)
-            var all = {}
-            for (var k in options) all[k] = options[k]
-            all[svc.id] = o
-            options = all
-            cb(o)
-        })
-    }
-
-    // Runs here, not in the dialog: the dialog is gone when the answer comes. The library update marks
-    // the title in every row.
-    function add(svc, item, payload) {
-        Arr.add(Api, svc, payload, function(ok, st, d, err) {
-            if (!ok) return app.notify(err)
-            app.notify(qsTr("Added %1").arg(d.title || item.title))
-            app.store.putItem(svc.id, d)
-            app.store.touched(svc)
-        })
+    // The Radarr (movies) or Sonarr (series) that Discover adds to
+    function openServer() {
+        return pageStack.push(Qt.resolvedUrl("../" + Logic.pageFor(service.type)), { service: service })
     }
 
     function pickServer() {
@@ -123,7 +71,16 @@ Page {
         PullDownMenu {
             MenuItem {
                 text: qsTr("Settings")
-                onClicked: pageStack.push(Qt.resolvedUrl("../SettingsPage.qml"))
+                onClicked: app.openSettings()
+            }
+            MenuItem {
+                text: qsTr("Services")
+                onClicked: app.goServices()
+            }
+            MenuItem {
+                text: qsTr("Calendar")
+                visible: page.radarrs.length + page.sonarrs.length > 0
+                onClicked: app.openCalendar()
             }
             MenuItem {
                 text: qsTr("Add to: %1").arg(page.service.name || "")
@@ -131,9 +88,9 @@ Page {
                 onClicked: page.pickServer()
             }
             MenuItem {
-                text: qsTr("Refresh")
-                visible: page.discoverOn
-                onClicked: page.reload()
+                text: page.movies ? qsTr("Go to Radarr") : qsTr("Go to Sonarr")
+                visible: !!page.service.id
+                onClicked: page.openServer()
             }
         }
 
@@ -141,10 +98,7 @@ Page {
             id: column
             width: parent.width
 
-            PageHeader {
-                title: qsTr("Discover")
-                description: page.discoverOn ? (page.movies ? qsTr("Movies") : qsTr("Series")) : ""
-            }
+            PageHeader { title: qsTr("Discover") }
 
             // Movies | Series: one tap
             Row {
@@ -155,27 +109,33 @@ Page {
                 Repeater {
                     model: [["movies", qsTr("Movies")], ["series", qsTr("Series")]]
                     BackgroundItem {
+                        id: kindButton
                         readonly property bool current: page.kind === modelData[0]
                         width: kindSwitch.width / 2
                         height: Theme.itemSizeSmall
                         onClicked: page.setKind(modelData[0])
-                        Rectangle {          // the selected one stands out
+                        // Selected: filled in its colour (yellow movies, blue series, as on the actor page),
+                        // bold white text. The other: no colour at all, grey text.
+                        readonly property color kindColor: modelData[0] === "movies" ? "#f5c518" : "#3d8bfd"
+                        Rectangle {
                             anchors.fill: parent
-                            visible: parent.current
-                            color: Theme.rgba(Theme.highlightBackgroundColor, 0.25)
+                            visible: kindButton.current
+                            color: Theme.rgba(kindButton.kindColor, 0.3)
                         }
                         Label {
                             anchors.centerIn: parent
                             text: modelData[1]
                             font.pixelSize: Theme.fontSizeLarge
-                            font.bold: parent.current
-                            color: parent.current || parent.highlighted ? Theme.highlightColor : Theme.secondaryColor
+                            font.bold: kindButton.current
+                            color: kindButton.current ? Theme.primaryColor
+                                 : kindButton.highlighted ? Theme.highlightColor : Theme.rgba(Theme.secondaryColor, 0.6)
                         }
                         Rectangle {
                             anchors.bottom: parent.bottom
                             width: parent.width
-                            height: Math.max(2, Math.round(Theme.paddingSmall / 2))
-                            color: parent.current ? Theme.highlightColor : Theme.rgba(Theme.secondaryColor, 0.3)
+                            height: Math.max(3, Math.round(Theme.paddingSmall * 0.75))
+                            visible: kindButton.current
+                            color: kindButton.kindColor
                         }
                     }
                 }
@@ -205,11 +165,5 @@ Page {
         }
 
         VerticalScrollDecorator { }
-    }
-
-    BusyIndicator {
-        anchors.centerIn: parent
-        size: BusyIndicatorSize.Large
-        running: page.busy
     }
 }

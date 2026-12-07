@@ -7,7 +7,7 @@ var types = {
     sonarr:      { label: "Sonarr",      category: "media",     api: "/api/v3", page: "arr/MediaListPage.qml" },
     radarr:      { label: "Radarr",      category: "media",     api: "/api/v3", page: "arr/MediaListPage.qml" },
     nzbget:      { label: "NZBGet",      category: "download",  page: "download/NzbgetPage.qml" },
-    sabnzbd:     { label: "SABnzbd",     category: "download",  page: "ServicePage.qml" },
+    sabnzbd:     { label: "SABnzbd",     category: "download",  page: "download/SabnzbdPage.qml" },
     qbittorrent: { label: "qBittorrent", category: "download",  page: "download/QbittorrentPage.qml" },
     prowlarr:    { label: "Prowlarr",    category: "indexer",   api: "/api/v1", page: "ServicePage.qml" },
     bazarr:      { label: "Bazarr",      category: "subtitles", api: "/api",    page: "ServicePage.qml" }
@@ -103,7 +103,8 @@ function summary(api, svc, cb) {
             var q = d.queue
             var spd = parseFloat(q.kbpersec || 0) * 1024
             var state = q.paused ? qsTr("Paused") : (spd > 0 ? Format.speed(spd) : qsTr("Idle"))
-            cb(true, state + " · " + qsTr("%n item(s)", "", parseInt(q.noofslots_total || q.noofslots || 0, 10)), q.paused ? 0 : spd)
+            var n = parseInt(q.noofslots_total || q.noofslots || 0, 10)
+            cb(true, state + " · " + (n === 1 ? qsTr("1 item") : qsTr("%1 items").arg(n)), q.paused ? 0 : spd)
         })
         break
     case "nzbget":

@@ -28,7 +28,7 @@ ApplicationWindow {
     }
 
     // Magnet links tapped elsewhere and .torrent / .nzb files opened from the downloads (Links: C++
-    // LinkHandler, fed over D-Bus or the command line). Torrents go to qBittorrent, NZBs to NZBGet: an open
+    // LinkHandler, fed over D-Bus or the command line). Torrents go to qBittorrent, NZBs to NZBGet or SABnzbd: an open
     // add dialog of that kind takes them; else that downloader's page opens with its add dialog (several
     // services: pick one first; none: say so).
     function openLinks() {
@@ -39,29 +39,44 @@ ApplicationWindow {
         var torrents = uris.filter(function(u) { return !Qbit.isNzb(u) })
         if (torrents.length) handOver("qbittorrent", torrents,
                                       qsTr("Add a qBittorrent service to open magnet links and torrent files"))
-        if (nzbs.length) handOver("nzbget", nzbs, qsTr("Add an NZBGet service to open NZB files"))
+        if (nzbs.length) handOver(["nzbget", "sabnzbd"], nzbs, qsTr("Add an NZBGet or SABnzbd service to open NZB files"))
     }
 
-    function handOver(type, uris, noneText) {
+    function handOver(types, uris, noneText) {
+        if (typeof types === "string") types = [types]
         var top = pageStack.currentPage
-        if (top && top.addLinks && top.downloader === type) return top.addLinks(uris)
-        var list = Services.services.filter(function(s) { return s.type === type })
+        if (top && top.addLinks && types.indexOf(top.downloader) >= 0) return top.addLinks(uris)
+        var list = Services.services.filter(function(s) { return types.indexOf(s.type) >= 0 })
         if (!list.length) return notify(noneText)
         if (list.length === 1) return openAddOn(list[0], uris)
         var keys = list.map(function(s) { return s.id }), labels = {}
         list.forEach(function(s) { labels[s.id] = s.name })
         var p = pageStack.push(Qt.resolvedUrl("components/OptionPage.qml"),
                                { title: qsTr("Add to"), keys: keys, labels: labels, current: "" })
-        p.picked.connect(function(id) { app.openAddOn(Services.get(id), uris) })
+        // The picker closes itself after `picked`: open the downloader once it is gone, or that pop would close it
+        p.picked.connect(function(id) { app.pendingAdd = { id: id, uris: uris, picker: p } })
     }
+
+    property var pendingAdd: null
+    function runPendingAdd() {
+        if (!pendingAdd || pageStack.busy || pageStack.currentPage === pendingAdd.picker) return
+        var p = pendingAdd
+        pendingAdd = null
+        openAddOn(Services.get(p.id), p.uris)
+    }
+    Connections {      // checked just after the stack settles, not while it is changing
+        target: pageStack
+        onBusyChanged: if (app.pendingAdd) pendingAddTimer.restart()
+        onCurrentPageChanged: if (app.pendingAdd) pendingAddTimer.restart()
+    }
+    Timer { id: pendingAddTimer; interval: 1; onTriggered: app.runPendingAdd() }
 
     // Opens (or reuses) that service's downloader page, then its add dialog with the links / files.
     function openAddOn(svc, uris) {
         var page = pageStack.currentPage
         if (!page || !page.openAdd || !page.service || page.service.id !== svc.id)
-            page = pageStack.push(Qt.resolvedUrl(svc.type === "nzbget" ? "pages/download/NzbgetPage.qml"
-                                                                       : "pages/download/QbittorrentPage.qml"),
-                                  { service: svc }, PageStackAction.Immediate)
+            page = pageStack.push(Qt.resolvedUrl("pages/" + Logic.pageFor(svc.type)), { service: svc },
+                                  PageStackAction.Immediate)
         page.openAdd(uris.join("\n"))
     }
 
@@ -74,6 +89,19 @@ ApplicationWindow {
 
     // Discover is attached to the overview (DashboardPage): it goes there as soon as the overview is active
     property bool goDiscover: false
+    property Item dashboardPage: null         // set by DashboardPage, always the bottom page
+
+    // Pull-down shortcuts shared by the overview, Discover and Calendar
+    function goServices() { if (dashboardPage) pageStack.pop(dashboardPage) }
+    function openDiscover() {
+        if (!dashboardPage) return
+        if (pageStack.currentPage === dashboardPage) return pageStack.navigateForward()
+        goDiscover = true                      // DashboardPage goes forward once it is active again
+        pageStack.pop(dashboardPage)
+    }
+    function openCalendar() { pageStack.push(Qt.resolvedUrl("pages/arr/CalendarPage.qml")) }
+    function openWebUi(service) { Qt.openUrlExternally(Api.webUrl(service)) }
+    function openSettings() { pageStack.push(Qt.resolvedUrl("pages/SettingsPage.qml")) }
     function showDiscover() {
         goDiscover = true
         var top = pageStack.currentPage

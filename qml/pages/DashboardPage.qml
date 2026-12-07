@@ -80,8 +80,9 @@ Page {
     }
 
     function svcSummary(i) { return svcModel.get(i).summary }   // tests
+    function removeService(id) { Services.remove(id) }
 
-    Component.onCompleted: rebuild()
+    Component.onCompleted: { app.dashboardPage = page; rebuild() }
 
     Connections {
         target: Services
@@ -116,12 +117,8 @@ Page {
 
         PullDownMenu {
             MenuItem {
-                text: qsTr("About")
-                onClicked: pageStack.push(Qt.resolvedUrl("AboutPage.qml"))
-            }
-            MenuItem {
                 text: qsTr("Settings")
-                onClicked: pageStack.push(Qt.resolvedUrl("SettingsPage.qml"))
+                onClicked: app.openSettings()
             }
             MenuItem {
                 text: qsTr("Add service")
@@ -130,12 +127,12 @@ Page {
             MenuItem {
                 text: qsTr("Discover")
                 visible: page.discoverOn
-                onClicked: pageStack.navigateForward()
+                onClicked: app.openDiscover()
             }
             MenuItem {
                 text: qsTr("Calendar")
                 visible: page.hasArr
-                onClicked: pageStack.push(Qt.resolvedUrl("arr/CalendarPage.qml"))
+                onClicked: app.openCalendar()
             }
             MenuItem {
                 text: qsTr("Refresh")
@@ -167,8 +164,9 @@ Page {
                 MenuItem {
                     text: qsTr("Delete")
                     onClicked: {
-                        var id = sid
-                        row.remorseDelete(function() { Services.remove(id) })
+                        // The menu and its names are gone when the countdown ends: capture the page and id now
+                        var p = page, id = sid
+                        row.remorseDelete(function() { p.removeService(id) })
                     }
                 }
             } }

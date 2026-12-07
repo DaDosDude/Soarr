@@ -211,6 +211,10 @@ Page {
                 onClicked: pageStack.push(Qt.resolvedUrl("../ServiceDialog.qml"), { service: page.service })
             }
             MenuItem {
+                text: qsTr("Open web interface")
+                onClicked: app.openWebUi(page.service)
+            }
+            MenuItem {
                 text: page.alt ? qsTr("Alternative speed off") : qsTr("Alternative speed on")
                 onClicked: page.toggleAlt()
             }
