@@ -26,8 +26,8 @@ Version 0.2.0. Built for Sailfish OS 5.1 and later (aarch64); tested on a Jolla 
 | Prowlarr, Bazarr | Connection test and status on the overview only |
 
 Planned: search and add straight from Discover, service icons, quicker setup (one server address, tick the
-services on it), shortcuts to services Soarr doesn't support, Unraid, Lidarr, Overseerr/Jellyseerr,
-Transmission/Deluge, notifications. See `docs/ROADMAP.md`.
+services on it), shortcuts to services Soarr doesn't support, Unraid, Lidarr, Whisparr, Chaptarr, Tautulli,
+Overseerr/Jellyseerr, Jackett/NZBHydra2, Transmission/Deluge/rTorrent, notifications. See `docs/ROADMAP.md`.
 
 ## Install
 

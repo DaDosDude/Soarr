@@ -192,6 +192,8 @@ private (a magnet link has no private flag, so qBittorrent would use DHT).
 - `tests/run_page_tests.sh`: `page_harness.cpp` loads `harbour-soarr.qml` with stub Silica modules
   (`tests/qmlstub`) and runs `page_steps.js`; any QML warning, JS error or `EXPECT FAILED` fails.
   `STEPS=tests/page_steps_readonly.js` with `SOARR_TEST_SONARR/RADARR="url|key"` walks real servers.
+- `tests/sab_test_server.sh`: a real SABnzbd (any version) in Docker with a fake news server that answers
+  "article not found", so failures, history and retry can be tried against the real API.
 
 ## Planned page structure (phases 3–4)
 

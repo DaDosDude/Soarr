@@ -49,6 +49,10 @@ tests/run_page_tests.sh
 SOARR_TEST_SONARR="http://<host>:8989|<key>" SOARR_TEST_RADARR="http://<host>:7878|<key>" \
   STEP_MS=2500 STEPS=tests/page_steps_readonly.js tests/run_page_tests.sh
 
+# A real SABnzbd in Docker with a fake news server (downloads fail fast into the history), for bug reports:
+# start / stop / status / remove; SAB_VERSION=4.3.3 for an older one. Settings in ~/soarr-test/sabnzbd.
+tests/sab_test_server.sh start
+
 # Real build (Sailfish SDK)
 sfdk config --push target SailfishOS-<ver>-aarch64
 sfdk build

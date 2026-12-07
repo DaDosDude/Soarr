@@ -108,9 +108,15 @@ The core four work after phase 3; this makes Soarr pleasant for daily use.
 - [ ] Unraid Connect (and Proxmox, which nzb360 is getting).
 
 ## Phase 5: nzb360 parity
-- Lidarr (`/api/v1`, reuse arr pages)
-- Overseerr / Jellyseerr requests, Tautulli / Plex activity
-- Transmission, Deluge
+Order: cheapest first (Dos, 2026-12-07).
+- Lidarr (music, `/api/v1`): first, the same API family, so the Sonarr/Radarr pages can mostly be reused
+- Whisparr (adult, a Radarr fork; Dos: "Adult content should not be ignored"): reuse the Radarr pages
+- Chaptarr (books and audiobooks, *arr-style; Dos, 2026-12-07). Check its API version and how close it is to
+  the Sonarr/Radarr pages before building.
+- Tautulli (Plex activity and statistics; Dos uses Plex, so it can be tested on a real server)
+- Overseerr / Jellyseerr requests
+- Jackett / NZBHydra2 (indexer search, for setups without Prowlarr)
+- Transmission, Deluge, rTorrent
 - Notifications via on-device polling (no push service)
 - Tablet layout
 
