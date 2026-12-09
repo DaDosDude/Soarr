@@ -53,6 +53,26 @@ Same patterns as Sonarr with `movie` instead of `series`:
 - `/wanted/missing` exists only in newer Radarr; for "missing", filter the movie list on
   `monitored && !hasFile && isAvailable`.
 
+## Lidarr (`/api/v1`), checked against 3.1.6
+
+- Same patterns as Sonarr, other nouns: `/artist` (library; `artistName`, `sortName` — Soarr copies them to
+  `title`/`sortTitle` in `Arr.withTitles`), `/album?artistId=` (newest first is Soarr's sort), `/track?albumId=`
+  (`mediumNumber`, `absoluteTrackNumber`, `duration` in ms, `hasFile`). Statistics: `trackFileCount`,
+  `trackCount` (monitored), `totalTrackCount`, `sizeOnDisk` (artist and album).
+- Monitor albums: `PUT /album/monitor {albumIds, monitored}`. Commands: `ArtistSearch {artistId}`,
+  `AlbumSearch {albumIds}`, `RefreshArtist {artistId}`, `MissingAlbumSearch`. Interactive search:
+  `GET /release?albumId=`.
+- Queue/history: `includeArtist=true&includeAlbum=true`. History `eventType=3` is `trackFileImported` (one per
+  track). Wanted: `/wanted/missing` returns albums (`includeArtist=true`, `sortKey=releaseDate`).
+  Calendar: albums by `releaseDate` (`includeArtist=true`).
+- Add: `GET /artist/lookup?term=`, `POST /artist` with `qualityProfileId`, `metadataProfileId` (required;
+  `GET /metadataprofile`, "None" exists too), `rootFolderPath`, `monitored`, `monitorNewItems`,
+  `addOptions {monitor: all|future|missing|existing|latest|first|none, searchForMissingAlbums}`.
+  Delete: `addImportListExclusion` like Sonarr.
+- Covers: the API route is `/api/v1/mediacover/artist/<id>/poster-250.jpg` and
+  `/api/v1/mediacover/album/<id>/cover-250.jpg`; the `/MediaCover/<id>/…` and `/MediaCover/Albums/<id>/…`
+  paths from `images[].url` don't map 1:1 like in Sonarr/Radarr (`/api/v1/mediacover/1/…` is a 404).
+
 ## Prowlarr (`/api/v1`)
 
 - `GET /api/v1/system/status`, `GET /api/v1/indexer`, `GET /api/v1/indexerstatus` (`disabledTill`)
@@ -141,6 +161,22 @@ Same patterns as Sonarr with `movie` instead of `series`:
     Maximum Size; Dos: Sonarr 5000, Radarr 8000). Rejection: "6.7 GB is too big, maximum size is 4.9 GB".
   The release line shows "server max X" only with the switch on or when the release is over it.
 - Edit: `PUT /series/{id}` / `PUT /movie/{id}` with the full object; `?moveFiles=true` when `path` changed.
+
+## ListenBrainz (Discover → Music, opt-in only; no key)
+
+Approved by Dos (2026-12-09) for the music lists only, through `ApiClient::sendListenBrainz` (GET only, refused
+while "Discover music online" is off). Base `https://api.listenbrainz.org/1`; paths starting `labs:` go to
+`https://labs.api.listenbrainz.org` (tests: `SOARR_LB_URL`, `/1` and `/labs` under it).
+- Trending: `/stats/sitewide/artists?range=week&count=&offset=` (some entries have `artist_mbid: null`: skipped).
+- Top albums: `/stats/sitewide/release-groups?range=week` (`release_group_mbid`, `artist_mbids`).
+- Similar: `labs:/similar-artists/json?artist_mbids=<one mbid>&algorithm=session_based_days_7500_session_300_contribution_5_threshold_10_limit_100_filter_True_skip_30`.
+  Only one artist per request (a comma list gives an empty reply).
+- Genre: `/lb-radio/tags?tag=&operator=or&count=60&pop_begin=70&pop_end=100` gives recording ids only, then
+  `/metadata/recording/?inc=artist&recording_mbids=a,b,…` for their artists.
+- No pictures: covers are on the Cover Art Archive (not approved). Pictures come from the user's Lidarr:
+  `/artist/lookup?term=lidarr:<mbid>`, `/album/lookup?term=lidarr:<release-group mbid>` (`remotePoster` /
+  `remoteCover` via images.lidarr.audio; `assets.fanart.tv/fanart/` → `/preview/` is ~7 KB instead of ~500 KB,
+  Cover Art Archive `-1200.jpg` → `-250.jpg`).
 
 ## TMDB (Discover, opt-in only)
 

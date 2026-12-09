@@ -1,6 +1,7 @@
 import QtQuick 2.0
 import Sailfish.Silica 1.0
 import "../js/Logic.js" as Logic
+import "../js/Downloads.js" as Downloads
 
 Page {
     id: page
@@ -12,28 +13,42 @@ Page {
     // sid -> true while a summary request is out; a slow or unreachable
     // server must not pile up a request per timer tick.
     property var pending: ({})
-    // Discover (only when on) is attached to the right: swipe right-to-left to get there
-    readonly property bool discoverOn: Services.onlineDiscover && Services.hasTmdbKey
+    // Attached to the right (swipe right-to-left): Discover when it is on (Downloads then hangs off Discover),
+    // else Downloads when there is a downloader.
+    readonly property bool discoverOn: (Services.onlineDiscover && Services.hasTmdbKey) || Services.onlineMusic
+    readonly property bool hasDownloaders: Services.services.some(Downloads.isDownloader)
+    property string attached: ""             // "discover" | "downloads" | ""
     function syncDiscover() {
-        if (discoverOn && !canNavigateForward)
-            pageStack.pushAttached(Qt.resolvedUrl("arr/DiscoverPage.qml"))
-        else if (!discoverOn && canNavigateForward)
-            pageStack.popAttached()
+        var want = discoverOn ? "discover" : hasDownloaders ? "downloads" : ""
+        if (want === attached && !!want === canNavigateForward) return
+        if (canNavigateForward) pageStack.popAttached()
+        attached = want
+        if (want) pageStack.pushAttached(Qt.resolvedUrl(want === "discover" ? "arr/DiscoverPage.qml"
+                                                                            : "download/DownloadsPage.qml"))
+    }
+    // Shortcuts (app.goDiscover / app.goDownloads): go forward to what was asked for
+    function goOn() {
+        if (app.goDiscover && attached === "discover") {   // start page, or just switched on in the welcome dialog
+            app.goDiscover = false
+            pageStack.navigateForward(PageStackAction.Immediate)
+        } else if (app.goDownloads && attached) {
+            if (attached === "downloads") app.goDownloads = false     // else Discover goes on from there
+            pageStack.navigateForward(PageStackAction.Immediate)
+        }
     }
     onStatusChanged: {
         if (status !== PageStatus.Active) return
         syncDiscover()
-        if (app.goDiscover && discoverOn) {          // start page, or just switched on in the welcome dialog
-            app.goDiscover = false
-            pageStack.navigateForward(PageStackAction.Immediate)
-        }
+        if (setupQueue.length) return setupNext.restart()       // Add server: the next service's dialog
+        goOn()
     }
     Connections {
         target: Services
         onPrefsChanged: if (page.status === PageStatus.Active) page.syncDiscover()
+        onServicesChanged: if (page.status === PageStatus.Active) page.syncDiscover()
     }
 
-    readonly property bool hasArr: Services.services.some(function(s) { return s.type === "sonarr" || s.type === "radarr" })
+    readonly property bool hasArr: Services.services.some(function(s) { return s.type === "sonarr" || s.type === "radarr" || s.type === "lidarr" })
 
     function rebuild() {
         generation++
@@ -80,6 +95,39 @@ Page {
     }
 
     function svcSummary(i) { return svcModel.get(i).summary }   // tests
+
+    // Add server: the dialog picks the address and services; saving and the follow-up happen here
+    // (a dialog that closes on accept must not own the work)
+    property var setupQueue: []          // ids of new services still to get their API key / login
+    property int setupTotal: 0
+    function openAddServer() {
+        var d = pageStack.push(Qt.resolvedUrl("ServerDialog.qml"))
+        d.accepted.connect(function() { page.addServer(d.collect()) })
+        return d
+    }
+    function addServer(list) {
+        var ids = list.map(function(s) { return Services.save(s) })
+        setupTotal = ids.length
+        setupQueue = ids
+        if (status === PageStatus.Active) setupNext.restart()
+    }
+    // One service after the other; back (reject) on one of them ends the round, the rest stay without key
+    function nextSetup() {
+        if (!setupQueue.length || status !== PageStatus.Active) return
+        if (pageStack.busy) return setupNext.restart()          // still animating: try again shortly
+        var id = setupQueue[0]
+        setupQueue = setupQueue.slice(1)
+        var svc = Services.get(id)
+        if (!svc.id) return nextSetup()
+        var d = pageStack.push(Qt.resolvedUrl("ServiceDialog.qml"),
+                               { service: svc, step: qsTr("%1 of %2").arg(setupTotal - setupQueue.length).arg(setupTotal) })
+        d.rejected.connect(function() { page.setupQueue = [] })
+    }
+    Timer {
+        id: setupNext
+        interval: 50
+        onTriggered: page.nextSetup()
+    }
     function removeService(id) { Services.remove(id) }
 
     Component.onCompleted: { app.dashboardPage = page; rebuild() }
@@ -125,6 +173,10 @@ Page {
                 onClicked: pageStack.push(Qt.resolvedUrl("ServiceDialog.qml"))
             }
             MenuItem {
+                text: qsTr("Add server")
+                onClicked: page.openAddServer()
+            }
+            MenuItem {
                 text: qsTr("Discover")
                 visible: page.discoverOn
                 onClicked: app.openDiscover()
@@ -133,6 +185,11 @@ Page {
                 text: qsTr("Calendar")
                 visible: page.hasArr
                 onClicked: app.openCalendar()
+            }
+            MenuItem {
+                text: qsTr("Downloads")
+                visible: page.hasDownloaders
+                onClicked: app.openDownloads()
             }
             MenuItem {
                 text: qsTr("Refresh")
@@ -144,7 +201,7 @@ Page {
         ViewPlaceholder {
             enabled: svcModel.count === 0
             text: qsTr("No services yet")
-            hintText: qsTr("Pull down to add Sonarr, Radarr, a downloader…")
+            hintText: qsTr("Pull down and pick Add server: enter its address once and tick what runs on it")
         }
 
         delegate: ListItem {

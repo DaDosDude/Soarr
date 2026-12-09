@@ -179,7 +179,10 @@ def qbit(h, method, path, q, form):
         hashes = (one("hashes", "") or "").split("|")
         sel = [x for x in t if "all" in hashes or x["hash"] in hashes]
         if path == "/api/v2/torrents/stop":
-            for x in sel: x["state"] = QB_STOP_STATE.get(x["state"], x["state"]); x["dlspeed"] = x["upspeed"] = 0
+            for x in sel:      # as qBittorrent: everything but an error stops (unfinished: stoppedDL)
+                if x["state"] not in ("error", "missingFiles"):
+                    x["state"] = QB_STOP_STATE.get(x["state"], "stoppedDL" if x["progress"] < 1 else "stoppedUP")
+                x["dlspeed"] = x["upspeed"] = 0
             return h.send(200, "", "text/plain")
         if path == "/api/v2/torrents/start":
             for x in sel: x["state"] = "stalledUP" if x["progress"] >= 1 else "stalledDL"

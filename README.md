@@ -1,13 +1,20 @@
 # Soarr
 
-Native Sailfish OS app to manage your self-hosted media stack: Sonarr, Radarr, NZBGet, SABnzbd and
-qBittorrent (Prowlarr and Bazarr: status only). Talks only to your own servers.
+Native Sailfish OS app to manage your self-hosted media stack: Sonarr, Radarr, Lidarr, NZBGet, SABnzbd and
+qBittorrent (Prowlarr and Bazarr: status only). Talks only to your own servers (Discover's online lists only
+when you switch them on).
 
 - Library, details, monitoring, interactive search, add, queue, wanted, history
-- Calendar of upcoming episodes and movie releases
+- Lidarr: artists, albums with covers, tracks per disc; add artists, search albums
+- Calendar of upcoming episodes, movie and album releases
 - Discover (optional, off by default): trending, coming soon and top rated movies and series from TMDB; each
   title with summary, ratings (TMDB, plus IMDb, Rotten Tomatoes and Metacritic from your Radarr), trailers,
-  cast and links; actors with everything they worked on; add to Radarr/Sonarr in a few taps
+  cast and links; actors with everything they worked on; add to Radarr/Sonarr in a few taps; search any
+  movie or series through your own Radarr/Sonarr
+- Discover music (optional, off by default): trending artists, top albums, artists similar to yours and
+  popular artists in the genres you pick, from ListenBrainz; pictures and adding through your Lidarr
+- Downloads: one swipe from the overview, everything downloading on all your downloaders
+- Add server: one address, tick the services running on it
 - NZBGet, SABnzbd and qBittorrent: queue, history, speed limits, add magnet links, `.torrent` and `.nzb` files
 - Open each service's own web interface from the app
 - `.local` names over mDNS, and an outside address per server for when you are away (VPN)
@@ -15,18 +22,18 @@ qBittorrent (Prowlarr and Bazarr: status only). Talks only to your own servers.
 
 ## Status
 
-Version 0.2.0. Built for Sailfish OS 5.1 and later (aarch64); tested on a Jolla Phone 2026 with Sailfish OS
+Version 0.3.0. Built for Sailfish OS 5.1 and later (aarch64); tested on a Jolla Phone 2026 with Sailfish OS
 5.2. Passes the Harbour validator but is not in the Jolla Store yet.
 
 | Service | State |
 |---|---|
 | Sonarr, Radarr | Full: library, details, search, add, queue, wanted, history, calendar, Discover |
+| Lidarr | Artists, albums, tracks, search, add, queue, wanted, history, calendar, Discover music |
 | NZBGet, SABnzbd | Queue, history (retry), speed limit, add `.nzb` |
 | qBittorrent | List, start/stop, delete, speed limits, add magnet links and `.torrent` |
 | Prowlarr, Bazarr | Connection test and status on the overview only |
 
-Planned: search and add straight from Discover, service icons, quicker setup (one server address, tick the
-services on it), shortcuts to services Soarr doesn't support, Unraid, Lidarr, Whisparr, Chaptarr, Tautulli,
+Planned: service icons, shortcuts to services Soarr doesn't support, Unraid, Whisparr, Chaptarr, Tautulli,
 Overseerr/Jellyseerr, Jackett/NZBHydra2, Transmission/Deluge/rTorrent, notifications. See `docs/ROADMAP.md`.
 
 ## Install

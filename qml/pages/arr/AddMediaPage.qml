@@ -11,6 +11,7 @@ Page {
 
     property var service
     readonly property bool sonarr: Arr.isSonarr(service)
+    readonly property bool lidarr: Arr.isLidarr(service)
     property var results: []
     property bool searching: false
     property string searchError: ""
@@ -51,7 +52,7 @@ Page {
 
     function open(item) {
         if (item.id > 0) {
-            pageStack.push(Qt.resolvedUrl(sonarr ? "SeriesDetailPage.qml" : "MovieDetailPage.qml"),
+            pageStack.push(Qt.resolvedUrl(Arr.detailPage(service)),
                            { service: service, item: item })
             return
         }
@@ -69,7 +70,7 @@ Page {
             app.store.touched(service)
             if (typeof page === "undefined" || !page) return
             // modelData is a copy of the array element: match by external id
-            var key = sonarr ? "tvdbId" : "tmdbId"
+            var key = sonarr ? "tvdbId" : lidarr ? "foreignArtistId" : "tmdbId"
             results = results.map(function(r) { return r[key] === item[key] ? d : r })
             app.store.putItem(service.id, d)
         })
@@ -88,11 +89,11 @@ Page {
 
         header: Column {
             width: view.width
-            PageHeader { title: page.sonarr ? qsTr("Add series") : qsTr("Add movie") }
+            PageHeader { title: page.sonarr ? qsTr("Add series") : page.lidarr ? qsTr("Add artist") : qsTr("Add movie") }
             SearchField {
                 id: field
                 width: parent.width
-                placeholderText: page.sonarr ? qsTr("Series title") : qsTr("Movie title")
+                placeholderText: page.sonarr ? qsTr("Series title") : page.lidarr ? qsTr("Artist name") : qsTr("Movie title")
                 inputMethodHints: Qt.ImhNoAutoUppercase
                 focus: true
                 onTextChanged: debounce.restart()

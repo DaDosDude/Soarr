@@ -5,6 +5,8 @@ import "../js/Discover.js" as Discover
 
 // One Discover list (TMDB) as a row of posters that scrolls sideways and loads the next page near its end.
 // Titles in the library are marked; picked(item) on tap.
+// Music (ListenBrainz) sets source (the list), mark (library marking), art (a picture per tile, fetched when the
+// tile is made) and square tiles.
 Column {
     id: row
     property string title
@@ -12,6 +14,11 @@ Column {
     property string list                // "trending" | "upcoming" | "top_rated"
     property var library: []            // Radarr/Sonarr items of that kind, for marking
     property real posterWidth: Theme.itemSizeExtraLarge
+    property real ratio: 1.5                // poster height / width
+    property var source: null           // function(page, library, cb(ok, items, hasMore, error)); null: TMDB
+    property var mark: null             // function(items, library) -> items; null: Discover.markOwned
+    property var art: null              // function(item, cb(url)) for items without a poster
+    property bool needsLibrary: false   // the list is made from the library: (re)load once it has items
     signal picked(var item)
     readonly property string today: Arr.dayKey(new Date())     // what is out yet (scores only for those)
 
@@ -22,10 +29,14 @@ Column {
     property string loadError: ""
     property int generation: 0
 
-    function alive(gen) { return typeof row !== "undefined" && row && gen === row.generation }
+    // Callbacks can come after the row was destroyed (rows change with the genres); then even calling one of its
+    // functions fails ("invalid context"). So they check this plain JS object first.
+    property var life: ({ dead: false, gen: 0 })
+    Component.onDestruction: life.dead = true
 
     function reload() {
         generation++
+        life.gen = generation
         items = []
         strip.model.clear()
         tmdbPage = 0
@@ -37,11 +48,10 @@ Column {
 
     function loadMore() {
         if (loading || !more) return
-        var gen = generation, next = tmdbPage + 1
+        var gen = generation, next = tmdbPage + 1, life = row.life
         loading = true
-        Discover.tmdbItems(Api, kind, list, next, Discover.tmdbLanguage(Qt.locale().name), library,
-                           function(ok, found, hasMore, err) {
-            if (!alive(gen)) return
+        function got(ok, found, hasMore, err) {
+            if (life.dead || gen !== life.gen) return
             loading = false
             loadError = ok ? "" : err
             if (!ok) { more = false; return }
@@ -55,7 +65,9 @@ Column {
             items = items.concat(add)
             for (var i = items.length - add.length; i < items.length; i++)
                 strip.model.append({ idx: i })
-        })
+        }
+        if (source) source(next, library, got)
+        else Discover.tmdbItems(Api, kind, list, next, Discover.tmdbLanguage(Qt.locale().name), library, got)
     }
 
     // Coming soon: the release date instead of a rating (nobody rated it yet)
@@ -66,7 +78,10 @@ Column {
     }
 
     onKindChanged: reload()
-    onLibraryChanged: items = Discover.markOwned(items, library)
+    onLibraryChanged: {
+        if (needsLibrary && !items.length && !loading && library.length) return reload()
+        items = mark ? mark(items, library) : Discover.markOwned(items, library)
+    }
     Component.onCompleted: reload()
 
     width: parent ? parent.width : 0
@@ -77,7 +92,7 @@ Column {
         id: strip
         width: parent.width
         visible: row.items.length > 0 || row.loading
-        height: Math.round(row.posterWidth * 1.5) + 2 * titleLine + Theme.paddingMedium
+        height: Math.round(row.posterWidth * row.ratio) + 2 * titleLine + Theme.paddingMedium
         readonly property int titleLine: Math.ceil(Theme.fontSizeExtraSmall * 1.3)
         orientation: ListView.Horizontal
         spacing: Theme.paddingMedium
@@ -86,7 +101,7 @@ Column {
         header: Item { width: Theme.horizontalPageMargin - strip.spacing; height: 1 }
         footer: Item {
             width: row.more || row.loading ? row.posterWidth : Theme.horizontalPageMargin
-            height: Math.round(row.posterWidth * 1.5)
+            height: Math.round(row.posterWidth * row.ratio)
             BusyIndicator {
                 anchors.centerIn: parent
                 running: row.loading
@@ -99,25 +114,39 @@ Column {
         delegate: BackgroundItem {
             id: cell
             readonly property var entry: row.items[idx] || ({})
+            property string fetched: ""         // the picture from row.art
+            property var life: ({ dead: false })
+            Component.onDestruction: life.dead = true
             width: row.posterWidth
             height: strip.height
             onClicked: row.picked(cell.entry)
+            function fetch() {
+                if (!row.art || cell.entry.poster || !cell.entry.key) return
+                var key = cell.entry.key, life = cell.life
+                row.art(cell.entry, function(url) {
+                    if (!life.dead && cell.entry.key === key) cell.fetched = url || ""
+                })
+            }
+            onEntryChanged: fetch()
+            Component.onCompleted: fetch()
 
             PosterImage {
                 id: poster
                 width: parent.width
-                height: Math.round(width * 1.5)
-                source: cell.entry.poster || ""
+                height: Math.round(width * row.ratio)
+                source: cell.entry.poster || cell.fetched
 
                 // Top left: "In library", or the date in "Coming soon". Top right: the score, once it is out.
                 Rectangle {
-                    readonly property string text: cell.entry.inLibrary ? qsTr("In library")
+                    readonly property string text: cell.entry.badge ? cell.entry.badge
+                        : cell.entry.inLibrary ? qsTr("In library")
                         : row.list === "upcoming" ? row.soonText(cell.entry) : ""
                     visible: text.length > 0
                     x: Theme.paddingSmall
                     y: Theme.paddingSmall
                     width: Math.min(leftText.implicitWidth + 2 * Theme.paddingSmall,
-                                    parent.width - (rightBadge.visible ? rightBadge.width + 3 : 2) * Theme.paddingSmall)
+                                    parent.width - (rightBadge.visible ? rightBadge.width + 3 * Theme.paddingSmall
+                                                                     : 2 * Theme.paddingSmall))
                     height: leftText.implicitHeight + Theme.paddingSmall
                     radius: height / 2
                     color: cell.entry.inLibrary ? Theme.rgba(Theme.highlightBackgroundColor, 0.9) : Theme.rgba("black", 0.65)
@@ -151,7 +180,8 @@ Column {
             }
             Label {
                 anchors { left: poster.left; right: poster.right; top: poster.bottom; topMargin: Theme.paddingSmall }
-                text: (cell.entry.title || "") + (cell.entry.year ? " (" + cell.entry.year + ")" : "")
+                text: (cell.entry.subtitle ? cell.entry.subtitle + " – " : "") + (cell.entry.title || "")
+                      + (cell.entry.year ? " (" + cell.entry.year + ")" : "")
                 wrapMode: Text.Wrap
                 maximumLineCount: 2
                 elide: Text.ElideRight

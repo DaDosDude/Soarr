@@ -64,7 +64,7 @@ CoverBackground {
         if (!force && Date.now() - postersAt < 300000) return
         postersAt = Date.now()
         var gen = ++postersGen
-        var arrs = Services.services.filter(function(s) { return s.type === "sonarr" || s.type === "radarr" })
+        var arrs = Services.services.filter(function(s) { return s.type === "sonarr" || s.type === "radarr" || s.type === "lidarr" })
         var got = [], left = arrs.length
         if (!left) { posters = []; return }
         arrs.forEach(function(svc) {

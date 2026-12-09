@@ -1,7 +1,9 @@
 .pragma library
 
-// Sonarr / Radarr API semantics, shared by the pages in qml/pages/arr/.
-// Both speak /api/v3 with the same patterns; "series" vs "movie" differs.
+// Sonarr / Radarr / Lidarr API semantics, shared by the pages in qml/pages/arr/.
+// Sonarr and Radarr speak /api/v3, Lidarr /api/v1, all with the same patterns; "series" vs "movie" vs
+// "artist" (albums, tracks) differs. Lidarr artists get title/sortTitle copied from artistName/sortName
+// (withTitles), so lists, search and sorting work on all three alike.
 // Callbacks: function(ok, status, data, error) unless noted.
 
 var API = "/api/v3"
@@ -9,7 +11,25 @@ var LIBRARY_TIMEOUT = 60000
 var RELEASE_TIMEOUT = 180000      // interactive search asks every indexer
 
 function isSonarr(svc) { return svc && svc.type === "sonarr" }
-function noun(svc) { return isSonarr(svc) ? "series" : "movie" }
+function isLidarr(svc) { return svc && svc.type === "lidarr" }
+function isArr(svc) { return !!svc && (svc.type === "sonarr" || svc.type === "radarr" || svc.type === "lidarr") }
+// Counted in parts (episodes / tracks) rather than one file per item (Radarr)
+function counted(svc) { return isSonarr(svc) || isLidarr(svc) }
+function noun(svc) { return isSonarr(svc) ? "series" : isLidarr(svc) ? "artist" : "movie" }
+// The page that shows one library item
+function detailPage(svc) { return isSonarr(svc) ? "SeriesDetailPage.qml" : isLidarr(svc) ? "ArtistDetailPage.qml" : "MovieDetailPage.qml" }
+function base(svc) { return isLidarr(svc) ? "/api/v1" : API }
+
+// Lidarr: title/sortTitle from artistName/sortName (an object or a list), for the shared list code
+function withTitles(svc, d) {
+    if (!isLidarr(svc) || !d) return d
+    function one(x) {
+        if (x && x.artistName !== undefined && x.title === undefined) { x.title = x.artistName; x.sortTitle = x.sortName || x.artistName }
+        return x
+    }
+    return d.map ? d.map(one) : one(d)
+}
+function titled(svc, cb) { return function(ok, st, d, err) { cb(ok, st, ok ? withTitles(svc, d) : d, err) } }
 
 function qs(params) {
     var out = []
@@ -24,25 +44,50 @@ function copy(o) { return JSON.parse(JSON.stringify(o)) }
 // ---- library ----
 
 function loadLibrary(api, svc, cb) {
-    api.call(svc, "GET", API + "/" + noun(svc), null, cb, LIBRARY_TIMEOUT)
+    api.call(svc, "GET", base(svc) + "/" + noun(svc), null, titled(svc, cb), LIBRARY_TIMEOUT)
 }
 
 function loadItem(api, svc, id, cb) {
-    api.call(svc, "GET", API + "/" + noun(svc) + "/" + id, null, cb)
+    api.call(svc, "GET", base(svc) + "/" + noun(svc) + "/" + id, null, titled(svc, cb))
+}
+
+// Lidarr: an artist's albums (newest first) and an album's tracks (disc, then track order)
+function loadAlbums(api, svc, artistId, cb) {
+    api.call(svc, "GET", base(svc) + "/album" + qs({ artistId: artistId }), null, function(ok, st, d, err) {
+        if (ok && d && d.sort) d.sort(function(a, b) { return String(b.releaseDate || "").localeCompare(String(a.releaseDate || "")) })
+        cb(ok, st, d, err)
+    }, LIBRARY_TIMEOUT)
+}
+
+function loadTracks(api, svc, albumId, cb) {
+    api.call(svc, "GET", base(svc) + "/track" + qs({ albumId: albumId }), null, function(ok, st, d, err) {
+        if (ok && d && d.sort) d.sort(function(a, b) {
+            return (a.mediumNumber || 0) - (b.mediumNumber || 0) || (a.absoluteTrackNumber || 0) - (b.absoluteTrackNumber || 0)
+        })
+        cb(ok, st, d, err)
+    }, LIBRARY_TIMEOUT)
+}
+
+function setAlbumsMonitored(api, svc, albumIds, monitored, cb) {
+    api.call(svc, "PUT", base(svc) + "/album/monitor", { albumIds: albumIds, monitored: monitored }, cb)
+}
+
+function searchAlbums(api, svc, albumIds, cb) {
+    command(api, svc, { name: "AlbumSearch", albumIds: albumIds }, cb)
 }
 
 function loadEpisodes(api, svc, seriesId, cb) {
-    api.call(svc, "GET", API + "/episode" + qs({ seriesId: seriesId }), null, cb, LIBRARY_TIMEOUT)
+    api.call(svc, "GET", base(svc) + "/episode" + qs({ seriesId: seriesId }), null, cb, LIBRARY_TIMEOUT)
 }
 
 // PUT takes the full object and returns the updated one.
 function updateItem(api, svc, item, cb) {
-    api.call(svc, "PUT", API + "/" + noun(svc) + "/" + item.id, item, cb)
+    api.call(svc, "PUT", base(svc) + "/" + noun(svc) + "/" + item.id, item, titled(svc, cb))
 }
 
 // Edit an existing series/movie. moveFiles: move it on disk when the path changed.
 function saveItem(api, svc, item, moveFiles, cb) {
-    api.call(svc, "PUT", API + "/" + noun(svc) + "/" + item.id + (moveFiles ? qs({ moveFiles: true }) : ""), item, cb)
+    api.call(svc, "PUT", base(svc) + "/" + noun(svc) + "/" + item.id + (moveFiles ? qs({ moveFiles: true }) : ""), item, titled(svc, cb))
 }
 
 // Root folder an item lives in: its rootFolderPath, else the longest root folder that prefixes
@@ -68,7 +113,9 @@ function editPayload(svc, item, opts, folders) {
     var p = copy(item)
     p.qualityProfileId = opts.qualityProfileId
     p.monitored = !!opts.monitored
-    if (isSonarr(svc)) {
+    if (isLidarr(svc)) {
+        if (opts.metadataProfileId) p.metadataProfileId = opts.metadataProfileId
+    } else if (isSonarr(svc)) {
         p.seriesType = opts.seriesType || p.seriesType
         p.seasonFolder = !!opts.seasonFolder
     } else {
@@ -100,29 +147,31 @@ function setSeasonMonitored(api, svc, series, seasonNumber, monitored, cb) {
 }
 
 function setEpisodesMonitored(api, svc, episodeIds, monitored, cb) {
-    api.call(svc, "PUT", API + "/episode/monitor", { episodeIds: episodeIds, monitored: monitored }, cb)
+    api.call(svc, "PUT", base(svc) + "/episode/monitor", { episodeIds: episodeIds, monitored: monitored }, cb)
 }
 
 // deleteFiles: remove the files from disk; exclude: never re-add from import lists.
 function deleteItem(api, svc, id, deleteFiles, exclude, cb) {
     var p = { deleteFiles: !!deleteFiles }
-    p[isSonarr(svc) ? "addImportListExclusion" : "addImportExclusion"] = !!exclude
-    api.call(svc, "DELETE", API + "/" + noun(svc) + "/" + id + qs(p), null, cb)
+    p[isSonarr(svc) || isLidarr(svc) ? "addImportListExclusion" : "addImportExclusion"] = !!exclude
+    api.call(svc, "DELETE", base(svc) + "/" + noun(svc) + "/" + id + qs(p), null, cb)
 }
 
 // ---- commands ----
 
 function command(api, svc, body, cb) {
-    api.call(svc, "POST", API + "/command", body, cb)
+    api.call(svc, "POST", base(svc) + "/command", body, cb)
 }
 
 function searchItem(api, svc, id, cb) {
     command(api, svc, isSonarr(svc) ? { name: "SeriesSearch", seriesId: id }
+                    : isLidarr(svc) ? { name: "ArtistSearch", artistId: id }
                                     : { name: "MoviesSearch", movieIds: [id] }, cb)
 }
 
 function refreshItem(api, svc, id, cb) {
     command(api, svc, isSonarr(svc) ? { name: "RefreshSeries", seriesId: id }
+                    : isLidarr(svc) ? { name: "RefreshArtist", artistId: id }
                                     : { name: "RefreshMovie", movieIds: [id] }, cb)
 }
 
@@ -135,18 +184,19 @@ function searchEpisodes(api, svc, episodeIds, cb) {
 }
 
 function searchAllMissing(api, svc, cb) {
-    command(api, svc, { name: isSonarr(svc) ? "MissingEpisodeSearch" : "MissingMoviesSearch" }, cb)
+    command(api, svc, { name: isSonarr(svc) ? "MissingEpisodeSearch" : isLidarr(svc) ? "MissingAlbumSearch"
+                                                                     : "MissingMoviesSearch" }, cb)
 }
 
 // ---- interactive search ----
 
-// query: {episodeId} | {seriesId, seasonNumber} | {movieId}
+// query: {episodeId} | {seriesId, seasonNumber} | {movieId} | {albumId} (Lidarr)
 function releases(api, svc, query, cb) {
-    api.call(svc, "GET", API + "/release" + qs(query), null, cb, RELEASE_TIMEOUT)
+    api.call(svc, "GET", base(svc) + "/release" + qs(query), null, cb, RELEASE_TIMEOUT)
 }
 
 function grab(api, svc, release, cb) {
-    api.call(svc, "POST", API + "/release", { guid: release.guid, indexerId: release.indexerId }, cb, 60000)
+    api.call(svc, "POST", base(svc) + "/release", { guid: release.guid, indexerId: release.indexerId }, cb, 60000)
 }
 
 // --- Interactive search: filter and sort the releases on the device.
@@ -212,13 +262,13 @@ function qualityLimits(api, svc, cb) {
         if (ok) any = true; else error = error || err
         if (--left === 0) cb(any, out, any ? "" : error)
     }
-    api.call(svc, "GET", API + "/qualitydefinition", null, function(ok, st, d, err) {
+    api.call(svc, "GET", base(svc) + "/qualitydefinition", null, function(ok, st, d, err) {
         if (ok && d && d.forEach) d.forEach(function(q) {
             if (q.quality) out.qualities[q.quality.id] = { min: q.minSize || 0, max: q.maxSize || 0, preferred: q.preferredSize || 0 }
         })
         done(ok && !!d, err)
     })
-    api.call(svc, "GET", API + "/config/indexer", null, function(ok, st, d, err) {
+    api.call(svc, "GET", base(svc) + "/config/indexer", null, function(ok, st, d, err) {
         if (ok && d && d.maximumSize > 0) out.maxSize = d.maximumSize * 1048576
         done(ok && !!d, err)
     })
@@ -276,30 +326,39 @@ function rejections(release) {
 
 function queue(api, svc, cb) {
     var p = { page: 1, pageSize: 100 }
-    if (isSonarr(svc)) { p.includeSeries = true; p.includeEpisode = true } else p.includeMovie = true
-    api.call(svc, "GET", API + "/queue" + qs(p), null, cb)
+    includes(svc, p)
+    api.call(svc, "GET", base(svc) + "/queue" + qs(p), null, cb)
+}
+
+// The parent objects a queue/history record should carry (series + episode, movie, artist + album)
+function includes(svc, p) {
+    if (isSonarr(svc)) { p.includeSeries = true; p.includeEpisode = true }
+    else if (isLidarr(svc)) { p.includeArtist = true; p.includeAlbum = true }
+    else p.includeMovie = true
+    return p
 }
 
 function removeFromQueue(api, svc, id, blocklist, cb) {
-    api.call(svc, "DELETE", API + "/queue/" + id + qs({ removeFromClient: true, blocklist: !!blocklist }), null, cb)
+    api.call(svc, "DELETE", base(svc) + "/queue/" + id + qs({ removeFromClient: true, blocklist: !!blocklist }), null, cb)
 }
 
 // Latest imports for the cover: cb([{key, title, date, poster}]), one per series/movie, newest first.
 function recentImports(api, svc, count, cb) {
-    var son = isSonarr(svc)
-    var p = { page: 1, pageSize: 30, eventType: 3, sortKey: "date", sortDirection: "descending" }
-    if (son) p.includeSeries = true; else p.includeMovie = true
-    api.call(svc, "GET", API + "/history" + qs(p), null, function(ok, st, d) {
+    var son = isSonarr(svc), lid = isLidarr(svc)
+    // eventType 3: downloadFolderImported (Sonarr/Radarr), trackFileImported (Lidarr: one per track)
+    var p = includes(svc, { page: 1, pageSize: lid ? 100 : 30, eventType: 3, sortKey: "date", sortDirection: "descending" })
+    api.call(svc, "GET", base(svc) + "/history" + qs(p), null, function(ok, st, d) {
         if (!ok || !d) return cb([])
         var seen = {}, out = []
         var recs = d.records || []
         for (var i = 0; i < recs.length && out.length < count; i++) {
-            var item = son ? recs[i].series : recs[i].movie
-            if (!item || recs[i].eventType !== "downloadFolderImported") continue
+            var item = son ? recs[i].series : lid ? recs[i].album : recs[i].movie
+            if (!item || recs[i].eventType !== (lid ? "trackFileImported" : "downloadFolderImported")) continue
             var key = svc.id + ":" + item.id
             if (seen[key]) continue
             seen[key] = true
-            out.push({ key: key, title: item.title, date: recs[i].date, poster: poster(api, svc, item, true) })
+            out.push({ key: key, title: item.title, date: recs[i].date,
+                       poster: lid ? poster(api, svc, item, true, "cover") : poster(api, svc, item, true) })
         }
         cb(out)
     })
@@ -307,15 +366,16 @@ function recentImports(api, svc, count, cb) {
 
 var PAGE_SIZE = 50
 
-// cb(ok, records, total, error). Episodes (Sonarr, with series) or movies (Radarr).
+// cb(ok, records, total, error). Episodes (Sonarr, with series), albums (Lidarr, with artist) or movies (Radarr).
 // Radarr before /wanted/missing existed: filtered library, one page.
 function wanted(api, svc, page, cb) {
     var p = { page: page, pageSize: PAGE_SIZE, monitored: true }
     if (isSonarr(svc)) { p.sortKey = "airDateUtc"; p.sortDirection = "descending"; p.includeSeries = true }
+    else if (isLidarr(svc)) { p.sortKey = "releaseDate"; p.sortDirection = "descending"; p.includeArtist = true }
     else { p.sortKey = "movieMetadata.sortTitle"; p.sortDirection = "ascending" }
-    api.call(svc, "GET", API + "/wanted/missing" + qs(p), null, function(ok, st, d, err) {
+    api.call(svc, "GET", base(svc) + "/wanted/missing" + qs(p), null, function(ok, st, d, err) {
         if (ok) return cb(true, d.records || [], d.totalRecords || 0, "")
-        if (isSonarr(svc) || st !== 404) return cb(false, [], 0, err)
+        if (counted(svc) || st !== 404) return cb(false, [], 0, err)
         loadLibrary(api, svc, function(ok2, st2, d2, err2) {
             if (!ok2) return cb(false, [], 0, err2)
             var list = d2.filter(function(m) { return m.monitored && !m.hasFile && m.isAvailable })
@@ -326,9 +386,8 @@ function wanted(api, svc, page, cb) {
 }
 
 function history(api, svc, page, cb) {
-    var p = { page: page, pageSize: PAGE_SIZE, sortKey: "date", sortDirection: "descending" }
-    if (isSonarr(svc)) { p.includeSeries = true; p.includeEpisode = true } else p.includeMovie = true
-    api.call(svc, "GET", API + "/history" + qs(p), null, function(ok, st, d, err) {
+    var p = includes(svc, { page: page, pageSize: PAGE_SIZE, sortKey: "date", sortDirection: "descending" })
+    api.call(svc, "GET", base(svc) + "/history" + qs(p), null, function(ok, st, d, err) {
         if (!ok) return cb(false, [], 0, err)
         cb(true, d.records || [], d.totalRecords || 0, "")
     })
@@ -342,37 +401,47 @@ function hasMore(loaded, total, lastPageCount) {
 // ---- add ----
 
 function lookup(api, svc, term, cb) {
-    api.call(svc, "GET", API + "/" + noun(svc) + "/lookup" + qs({ term: term }), null, cb, 60000)
+    api.call(svc, "GET", base(svc) + "/" + noun(svc) + "/lookup" + qs({ term: term }), null, titled(svc, cb), 60000)
 }
 
-// cb(ok, {profiles, folders, languageProfiles}, error)
+// cb(ok, {profiles, folders, languageProfiles, metadataProfiles}, error)
 function addOptions(api, svc, cb) {
-    var out = { profiles: null, folders: null, languageProfiles: [] }
-    var pending = isSonarr(svc) ? 3 : 2
+    var out = { profiles: null, folders: null, languageProfiles: [], metadataProfiles: [] }
+    var pending = isSonarr(svc) || isLidarr(svc) ? 3 : 2
     var failed = ""
     function done() {
         if (--pending > 0) return
         if (failed) cb(false, out, failed)
         else cb(true, out, "")
     }
-    api.call(svc, "GET", API + "/qualityprofile", null, function(ok, st, d, err) {
+    api.call(svc, "GET", base(svc) + "/qualityprofile", null, function(ok, st, d, err) {
         if (ok) out.profiles = d; else failed = failed || err
         done()
     })
-    api.call(svc, "GET", API + "/rootfolder", null, function(ok, st, d, err) {
+    api.call(svc, "GET", base(svc) + "/rootfolder", null, function(ok, st, d, err) {
         if (ok) out.folders = d; else failed = failed || err
         done()
     })
     if (isSonarr(svc)) {
         // Sonarr v3 needs a languageProfileId; v4 has no language profiles (error is fine).
-        api.call(svc, "GET", API + "/languageprofile", null, function(ok, st, d) {
+        api.call(svc, "GET", base(svc) + "/languageprofile", null, function(ok, st, d) {
             if (ok && d && d.length) out.languageProfiles = d
+            done()
+        })
+    }
+    if (isLidarr(svc)) {
+        // Lidarr needs a metadata profile (which release types count: albums, EPs, singles…)
+        api.call(svc, "GET", base(svc) + "/metadataprofile", null, function(ok, st, d, err) {
+            if (ok && d && d.length) out.metadataProfiles = d.filter(function(m) { return m.name !== "None" }).concat(
+                                         d.filter(function(m) { return m.name === "None" }))
+            else failed = failed || err || qsTr("No metadata profiles")
             done()
         })
     }
 }
 
 var sonarrMonitorOptions = ["all", "future", "missing", "existing", "firstSeason", "none"]
+var lidarrMonitorOptions = ["all", "future", "missing", "existing", "latest", "first", "none"]
 var radarrAvailability = ["announced", "inCinemas", "released"]
 
 // opts: {qualityProfileId, rootFolderPath, monitor (sonarr option | bool for radarr),
@@ -382,7 +451,13 @@ function addPayload(svc, item, opts) {
     delete p.id
     p.qualityProfileId = opts.qualityProfileId
     p.rootFolderPath = opts.rootFolderPath
-    if (isSonarr(svc)) {
+    if (isLidarr(svc)) {
+        p.monitored = opts.monitor !== "none"
+        p.metadataProfileId = opts.metadataProfileId
+        p.monitorNewItems = opts.monitor === "none" ? "none" : "all"
+        p.addOptions = { monitor: opts.monitor || "all", searchForMissingAlbums: !!opts.search }
+        delete p.title; delete p.sortTitle
+    } else if (isSonarr(svc)) {
         p.monitored = opts.monitor !== "none"
         p.seasonFolder = opts.seasonFolder !== false
         p.seriesType = opts.seriesType || "standard"
@@ -398,23 +473,29 @@ function addPayload(svc, item, opts) {
 }
 
 function add(api, svc, payload, cb) {
-    api.call(svc, "POST", API + "/" + noun(svc), payload, cb, 60000)
+    api.call(svc, "POST", base(svc) + "/" + noun(svc), payload, titled(svc, cb), 60000)
 }
 
 // ---- presentation ----
 
 // Poster URL. Library items have local MediaCover paths (fetched via the API with apikey,
 // smaller "-250" variant for lists); lookup results only have remote URLs.
-function poster(api, svc, item, small) {
+// coverType: "poster" (default), Lidarr albums "cover". Lidarr's API routes are
+// /mediacover/artist/<id>/… and /mediacover/album/<id>/… (its MediaCover paths: /<id>/…, /Albums/<id>/…).
+function poster(api, svc, item, small, coverType) {
+    var type = coverType || "poster"
     var imgs = (item && item.images) || []
     for (var i = 0; i < imgs.length; i++) {
-        if (imgs[i].coverType !== "poster") continue
+        if (imgs[i].coverType !== type) continue
         if (imgs[i].url && imgs[i].url.indexOf("/MediaCover/") >= 0) {
             // The API route, not /MediaCover/: with "authentication required" the
             // static path redirects to the login page and ignores apikey=.
-            var u = imgs[i].url.replace("/MediaCover/", API + "/mediacover/")
+            var u = isLidarr(svc)
+                    ? imgs[i].url.replace("/MediaCover/Albums/", base(svc) + "/mediacover/album/")
+                                 .replace("/MediaCover/", base(svc) + "/mediacover/artist/")
+                    : imgs[i].url.replace("/MediaCover/", base(svc) + "/mediacover/")
             // small: true → 250 px wide, 500 → 500 px; falsy → original (can be 1 MB+)
-            if (small) u = u.replace(/poster\.jpg/, small === 500 ? "poster-500.jpg" : "poster-250.jpg")
+            if (small) u = u.replace(new RegExp(type + "\\.jpg"), type + (small === 500 ? "-500.jpg" : "-250.jpg"))
             return api.imageUrl(svc, u)
         }
         if (imgs[i].remoteUrl) return imgs[i].remoteUrl
@@ -442,11 +523,24 @@ function seasonLabel(n) {
     return n === 0 ? qsTr("Specials") : qsTr("Season %1").arg(n)
 }
 
-// Episode counts for a series or season ({episodeFileCount, episodeCount, totalEpisodeCount}).
+// Episode counts for a series or season ({episodeFileCount, episodeCount, totalEpisodeCount}),
+// track counts for a Lidarr artist or album ({trackFileCount, trackCount, totalTrackCount}).
 function stats(o) {
     var s = (o && o.statistics) || {}
-    return { have: s.episodeFileCount || 0, want: s.episodeCount || 0,
-             total: s.totalEpisodeCount || 0, size: s.sizeOnDisk || 0 }
+    return { have: s.episodeFileCount || s.trackFileCount || 0, want: s.episodeCount || s.trackCount || 0,
+             total: s.totalEpisodeCount || s.totalTrackCount || 0, size: s.sizeOnDisk || 0 }
+}
+
+// Lidarr album: "Album", "EP", "Single"… plus the year
+function albumLine(a) {
+    var y = a.releaseDate ? String(a.releaseDate).substring(0, 4) : ""
+    return [a.albumType || "", y].filter(function(x) { return x }).join(" · ")
+}
+
+// Track length "4:11" from milliseconds
+function trackTime(ms) {
+    var t = Math.round((ms || 0) / 1000), m = Math.floor(t / 60), s = t % 60
+    return t ? m + ":" + (s < 10 ? "0" : "") + s : ""
 }
 
 // Library filter/sort. filter: all|monitored|unmonitored|missing|downloaded|continuing|ended
@@ -456,10 +550,10 @@ function matches(svc, item, filter, text) {
     case "monitored": return !!item.monitored
     case "unmonitored": return !item.monitored
     case "missing":
-        if (isSonarr(svc)) { var s = stats(item); return item.monitored && s.have < s.want }
+        if (counted(svc)) { var s = stats(item); return item.monitored && s.have < s.want }
         return item.monitored && !item.hasFile && item.isAvailable
     case "downloaded":
-        if (isSonarr(svc)) { var t = stats(item); return t.want > 0 && t.have >= t.want }
+        if (counted(svc)) { var t = stats(item); return t.want > 0 && t.have >= t.want }
         return !!item.hasFile
     case "continuing": return item.status === "continuing" || item.status === "upcoming"
     case "ended": return item.status === "ended"
@@ -478,8 +572,8 @@ function sortList(svc, list, sort) {
         added: function(a, b) { return String(b.added || "").localeCompare(String(a.added || "")) || cmpTitle(a, b) },
         year: function(a, b) { return (b.year || 0) - (a.year || 0) || cmpTitle(a, b) },
         size: function(a, b) {
-            var x = isSonarr(svc) ? stats(a).size : (a.sizeOnDisk || 0)
-            var y = isSonarr(svc) ? stats(b).size : (b.sizeOnDisk || 0)
+            var x = counted(svc) ? stats(a).size : (a.sizeOnDisk || 0)
+            var y = counted(svc) ? stats(b).size : (b.sizeOnDisk || 0)
             return y - x || cmpTitle(a, b)
         },
         next: function(a, b) {
@@ -498,6 +592,7 @@ function sortList(svc, list, sort) {
 // Next airing (Sonarr) or next release date in the future (Radarr), ISO string or "".
 function nextDate(svc, item, now) {
     if (isSonarr(svc)) return item.nextAiring || ""
+    if (isLidarr(svc)) return (item.nextAlbum && item.nextAlbum.releaseDate) || ""
     var n = (now || new Date()).toISOString()
     var dates = [item.inCinemas, item.digitalRelease, item.physicalRelease].filter(function(d) { return d && d > n })
     dates.sort()
@@ -506,9 +601,9 @@ function nextDate(svc, item, now) {
 
 // One-line status for a library row.
 function itemSummary(svc, item) {
-    if (isSonarr(svc)) {
+    if (counted(svc)) {
         var s = stats(item)
-        return qsTr("%1/%2 episodes").arg(s.have).arg(s.want)
+        return isLidarr(svc) ? qsTr("%1/%2 tracks").arg(s.have).arg(s.want) : qsTr("%1/%2 episodes").arg(s.have).arg(s.want)
     }
     if (item.hasFile) return qualityName(item.movieFile && item.movieFile.quality) || qsTr("Downloaded")
     if (!item.isAvailable) return qsTr("Not available yet")
@@ -524,7 +619,7 @@ function rating(item) {
 
 // Poster badge in the gallery: {text, ok}. Sonarr "↓ 9/9 · 21 GB"; Radarr "↓ 9 GB" / "Missing".
 function badge(svc, item, bytes) {
-    if (isSonarr(svc)) {
+    if (counted(svc)) {
         var s = stats(item)
         return { text: "↓ " + s.have + "/" + s.want + (s.size ? " · " + bytes(s.size) : ""), ok: itemOk(svc, item) }
     }
@@ -536,7 +631,7 @@ function badge(svc, item, bytes) {
 // Healthy-looking (true) or attention (false) for colouring a row.
 function itemOk(svc, item) {
     if (!item.monitored) return true
-    if (isSonarr(svc)) { var s = stats(item); return s.have >= s.want }
+    if (counted(svc)) { var s = stats(item); return s.have >= s.want }
     return item.hasFile || !item.isAvailable
 }
 
@@ -545,6 +640,7 @@ function queueTitle(svc, r) {
     if (isSonarr(svc) && r.series)
         return r.series.title + (r.episode ? " " + episodeCode(r.episode.seasonNumber, r.episode.episodeNumber) : "")
     if (r.movie) return r.movie.title
+    if (r.artist) return r.artist.artistName + (r.album ? " – " + r.album.title : "")
     return r.title || ""
 }
 
@@ -558,11 +654,19 @@ var historyLabels = {
     movieFileRenamed: qsTr("Renamed"),
     downloadIgnored: qsTr("Ignored"),
     seriesFolderImported: qsTr("Imported"),
-    movieFolderImported: qsTr("Imported")
+    movieFolderImported: qsTr("Imported"),
+    // Lidarr
+    artistFolderImported: qsTr("Imported"),
+    trackFileImported: qsTr("Track imported"),
+    downloadImported: qsTr("Imported"),
+    trackFileDeleted: qsTr("File deleted"),
+    trackFileRenamed: qsTr("Renamed"),
+    trackFileRetagged: qsTr("Retagged"),
+    albumImportIncomplete: qsTr("Import incomplete")
 }
 
 function historyLabel(eventType) { return historyLabels[eventType] || eventType || "" }
-function historyFailed(eventType) { return eventType === "downloadFailed" }
+function historyFailed(eventType) { return eventType === "downloadFailed" || eventType === "albumImportIncomplete" }
 
 // --- Calendar (in-app only; nothing is written to the device calendar)
 // Local "yyyy-MM-dd" of a Date: the day a row is listed under.
@@ -572,7 +676,8 @@ function dayKey(d) {
 }
 
 // Calendar rows of one server between local days startKey (incl.) and endKey (excl.):
-// [{key, day, time, sid, kind: "episode"|"movie", id, itemId, title, subtitle, state, item, poster}]
+// [{key, day, time, sid, kind: "episode"|"movie"|"album", id, itemId, title, subtitle, state, item, poster}]
+// Lidarr: one row per album on its release date (a calendar date, like Radarr's).
 // Sonarr: one row per episode (time = air time). Radarr: one row per release date (cinema, digital,
 // disc) inside the range; those dates are calendar dates, so their date part is used as it is.
 function calendarRows(svc, list, startKey, endKey, now) {
@@ -587,6 +692,19 @@ function calendarRows(svc, list, startKey, endKey, now) {
                         itemId: x.seriesId, title: x.series ? x.series.title : "",
                         subtitle: episodeCode(x.seasonNumber, x.episodeNumber) + (x.title ? " · " + x.title : ""),
                         state: episodeState(x, now), item: x.series || { id: x.seriesId } })
+            return
+        }
+        if (isLidarr(svc)) {
+            if (!x.releaseDate) return
+            var aday = String(x.releaseDate).substring(0, 10)
+            if (aday < startKey || aday >= endKey) return
+            var st = stats(x)
+            rows.push({ key: "a" + x.id, day: aday, time: -1, sid: svc.id, kind: "album", id: x.id,
+                        itemId: x.artistId, title: x.artist ? x.artist.artistName : "",
+                        subtitle: x.title + (x.albumType ? " · " + x.albumType : ""),
+                        state: st.want > 0 && st.have >= st.want ? "downloaded" : (!x.monitored ? "unmonitored"
+                               : (aday <= dayKey(now) ? "missing" : "unaired")),
+                        item: withTitles(svc, x.artist || { id: x.artistId }) })
             return
         }
         var dates = [["inCinemas", qsTr("In cinemas")], ["digitalRelease", qsTr("Digital release")],
@@ -624,7 +742,8 @@ function calendar(api, svc, start, end, cb) {
     var day = 86400000
     var p = { start: new Date(start.getTime() - day).toISOString(), end: new Date(end.getTime() + day).toISOString() }
     if (isSonarr(svc)) p.includeSeries = "true"
-    api.call(svc, "GET", API + "/calendar" + qs(p), null, function(ok, st, d, err) {
+    if (isLidarr(svc)) p.includeArtist = "true"
+    api.call(svc, "GET", base(svc) + "/calendar" + qs(p), null, function(ok, st, d, err) {
         cb(ok, ok ? calendarRows(svc, d, dayKey(start), dayKey(end)) : [], err)
     }, LIBRARY_TIMEOUT)
 }

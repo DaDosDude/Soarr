@@ -8,6 +8,7 @@ Dialog {
     allowedOrientations: Orientation.All
 
     property var service: ({})
+    property string step: ""                 // Add server: "1 of 3" (the services of that server, one by one)
     readonly property var types: Services.serviceTypes
     // Type picked with a ChoiceButton → OptionPage (not ComboBox: its menu can open under the camera cutout)
     property string typeKey: service.type || (types.length ? types[0].type : "")
@@ -31,6 +32,23 @@ Dialog {
         return 0
     }
 
+    // The service's web UI in the browser, on the page with the API key; to copy it and paste it here.
+    // A .local name is looked up first (the browser can't), by a quick request to the service.
+    function openWeb() {
+        var svc = collect()
+        if (!svc.url) { urlField.forceActiveFocus(); return }
+        var path = Logic.info(svc.type).keyPage || ""
+        if (Logic.hostOf(svc.url).slice(-6) !== ".local") return Qt.openUrlExternally(Api.webUrl(svc) + path)
+        opening = true
+        Logic.test(Api, svc, function() {
+            if (typeof dialog === "undefined" || !dialog) return
+            opening = false
+            Qt.openUrlExternally(Api.webUrl(svc) + path)
+        })
+    }
+    property bool opening: false
+    readonly property string clipKey: Logic.looksLikeKey(Clipboard.text) ? String(Clipboard.text).trim() : ""
+
     function collect() {
         // The keyboard can still hold the last word as uncommitted pre-edit
         // text, which is not in `text` yet.
@@ -50,6 +68,7 @@ Dialog {
 
     property alias urlText: urlField.text
     property alias outsideText: outsideField.text
+    property alias apiKeyText: apiKeyField.text
     canAccept: urlField.text.trim().length > 0 && (!usesApiKey || apiKeyField.text.trim().length > 0)
     // Pre-edit text may be what's missing: commit and retry.
     onAcceptBlocked: { Qt.inputMethod.commit(); if (canAccept) accept() }
@@ -64,7 +83,8 @@ Dialog {
             width: parent.width
 
             DialogHeader {
-                title: dialog.service.id ? qsTr("Edit service") : qsTr("Add service")
+                title: dialog.step ? qsTr("%1 (%2)").arg(dialog.service.name || dialog.currentType.label).arg(dialog.step)
+                     : dialog.service.id ? qsTr("Edit service") : qsTr("Add service")
                 acceptText: qsTr("Save")
             }
 
@@ -135,6 +155,33 @@ Dialog {
                 EnterKey.iconSource: "image://theme/icon-m-enter-next"
                 EnterKey.onClicked: userField.focus = true
             }
+            Label {
+                x: Theme.horizontalPageMargin
+                width: parent.width - 2 * Theme.horizontalPageMargin
+                visible: dialog.usesApiKey && text.length > 0
+                text: Logic.keyHint(dialog.currentType.type)
+                wrapMode: Text.Wrap
+                font.pixelSize: Theme.fontSizeExtraSmall
+                color: Theme.secondaryHighlightColor
+            }
+            Item { width: 1; height: Theme.paddingMedium; visible: dialog.usesApiKey }
+            // Open the web UI to copy the key; back here, paste it (offered while the clipboard holds a key)
+            Flow {
+                x: Theme.horizontalPageMargin
+                width: parent.width - 2 * Theme.horizontalPageMargin
+                spacing: Theme.paddingMedium
+                Button {
+                    text: dialog.opening ? qsTr("Opening…") : qsTr("Open web UI")
+                    enabled: !dialog.opening
+                    onClicked: dialog.openWeb()
+                }
+                Button {
+                    visible: dialog.usesApiKey && dialog.clipKey.length > 0 && dialog.clipKey !== apiKeyField.text.trim()
+                    text: qsTr("Paste API key")
+                    onClicked: apiKeyField.text = dialog.clipKey
+                }
+            }
+            Item { width: 1; height: Theme.paddingMedium }
 
             TextField {
                 id: userField

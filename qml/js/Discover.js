@@ -210,3 +210,22 @@ function lookupForAdd(api, svc, tmdbId, cb) {
         cb(true, d[0], "")
     })
 }
+
+// --- Search: any title, through the user's own Radarr (movies) or Sonarr (series) lookup, so the search terms
+// go only to the user's own server. Results with a TMDB id open the detail page like the rows; the rest
+// (Sonarr sometimes has none) open the library copy or the add dialog straight away.
+// cb(ok, items, error). Items as in the rows, plus arrItem (the lookup result, for adding).
+function searchItems(api, svc, term, library, cb) {
+    Arr.lookup(api, svc, term, function(ok, st, d, err) {
+        if (!ok) return cb(false, [], err)
+        var items = (d || []).map(function(r, i) {
+            var lib = r.id > 0 ? r : null
+            return { key: r.tmdbId ? "t" + r.tmdbId : "a" + (r.tvdbId || i), tmdbId: r.tmdbId || 0,
+                     title: r.title || "", year: r.year || 0, overview: r.overview || "",
+                     poster: Arr.isLidarr(svc) && !lib ? (r.remotePoster || "").replace("assets.fanart.tv/fanart/", "assets.fanart.tv/preview/")
+                                                       : Arr.poster(api, svc, r, true),
+                     rating: "", date: "", inLibrary: !!lib, libraryItem: lib, arrItem: r }
+        })
+        cb(true, markOwned(items, library), "")
+    })
+}

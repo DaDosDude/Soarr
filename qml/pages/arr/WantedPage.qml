@@ -10,6 +10,7 @@ Page {
 
     property var service
     readonly property bool sonarr: Arr.isSonarr(service)
+    readonly property bool lidarr: Arr.isLidarr(service)        // records are albums (with artist)
     property var records: []
     property int total: 0
     property int pageNo: 0
@@ -46,9 +47,13 @@ Page {
         })
     }
 
-    function title(r) { return sonarr ? (r.series ? r.series.title : "") : r.title }
+    function title(r) {
+        if (lidarr) return r.artist ? r.artist.artistName : ""
+        return sonarr ? (r.series ? r.series.title : "") : r.title
+    }
 
     function subtitle(r) {
+        if (lidarr) return r.title + (Arr.albumLine(r) ? " · " + Arr.albumLine(r) : "")
         if (!sonarr) return [r.year, r.studio].filter(function(x) { return x }).join(" · ")
         return Arr.episodeCode(r.seasonNumber, r.episodeNumber) + " · " + (r.title || "")
                + (r.airDateUtc ? " · " + Format.relativeDate(r.airDateUtc) : "")
@@ -56,15 +61,17 @@ Page {
 
     function search(r) {
         if (sonarr) Arr.searchEpisodes(Api, service, [r.id], app.reportFor(service, qsTr("Search started")))
+        else if (lidarr) Arr.searchAlbums(Api, service, [r.id], app.reportFor(service, qsTr("Search started")))
         else Arr.searchItem(Api, service, r.id, app.reportFor(service, qsTr("Search started")))
     }
 
     function interactive(r) {
         pageStack.push(Qt.resolvedUrl("ReleasesPage.qml"), {
             service: service,
-            query: sonarr ? { episodeId: r.id } : { movieId: r.id },
-            media: sonarr ? (r.series || null) : r,
-            title: sonarr ? title(r) + " " + Arr.episodeCode(r.seasonNumber, r.episodeNumber) : r.title
+            query: sonarr ? { episodeId: r.id } : lidarr ? { albumId: r.id } : { movieId: r.id },
+            media: sonarr ? (r.series || null) : lidarr ? null : r,
+            title: sonarr ? title(r) + " " + Arr.episodeCode(r.seasonNumber, r.episodeNumber)
+                 : lidarr ? title(r) + " – " + r.title : r.title
         })
     }
 

@@ -50,6 +50,7 @@ Page {
         if (sonarr && r.series)
             return r.series.title + (r.episode ? " " + Arr.episodeCode(r.episode.seasonNumber, r.episode.episodeNumber) : "")
         if (r.movie) return r.movie.title
+        if (r.artist) return r.artist.artistName + (r.album ? " – " + r.album.title : "")
         return r.sourceTitle || ""
     }
 

@@ -507,3 +507,17 @@ Threadfish history reviewed: all 37 commits up to `a48e766` (2026-12-03). Lemmy/
   queue pages already did.
 - Where: DashboardPage (fixed 2026-12-07); every `remorseAction`/`remorseDelete` started from a menu.
 
+
+## A network callback into a destroyed Repeater delegate fails with "invalid context"
+
+- Symptom: `QQmlVMEMetaObject: Internal error - attempted to evaluate a function in an invalid context` and
+  `Property 'alive' of object … is not a function` when a reply arrives.
+- Cause: the delegate (a Discover row, a tile) was destroyed while its request was running (the Repeater's model
+  changed: genres picked, Music switched off, the Lidarr library arriving). The usual
+  `typeof page !== "undefined" && page && gen === page.generation` guard calls into the dead object, which
+  itself fails; `try/catch` doesn't help.
+- Fix: before the request, take a plain JS object owned by the item (`property var life: ({ dead: false, gen: 0 })`,
+  `Component.onDestruction: life.dead = true`) into a local and check only that in the callback, before touching
+  the item. Also: don't rebuild a Repeater's model when only one row needs new data (the "similar" row reloads
+  itself once the library is there, `needsLibrary`).
+- Where: DiscoverRow (rows and tiles, fixed 2026-12-09). Any delegate that starts its own requests.

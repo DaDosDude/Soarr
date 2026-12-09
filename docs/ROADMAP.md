@@ -8,9 +8,11 @@ Recorded, not planned yet. Dos: "first get the basics to work". Where an item fi
 phase it says so.
 
 **Server settings, streamlined** (fits before or with Phase 4):
-- [ ] Enter the server address once, then tick the services that run on it (default ports filled in).
-- [ ] Per service an "Open web UI" button during setup, to fetch the API key quickly (opens the browser).
-- [ ] Per service: override the address (services spread over several servers) and the port.
+- [x] Enter the server address once, then tick the services that run on it (default ports filled in): overview
+  pull-down "Add server" (2026-12-07); then each new service's dialog in turn for its API key or login.
+- [x] Per service an "Open web UI" button in its dialog (on the page with the API key), plus "Paste API key"
+  while the clipboard holds one; where the key is, under the field.
+- [x] Per service: override the address and the port (its own dialog; Add server only fills them in).
 - [x] Optional second address for outside the home (WAN / VPS / VPN name): "Outside address" per service;
   home first (2 s), then outside. See ARCHITECTURE "Home and outside address".
 - [x] `nas.local` over the VPN (WireGuard via the VPS): falls back to the outside address (`nas.internal`).
@@ -20,9 +22,10 @@ phase it says so.
 - [ ] nzb360-style home: Movies and Series tabs with popular titles, add to Radarr/Sonarr in one tap.
   Overlaps Phase 4 "Popular / discover". Privacy rule: lists come through Dos's own Radarr/Sonarr (import
   lists, e.g. an IMDb list configured there), never from IMDb/TMDB directly on the phone.
-- [ ] Home as three swipeable screens: swipe right-to-left (from inside the screen, not the edge, which
-  Sailfish owns) → downloads list with remove/pause/resume, maybe tabs per downloader; swipe
-  left-to-right → the services list (today's Dashboard).
+- [x] Home as swipeable screens (2026-12-07): overview ← Discover → Downloads (without Discover: overview →
+  Downloads). Downloads: every downloader in one list (a section each; qBittorrent: unfinished torrents only),
+  pause/resume/delete per item, pause/resume all; a status line per downloader on top opens its page.
+  Pull-down "Downloads" on the overview and Discover.
 - [x] Calendar view of what airs when (Phase 4, done 2026-12-06).
 
 ## Phase 1: Foundation ✅
@@ -80,7 +83,7 @@ The core four work after phase 3; this makes Soarr pleasant for daily use.
   scroll sideways and load more: Trending, Coming soon (upcoming by popularity, with the date), Top rated.
   Titles in the library stay, marked "In library", open their page; others the add dialog (Radarr/Sonarr
   lookup `tmdb:<id>`). TMDB logo + notice on the page. Soarr's own TMDB key built in (`tmdb.key`); a user's
-  own key optional. TMDB is the one approved exception to the privacy rule (see DEVELOPMENT.md).
+  own key optional. TMDB is an approved outside connection (see DEVELOPMENT.md).
 - [x] Discover detail pages (2026-12-07): a tap opens the title (backdrop, facts, genres, director/creator,
   summary, trailers that open in the browser, cast); add to Radarr/Sonarr or open the library copy from
   there. Cast members open their page (photo, biography, credits newest first with a yellow block for
@@ -88,8 +91,10 @@ The core four work after phase 3; this makes Soarr pleasant for daily use.
   detail page. Ratings: TMDB plus IMDb / Rotten Tomatoes / Metacritic from Radarr (Sonarr: its score), none
   before release; on posters the score sits top right, next to "In library". Links to IMDb, TMDB, TVDB.
   Pull-down: Go to Radarr/Sonarr (by Movies | Series), Settings, Services, Calendar.
-- [ ] Discover: search movies/series right on the Discover page and add them to Radarr/Sonarr (Dos, 2026-12-06,
-  "for another time").
+- [x] Discover search (2026-12-07): a search field under Movies | Series finds any movie/series through the
+  user's own Radarr/Sonarr lookup (search terms never go to TMDB); results as a poster grid in place of the rows,
+  library titles marked. A tap opens the TMDB detail page (add from there); Sonarr results without a TMDB id
+  open the add dialog (or the library page) straight away.
 - [x] About page (2026-12-06): version, by DosDude, project page github.com/DaDosDude/Soarr, GPLv3, privacy,
   TMDB logo + notice (moved off Discover: too intrusive there). Overview pull-down and Settings.
 - [-] Trakt (anticipated / watching now): skipped by Dos 2026-12-06 (couldn't create the API app). TMDB only.
@@ -98,7 +103,7 @@ The core four work after phase 3; this makes Soarr pleasant for daily use.
 - Manual search across all indexers: Prowlarr `GET /api/v1/search?query=&type=search|tvsearch|movie`
   → results with size/age/seeders/indexer → grab (`POST /api/v1/search`) to the download client.
   Needs Prowlarr configured; without it, Phase 2 interactive search covers per-item searching.
-- Poster disk cache (faster lists, less data), landscape layout, Dutch translation
+- Poster disk cache (faster lists, less data), landscape layout
 
 ## Forum requests (forum.sailfishos.org thread, 2026-12-07)
 - [x] SABnzbd (2026-12-07): queue (pause/resume all or per item, move to top, delete, speed limit), history
@@ -109,7 +114,12 @@ The core four work after phase 3; this makes Soarr pleasant for daily use.
 
 ## Phase 5: nzb360 parity
 Order: cheapest first (Dos, 2026-12-07).
-- Lidarr (music, `/api/v1`): first, the same API family, so the Sonarr/Radarr pages can mostly be reused
+- [x] Lidarr (music, `/api/v1`, 2026-12-09): artists in the shared library page (list/gallery, filters, sort),
+  artist page with albums (covers, monitor, search, interactive search), album page with tracks (per disc),
+  overview, queue, wanted (albums), history, calendar (album releases), add artist (metadata profile, which
+  albums to monitor), edit/delete. Checked against a real Lidarr 3.1.6 in Docker.
+- [x] Discover → Music (2026-12-09, Dos asked; ListenBrainz approved): trending artists, top albums, similar to
+  your artists, popular per picked genre; pictures and adding through Lidarr; opt-in switch in Settings.
 - Whisparr (adult, a Radarr fork; Dos: "Adult content should not be ignored"): reuse the Radarr pages
 - Chaptarr (books and audiobooks, *arr-style; Dos, 2026-12-07). Check its API version and how close it is to
   the Sonarr/Radarr pages before building.

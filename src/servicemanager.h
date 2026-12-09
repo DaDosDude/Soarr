@@ -18,6 +18,7 @@ class ServiceManager : public QObject
     Q_PROPERTY(bool setupDone READ setupDone WRITE setSetupDone NOTIFY prefsChanged)
     Q_PROPERTY(QString startPage READ startPage WRITE setStartPage NOTIFY prefsChanged)
     Q_PROPERTY(bool onlineDiscover READ onlineDiscover WRITE setOnlineDiscover NOTIFY prefsChanged)
+    Q_PROPERTY(bool onlineMusic READ onlineMusic WRITE setOnlineMusic NOTIFY prefsChanged)
     Q_PROPERTY(bool hasTmdbKey READ hasTmdbKey NOTIFY prefsChanged)
     Q_PROPERTY(bool builtinTmdbKey READ builtinTmdbKey CONSTANT)
     Q_PROPERTY(bool ownTmdbKey READ ownTmdbKey NOTIFY prefsChanged)
@@ -53,6 +54,11 @@ public:
     Q_INVOKABLE void setTmdbKey(const QString &key);   // stored encrypted; empty removes it
     // For ApiClient: TMDB key if online discovery is allowed and a key is there, else empty.
     static QString tmdbKeyIfAllowed();
+    // The user allows talking to ListenBrainz (listenbrainz.org, no key) for the music lists on Discover; off by
+    // default. Approved by Dos (2026-12-09) for exactly that.
+    bool onlineMusic() const;
+    void setOnlineMusic(bool on);
+    static bool musicAllowed();               // for ApiClient, thread-safe
 
     // Thread-safe; used by the QML image loader NAM.
     static bool isInsecureHost(const QString &host);
@@ -69,6 +75,7 @@ private:
     void load();
     void persist() const;
     void updateInsecureHosts() const;
+    void discoverStartPage(bool on);
     void loadTmdb();
 
     QVariantList m_services;

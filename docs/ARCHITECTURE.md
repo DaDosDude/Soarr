@@ -82,6 +82,10 @@ State is per `host:port` of the home URL (`m_reach`), so services on one server 
 - `DashboardPage` (services overview) is always the first page. With "Discover online (TMDB)" on, it attaches
   `arr/DiscoverPage.qml` to its right (`syncDiscover()` on Active and on `Services.prefsChanged`); off: detached.
   Pushing a service page drops the attached page; it is attached again when the overview is active.
+- `download/DownloadsPage.qml` (all downloaders in one list, `js/Downloads.js`) hangs off Discover
+  (`DiscoverPage.syncDownloads()`), or off the overview when Discover is off (`DashboardPage.attached` is
+  "discover", "downloads" or ""). `app.openDownloads()` sets `app.goDownloads`; the overview and Discover each
+  go forward in `goOn()` until Downloads is reached.
 - Start page (`Services.startPage`): "dashboard", "calendar", "discover", "service:<id>". `app.openStart()`
   pushes it on top of the overview; "discover" goes forward to the attached page (`app.goDiscover` /
   `app.showDiscover()`, also after the welcome dialog). Switching Discover on makes it the start page if the
@@ -94,7 +98,7 @@ State is per `host:port` of the home URL (`m_reach`), so services on one server 
   it owns the add flow (lookup → `MediaOptionsDialog` → `Arr.add` → `app.store.putItem`). Cast →
   `arr/TmdbPersonPage.qml` (`Discover.tmdbPerson`, marked against the first Radarr and Sonarr library) →
   `TmdbDetailPage` again.
-- TMDB requests only via `ApiClient::sendTmdb` (see API-NOTES, DEVELOPMENT.md privacy rule).
+- TMDB requests only via `ApiClient::sendTmdb` (see API-NOTES, DEVELOPMENT.md: no outside connections unless approved).
 
 ## Adding a service type
 
@@ -199,8 +203,10 @@ private (a magnet link has no private flag, so qBittorrent would use DHT).
 
 ```
 qml/pages/arr/        ArrHomePage, MediaListPage, SeriesDetailPage, SeasonPage, MovieDetailPage,
-                      ReleasesPage, QueuePage, CalendarPage, WantedPage, HistoryPage,
-                      AddMediaPage, MediaOptionsDialog    (shared by Sonarr and Radarr via `isSonarr`)
+                      ArtistDetailPage, AlbumPage (Lidarr), ReleasesPage, QueuePage, CalendarPage,
+                      WantedPage, HistoryPage, AddMediaPage, MediaOptionsDialog
+                      (shared by Sonarr, Radarr and Lidarr via `Arr.isSonarr` / `isLidarr` / `counted`;
+                      the detail page per type: `Arr.detailPage`)
 qml/pages/download/   NzbgetPage, NzbgetHistoryPage, QbittorrentPage, AddTorrentDialog (done);
                       SabnzbdPage, SabnzbdHistoryPage (later, on request)
 qml/pages/prowlarr/   ProwlarrPage, ProwlarrSearchPage

@@ -4,7 +4,7 @@ CONFIG += sailfishapp c++11
 QT += network qml quick dbus
 
 # Shown on the About page; keep in step with Version in rpm/harbour-soarr.spec
-VERSION = 0.2.0
+VERSION = 0.3.0
 DEFINES += APP_VERSION=\\\"$$VERSION\\\"
 
 # Soarr's TMDB key (Discover, opt-in): from the file tmdb.key (v4 read access token or v3 key), which is not

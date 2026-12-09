@@ -12,7 +12,7 @@ Page {
 
     property var services: []           // Sonarr/Radarr service maps; empty: all configured ones
     readonly property var servers: services.length ? services : Services.services.filter(function(s) {
-        return s.type === "sonarr" || s.type === "radarr"
+        return s.type === "sonarr" || s.type === "radarr" || s.type === "lidarr"
     })
     property var rows: []               // merged Arr.calendarRows of every server
     property var errors: []             // "Name: error" per server that failed
@@ -98,7 +98,7 @@ Page {
         var item = r.item, lib = app.store.library(svc.id).items
         for (var i = 0; i < lib.length; i++)
             if (lib[i].id === r.itemId) { item = lib[i]; break }
-        pageStack.push(Qt.resolvedUrl(r.kind === "episode" ? "SeriesDetailPage.qml" : "MovieDetailPage.qml"),
+        pageStack.push(Qt.resolvedUrl(Arr.detailPage(svc)),
                        { service: svc, item: item })
     }
 
@@ -107,6 +107,7 @@ Page {
         if (!svc) return
         var done = app.reportFor(svc, qsTr("Search started"))
         if (r.kind === "episode") Arr.searchEpisodes(Api, svc, [r.id], done)
+        else if (r.kind === "album") Arr.searchAlbums(Api, svc, [r.id], done)
         else Arr.searchItem(Api, svc, r.id, done)
     }
 
@@ -190,7 +191,7 @@ Page {
             menu: Component {
                 ContextMenu {
                     MenuItem {
-                        text: row.r.kind === "episode" ? qsTr("Open series") : qsTr("Open movie")
+                        text: row.r.kind === "episode" ? qsTr("Open series") : row.r.kind === "album" ? qsTr("Open artist") : qsTr("Open movie")
                         onClicked: page.detail(row.r)
                     }
                     MenuItem {

@@ -4,7 +4,7 @@ import "../../js/Arr.js" as Arr
 import "../../js/Logic.js" as Logic
 import "../../components"
 
-// Sonarr / Radarr overview, attached to the right of the library (MediaListPage):
+// Sonarr / Radarr / Lidarr overview, attached to the right of the library (MediaListPage):
 // version, health, queue / wanted / history / add.
 Page {
     id: page
@@ -12,6 +12,7 @@ Page {
 
     property var service
     readonly property bool sonarr: Arr.isSonarr(service)
+    readonly property bool lidarr: Arr.isLidarr(service)
     property string version: ""
     property string loadError: ""
     property var health: []
@@ -22,12 +23,12 @@ Page {
 
     function refresh() {
         var gen = ++generation
-        Api.call(service, "GET", Arr.API + "/system/status", null, function(ok, st, d, err) {
+        Api.call(service, "GET", Arr.base(service) + "/system/status", null, function(ok, st, d, err) {
             if (!alive(gen)) return
             loadError = ok ? "" : err
             version = ok && d ? (d.appName || Logic.typeLabel(service.type)) + " " + d.version : ""
         })
-        Api.call(service, "GET", Arr.API + "/health", null, function(ok, st, d) {
+        Api.call(service, "GET", Arr.base(service) + "/health", null, function(ok, st, d) {
             if (alive(gen)) health = ok && d ? d : []
         })
         refreshQueue()
@@ -82,7 +83,8 @@ Page {
                 onClicked: app.openWebUi(page.service)
             }
             MenuItem {
-                text: page.sonarr ? qsTr("Search all missing episodes") : qsTr("Search all missing movies")
+                text: page.sonarr ? qsTr("Search all missing episodes") : page.lidarr ? qsTr("Search all missing albums")
+                                                                     : qsTr("Search all missing movies")
                 onClicked: remorse.execute(qsTr("Searching all missing"), function() {
                     Arr.searchAllMissing(Api, page.service, app.reportFor(page.service, qsTr("Search started")))
                 })
@@ -156,7 +158,7 @@ Page {
             }
             NavItem {
                 width: parent.width
-                text: page.sonarr ? qsTr("Add series") : qsTr("Add movie")
+                text: page.sonarr ? qsTr("Add series") : page.lidarr ? qsTr("Add artist") : qsTr("Add movie")
                 icon: "image://theme/icon-m-add"
                 onClicked: page.open("AddMediaPage.qml")
             }

@@ -15,6 +15,8 @@ Page {
 
     property var service
     readonly property bool sonarr: Arr.isSonarr(service)
+    readonly property bool lidarr: Arr.isLidarr(service)
+    readonly property bool counted: sonarr || lidarr        // episodes / tracks, and a running/ended status
     readonly property var lib: app.store.libraries[service.id] || ({ items: [], loading: true, error: "", at: 0 })
     readonly property var all: lib.items
     property var shown: []
@@ -31,17 +33,17 @@ Page {
     // Poster columns: 3 in portrait, more in landscape
     readonly property int columns: Math.max(3, Math.floor(width / (Theme.itemSizeExtraLarge * 1.2)))
 
-    readonly property var filters: sonarr ? ["all", "monitored", "unmonitored", "missing", "downloaded", "continuing", "ended"]
+    readonly property var filters: counted ? ["all", "monitored", "unmonitored", "missing", "downloaded", "continuing", "ended"]
                                           : ["all", "monitored", "unmonitored", "missing", "downloaded"]
     readonly property var filterLabels: ({
         all: qsTr("All"), monitored: qsTr("Monitored"), unmonitored: qsTr("Unmonitored"),
         missing: qsTr("Missing"), downloaded: qsTr("Downloaded"),
         continuing: qsTr("Continuing"), ended: qsTr("Ended")
     })
-    readonly property var sorts: ["title", "added", "year", "size", "next"]
+    readonly property var sorts: lidarr ? ["title", "added", "size", "next"] : ["title", "added", "year", "size", "next"]
     readonly property var sortLabels: ({
         title: qsTr("Title"), added: qsTr("Recently added"), year: qsTr("Year"),
-        size: qsTr("Size on disk"), next: sonarr ? qsTr("Next airing") : qsTr("Next release")
+        size: qsTr("Size on disk"), next: sonarr ? qsTr("Next airing") : lidarr ? qsTr("Next album") : qsTr("Next release")
     })
     readonly property var statusLabels: ({
         continuing: qsTr("Continuing"), ended: qsTr("Ended"), upcoming: qsTr("Upcoming"),
@@ -74,9 +76,10 @@ Page {
         var parts = []
         if (item.year) parts.push(item.year)
         if (sonarr && item.network) parts.push(item.network)
-        if (!sonarr && item.runtime) parts.push(Format.runtime(item.runtime))
+        if (lidarr && item.genres && item.genres.length) parts.push(item.genres.slice(0, 2).join(", "))
+        if (!counted && item.runtime) parts.push(Format.runtime(item.runtime))
         var next = Arr.nextDate(service, item)
-        if (next) parts.push((sonarr ? qsTr("Next: %1") : qsTr("Out: %1")).arg(Format.relativeDate(next)))
+        if (next) parts.push((counted ? qsTr("Next: %1") : qsTr("Out: %1")).arg(Format.relativeDate(next)))
         else if (statusLabels[item.status]) parts.push(statusLabels[item.status])
         return parts.join(" · ")
     }
@@ -106,7 +109,7 @@ Page {
     }
 
     function openItem(item) {
-        pageStack.push(Qt.resolvedUrl(sonarr ? "SeriesDetailPage.qml" : "MovieDetailPage.qml"),
+        pageStack.push(Qt.resolvedUrl(Arr.detailPage(service)),
                        { service: service, item: item })
     }
 
@@ -158,7 +161,7 @@ Page {
 
             PageHeader {
                 title: page.service.name
-                description: (page.sonarr ? qsTr("Series") : qsTr("Movies"))
+                description: (page.sonarr ? qsTr("Series") : page.lidarr ? qsTr("Artists") : qsTr("Movies"))
                              + (page.loading && page.all.length === 0 ? ""
                                 : " · " + (page.shown.length === page.all.length ? page.all.length
                                            : qsTr("%1 of %2").arg(page.shown.length).arg(page.all.length)))
@@ -210,7 +213,7 @@ Page {
                 onClicked: page.setGallery(!page.gallery)
             }
             MenuItem {
-                text: page.sonarr ? qsTr("Add series") : qsTr("Add movie")
+                text: page.sonarr ? qsTr("Add series") : page.lidarr ? qsTr("Add artist") : qsTr("Add movie")
                 onClicked: pageStack.push(Qt.resolvedUrl("AddMediaPage.qml"), { service: page.service })
             }
             MenuItem {

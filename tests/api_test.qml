@@ -6,6 +6,7 @@ import "../qml/js/Nzbget.js" as Nzbget
 import "../qml/js/Sab.js" as Sab
 import "../qml/js/Qbit.js" as Qbit
 import "../qml/js/Discover.js" as Discover
+import "../qml/js/Music.js" as Music
 Item {
   property int pending: 0
   function done(n, ok, msg) { console.log("RESULT", n, ok, msg); pending--; if (pending===0) Qt.quit() }
@@ -454,6 +455,117 @@ Item {
           })
         })
       })
+    })
+    // ListenBrainz only while "Discover music online" is on; GET only; labs: host for similar artists
+    run("music discover", function(f) {
+      var lid = {id: "LM", type: "lidarr", url: base, apiKey: "k1"}
+      var lib = [{id: 1, foreignArtistId: "a74b1b7f", artistName: "Radiohead", added: "2026-12-01"},
+                 {id: 2, foreignArtistId: "b10bbbfc", artistName: "The Beatles", added: "2026-12-02"}]
+      var out = []
+      Services.onlineMusic = false
+      Music.items(Api, "trending", 1, lib, function(ok0, i0, m0, err0) {
+        out.push("off=" + (!ok0 && err0.indexOf("off") >= 0))
+        Services.onlineMusic = true
+        Api.call({type: "listenbrainz"}, "POST", "/x", {}, function(okP, stP, dP, errP) {
+          out.push("post=" + !okP)
+          Music.items(Api, "trending", 1, lib, function(ok1, i1, m1) {
+            out.push("trend=" + i1.map(function(x) { return x.title + (x.inLibrary ? "*" : "") }).join(",") + ":" + m1)
+            Music.items(Api, "albums", 1, lib, function(ok2, i2) {
+              out.push("albums=" + i2.map(function(x) { return x.subtitle + "/" + x.title + "/" + x.mbid }).join(","))
+              Music.items(Api, "similar", 1, lib, function(ok3, i3, m3, err3) {
+                out.push("similar=" + (ok3 ? i3.map(function(x) { return x.title }).join(",") : err3))
+                Music.items(Api, "genre:jazz", 1, lib, function(ok4, i4) {
+                  out.push("jazz=" + i4.map(function(x) { return x.title }).join(","))
+                  Music.lookup(Api, lid, i2[0], function(ok5, v5) {
+                    out.push("albumArt=" + (ok5 && v5.poster.replace(base, "")) + ":" + (v5 && v5.arrItem && v5.arrItem.title))
+                    Music.lookup(Api, lid, i1[1], function(ok6, v6) {
+                      out.push("artistArt=" + (ok6 && v6.poster.replace(base, "")))
+                      out.push("rows=" + Music.rows(["jazz"], true).join(",") + " label=" + Music.rowLabel("genre:jazz"))
+                      Services.onlineMusic = false
+                      var got = out.join(" | ")
+                      f(got.indexOf("off=true | post=true") === 0
+                        && got.indexOf("trend=Radiohead*,Portishead:false") >= 0
+                        && got.indexOf("albums=Portishead/Dummy/8f6bd1e4") >= 0
+                        && got.indexOf("similar=Nirvana,Portishead") >= 0
+                        && got.indexOf("jazz=Chet Baker,Ella Fitzgerald") >= 0
+                        && got.indexOf("albumArt=/remote-image/caa/1-250.jpg:Portishead") >= 0
+                        && got.indexOf("artistArt=/remote-image/assets.fanart.tv/preview/8f6bd1e4.jpg") >= 0
+                        && got.indexOf("rows=trending,albums,similar,genre:jazz label=Popular in Jazz") >= 0, got)
+                    })
+                  })
+                })
+              })
+            })
+          })
+        })
+      })
+    })
+    run("lidarr", function(f) {
+      var lid = {id: "L", type: "lidarr", url: base, apiKey: "k1"}
+      var out = []
+      Logic.test(Api, lid, function(okT, msgT) {
+        out.push("test=" + okT + ":" + msgT)
+        Arr.loadLibrary(Api, lid, function(ok, st, arts) {
+          out.push("lib=" + (ok ? arts.map(function(a) { return a.title + "/" + a.sortTitle }).join(",") : "x"))
+          var sorted = Arr.sortList(lid, arts, "title").map(function(a) { return a.title }).join(",")
+          var missing = arts.filter(function(a) { return Arr.matches(lid, a, "missing", "") }).map(function(a) { return a.title }).join(",")
+          out.push("sort=" + sorted + " missing=" + missing + " sum=" + Arr.itemSummary(lid, arts[0]))
+          out.push("poster=" + Arr.poster(Api, lid, arts[0], true).replace(base, ""))
+          Arr.loadAlbums(Api, lid, 1, function(ok2, st2, albums) {
+            out.push("albums=" + albums.map(function(a) { return a.title }).join(",") + " line=" + Arr.albumLine(albums[2])
+                     + " cover=" + Arr.poster(Api, lid, albums[2], 500, "cover").replace(base, ""))
+            Arr.loadTracks(Api, lid, 11, function(ok3, st3, tracks) {
+              out.push("tracks=" + tracks.length + " first=" + tracks[0].title + " t=" + Arr.trackTime(tracks[0].duration))
+              Arr.wanted(Api, lid, 1, function(ok4, recs) {
+                out.push("wanted=" + recs.map(function(r) { return r.artist.artistName + ":" + r.title }).join(","))
+                Arr.queue(Api, lid, function(ok5, st5, q) {
+                  out.push("queue=" + Arr.queueTitle(lid, q.records[0]))
+                  var start = new Date(); start.setHours(0, 0, 0, 0)
+                  Arr.calendar(Api, lid, start, new Date(start.getTime() + 28 * 86400000), function(ok6, rows) {
+                    out.push("cal=" + rows.map(function(r) { return r.kind + ":" + r.title + ":" + r.subtitle + ":" + r.state }).join(","))
+                    Arr.lookup(Api, lid, "port", function(ok7, st7, found) {
+                      var p = Arr.addPayload(lid, found[1], { qualityProfileId: 1, rootFolderPath: "/music", monitor: "latest",
+                                                              metadataProfileId: 1, search: true })
+                      out.push("add=" + found[1].title + ":" + p.metadataProfileId + ":" + p.addOptions.monitor + ":"
+                               + p.addOptions.searchForMissingAlbums + ":" + (p.title === undefined))
+                      Arr.addOptions(Api, lid, function(ok8, o) {
+                        out.push("meta=" + o.metadataProfiles.map(function(m) { return m.name }).join(","))
+                        var got = out.join(" | ")
+                        f(got.indexOf("test=true:Lidarr 3.1.6.5079") >= 0
+                          && got.indexOf("lib=Radiohead/radiohead,The Beatles/beatles") >= 0
+                          && got.indexOf("sort=The Beatles,Radiohead missing=Radiohead sum=10/33 tracks") >= 0
+                          && got.indexOf("poster=/api/v1/mediacover/artist/1/poster-250.jpg") >= 0
+                          && got.indexOf("albums=New One,A Moon Shaped Pool,Kid A line=Album · 2000 cover=/api/v1/mediacover/album/11/cover-500.jpg") >= 0
+                          && got.indexOf("tracks=10 first=Track 1 t=3:21") >= 0
+                          && got.indexOf("wanted=Radiohead:A Moon Shaped Pool") >= 0
+                          && got.indexOf("queue=Radiohead – A Moon Shaped Pool") >= 0
+                          && got.indexOf("cal=album:Radiohead:New One · EP:unaired") >= 0
+                          && got.indexOf("add=Portishead:1:latest:true:true") >= 0
+                          && got.indexOf("meta=Standard,None") >= 0, got)
+                      })
+                    })
+                  })
+                })
+              })
+            })
+          })
+        })
+      })
+    })
+    run("logic server", function(f) {
+      var u = ["nas.local", "192.168.1.250:81", "https://nas/x/", "http://[fe80::1]:5/", "  ", "a b"]
+                .map(function(a) { return Logic.serverUrl(a, 8989) }).join("|")
+      var svcs = Logic.serverServices("nas.local", " nas.internal ", false,
+                                      [{type: "sonarr", port: 8989}, {type: "sabnzbd", port: 8081}], [{name: "Sonarr"}])
+      var names = svcs.map(function(s) { return s.name + "=" + s.url + "@" + s.outside }).join("|")
+      var clash = Logic.portClash([{type: "sabnzbd", port: 8080}, {type: "qbittorrent", port: 8080}, {type: "sonarr", port: 8989}])
+      f(u === "http://nas.local:8989|http://192.168.1.250:8989|https://nas:8989|http://[fe80::1]:8989||"
+        && names === "Sonarr (nas.local)=http://nas.local:8989@nas.internal|SABnzbd=http://nas.local:8081@nas.internal"
+        && clash === "SABnzbd / qBittorrent: 8080" && Logic.portClash([{type: "sonarr", port: 1}]) === ""
+        && Logic.hostOf("http://NAS.local:8989/sonarr") === "nas.local" && Logic.defaultPort("radarr") === 7878
+        && Logic.looksLikeKey(" 0123456789abcdef0123456789abcdef ") && !Logic.looksLikeKey("magnet:?xt=urn")
+        && Logic.keyHint("nzbget") === "" && Logic.keyHint("sonarr").indexOf("Settings") >= 0,
+        u + " / " + names + " / " + clash)
     })
     run("format", function(f) {
       var ok = Format.age(30.5) === "31 h" && Format.age(9000) === "375 d" && Format.runtime(155) === "2 h 35 min"

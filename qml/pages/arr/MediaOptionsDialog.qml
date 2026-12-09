@@ -12,9 +12,22 @@ Dialog {
 
     property var service
     property var item
-    property var options            // {profiles, folders, languageProfiles}
+    property var options            // {profiles, folders, languageProfiles, metadataProfiles}
     property bool editing: false
     readonly property bool sonarr: Arr.isSonarr(service)
+    readonly property bool lidarr: Arr.isLidarr(service)     // artist: metadata profile, which albums to monitor
+    readonly property var metaProfiles: options && options.metadataProfiles ? options.metadataProfiles : []
+    property string metaProfileId: ""
+    readonly property var metaKeys: metaProfiles.map(function(p) { return "" + p.id })
+    readonly property var metaLabels: {
+        var l = {}
+        metaProfiles.forEach(function(p) { l["" + p.id] = p.name })
+        return l
+    }
+    readonly property var albumMonitorLabels: ({
+        all: qsTr("All albums"), future: qsTr("Future albums"), missing: qsTr("Missing albums"),
+        existing: qsTr("Existing albums"), latest: qsTr("Latest album"), first: qsTr("First album"), none: qsTr("None")
+    })
     readonly property var profiles: options && options.profiles ? options.profiles : []
     readonly property var folders: options && options.folders ? options.folders : []
 
@@ -59,7 +72,7 @@ Dialog {
     readonly property var seriesTypes: ["standard", "daily", "anime"]
     readonly property var seriesTypeLabels: ({ standard: qsTr("Standard"), daily: qsTr("Daily"), anime: qsTr("Anime") })
 
-    canAccept: profiles.length > 0 && folderKeys.length > 0
+    canAccept: profiles.length > 0 && folderKeys.length > 0 && (!lidarr || metaKeys.length > 0)
 
     Component.onCompleted: {
         if (editing) {
@@ -69,7 +82,9 @@ Dialog {
             seriesType = item.seriesType || "standard"
             seasonFolder = item.seasonFolder !== false
             availability = item.minimumAvailability || "released"
+            metaProfileId = item.metadataProfileId ? "" + item.metadataProfileId : (metaKeys.length ? metaKeys[0] : "")
         } else {
+            metaProfileId = metaKeys.length ? metaKeys[0] : ""
             profileId = profileKeys.length ? profileKeys[0] : ""
             rootPath = folderKeys.length ? folderKeys[0] : ""
         }
@@ -79,7 +94,8 @@ Dialog {
         return Arr.addPayload(service, item, {
             qualityProfileId: Number(profileId),
             rootFolderPath: rootPath,
-            monitor: sonarr ? monitor : monitored,
+            monitor: sonarr || lidarr ? monitor : monitored,
+            metadataProfileId: Number(metaProfileId),
             search: search,
             seasonFolder: seasonFolder,
             seriesType: seriesType,
@@ -92,7 +108,8 @@ Dialog {
     function edit() {
         var r = Arr.editPayload(service, item, {
             qualityProfileId: Number(profileId), rootFolderPath: rootPath, monitored: monitored,
-            seriesType: seriesType, seasonFolder: seasonFolder, minimumAvailability: availability
+            seriesType: seriesType, seasonFolder: seasonFolder, minimumAvailability: availability,
+            metadataProfileId: Number(metaProfileId)
         }, folders)
         return { item: r.item, moveFiles: r.moved && moveFiles }
     }
@@ -126,6 +143,24 @@ Dialog {
                 value: dialog.rootPath
                 onPicked: dialog.rootPath = key
             }
+            ChoiceButton {
+                width: parent.width
+                visible: dialog.lidarr
+                label: qsTr("Metadata profile")
+                keys: dialog.metaKeys
+                labels: dialog.metaLabels
+                value: dialog.metaProfileId
+                onPicked: dialog.metaProfileId = key
+            }
+            ChoiceButton {
+                width: parent.width
+                visible: dialog.lidarr && !dialog.editing
+                label: qsTr("Monitor")
+                keys: Arr.lidarrMonitorOptions
+                labels: dialog.albumMonitorLabels
+                value: dialog.monitor
+                onPicked: dialog.monitor = key
+            }
             TextSwitch {
                 visible: dialog.rootChanged
                 text: qsTr("Move files to the new folder")
@@ -157,7 +192,7 @@ Dialog {
             }
             ChoiceButton {
                 width: parent.width
-                visible: !dialog.sonarr
+                visible: !dialog.sonarr && !dialog.lidarr
                 label: qsTr("Minimum availability")
                 keys: Arr.radarrAvailability
                 labels: dialog.availabilityLabels
@@ -172,14 +207,15 @@ Dialog {
                 onCheckedChanged: dialog.seasonFolder = checked
             }
             TextSwitch {
-                visible: !dialog.sonarr || dialog.editing
+                visible: (!dialog.sonarr && !dialog.lidarr) || dialog.editing
                 text: qsTr("Monitored")
                 checked: dialog.monitored
                 onCheckedChanged: dialog.monitored = checked
             }
             TextSwitch {
                 visible: !dialog.editing
-                text: dialog.sonarr ? qsTr("Search for missing episodes") : qsTr("Search for the movie")
+                text: dialog.sonarr ? qsTr("Search for missing episodes") : dialog.lidarr ? qsTr("Search for missing albums")
+                                                                                       : qsTr("Search for the movie")
                 description: qsTr("Start searching right after adding")
                 checked: dialog.search
                 onCheckedChanged: dialog.search = checked

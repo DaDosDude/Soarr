@@ -1,15 +1,18 @@
 import QtQuick 2.0
 import Sailfish.Silica 1.0
 import "../js/Logic.js" as Logic
+import "../js/Music.js" as Music
 import "../components"
 
-// App-wide settings: start page, online discovery (TMDB) and its key.
+// App-wide settings: start page, online discovery (TMDB) and its key, music discovery (ListenBrainz) and its genres.
 Page {
     id: page
     allowedOrientations: Orientation.All
 
+    property string genresText: Services.setting("musicGenres", "[]")
+
     // "dashboard", "calendar", "discover", "service:<id>"
-    readonly property var startKeys: ["dashboard", "calendar"].concat(Services.onlineDiscover ? ["discover"] : []).concat(
+    readonly property var startKeys: ["dashboard", "calendar"].concat(Services.onlineDiscover || Services.onlineMusic ? ["discover"] : []).concat(
         Services.services.map(function(s) { return "service:" + s.id }))
     readonly property var startLabels: {
         var l = { dashboard: qsTr("Services overview"), calendar: qsTr("Calendar"), discover: qsTr("Discover") }
@@ -107,6 +110,29 @@ Page {
                         visible: Services.ownTmdbKey
                         onClicked: remorse.execute(qsTr("Removing TMDB key"), function() { Services.setTmdbKey("") })
                     }
+                }
+            }
+
+            TextSwitch {
+                id: musicSwitch
+                text: qsTr("Discover music online (ListenBrainz)")
+                description: qsTr("Soarr then also talks to ListenBrainz (listenbrainz.org, no account needed) for lists "
+                                  + "of trending artists, top albums, artists similar to yours and popular artists in "
+                                  + "the genres you pick. Pictures and adding go through your Lidarr.")
+                automaticCheck: false
+                checked: Services.onlineMusic
+                onClicked: Services.onlineMusic = !Services.onlineMusic
+            }
+            ValueButton {
+                visible: Services.onlineMusic
+                label: qsTr("Music genres")
+                value: {
+                    var g = Music.parseGenres(page.genresText)
+                    return g.length ? g.map(Music.genreLabel).join(", ") : qsTr("none")
+                }
+                onClicked: {
+                    var p = pageStack.push(Qt.resolvedUrl("arr/MusicGenresPage.qml"), { picked: Music.parseGenres(page.genresText) })
+                    p.changed.connect(function(list) { page.genresText = JSON.stringify(list) })
                 }
             }
 

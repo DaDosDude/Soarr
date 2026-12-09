@@ -121,7 +121,7 @@ QtObject {
     function refreshQueue(svc) {
         if (!svc || !svc.id || _pending[svc.id]) return
         _pending[svc.id] = true
-        Api.call(svc, "GET", Arr.API + "/queue/status", null, function(ok, st, d) {
+        Api.call(svc, "GET", Arr.base(svc) + "/queue/status", null, function(ok, st, d) {
             delete store._pending[svc.id]
             if (!Services.get(svc.id).id) return        // removed meanwhile
             if (ok && d) store.setQueueCount(svc.id, d.totalCount || 0)
@@ -134,7 +134,7 @@ QtObject {
     function touched(svc) {
         if (!svc || !svc.id) return
         changed(svc.id, "action")
-        if (svc.type !== "sonarr" && svc.type !== "radarr") return
+        if (!Arr.isArr(svc)) return
         refreshQueue(svc)
         ;[3000, 10000].forEach(function(ms) {
             var t = Qt.createQmlObject("import QtQuick 2.0; Timer { }", store)

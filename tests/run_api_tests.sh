@@ -101,7 +101,7 @@ MOCK=$!
 sleep 1
 
 # Qt built with journald logs there when stderr is not a tty: force stderr.
-SOARR_TMDB_URL=http://127.0.0.1:8765/tmdb3 SOARR_MDNS_TARGET=127.0.0.1:5354 QT_FORCE_STDERR_LOGGING=1 QT_LOGGING_TO_CONSOLE=1 QT_QPA_PLATFORM=minimal timeout 30 ./rt > out.txt 2>&1 || true
+SOARR_TMDB_URL=http://127.0.0.1:8765/tmdb3 SOARR_LB_URL=http://127.0.0.1:8765/lb SOARR_MDNS_TARGET=127.0.0.1:5354 QT_FORCE_STDERR_LOGGING=1 QT_LOGGING_TO_CONSOLE=1 QT_QPA_PLATFORM=minimal timeout 30 ./rt > out.txt 2>&1 || true
 grep -E "RESULT|IMG" out.txt | sed 's/^qml: //'
 
 # Expected outcome per test name (true = should succeed)

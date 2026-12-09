@@ -74,8 +74,8 @@ Page {
                 font.pixelSize: Theme.fontSizeSmall
                 color: Theme.secondaryHighlightColor
                 text: qsTr("Soarr talks to your own servers only. No analytics, no accounts, no tracking. "
-                           + "The one exception is Discover: when you switch it on, lists and posters come "
-                           + "from TMDB.")
+                           + "The exceptions are Discover's lists, only when you switch them on in Settings: "
+                           + "movies and series from TMDB, music from ListenBrainz.")
             }
 
             SectionHeader { text: qsTr("License") }

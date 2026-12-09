@@ -14,7 +14,7 @@ class QQmlEngine;
 class QNetworkReply;
 
 // Single entry point for all service APIs. Handles auth per service type:
-//  sonarr/radarr/prowlarr/bazarr : X-Api-Key header
+//  sonarr/radarr/lidarr/prowlarr/bazarr : X-Api-Key header
 //  sabnzbd                       : apikey query param (path = query string)
 //  nzbget                        : JSON-RPC, body {method, params}, basic auth
 //  qbittorrent                   : cookie session, auto (re)login on 401/403
@@ -53,6 +53,7 @@ private:
     void send(const QVariantMap &service, const QString &method, const QString &path,
               const QVariant &body, const QJSValue &callback, int timeoutMs, bool retried);
     void sendTmdb(const QString &method, const QString &path, const QJSValue &callback, int timeoutMs);
+    void sendListenBrainz(const QString &method, const QString &path, const QJSValue &callback, int timeoutMs);
     void handleFinished(QNetworkReply *reply, const QVariantMap &service, const QString &method,
                         const QString &path, const QVariant &body, const QJSValue &callback,
                         int timeoutMs, bool retried);

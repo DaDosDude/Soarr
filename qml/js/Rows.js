@@ -3,7 +3,8 @@
 // Keeps a ListModel of ids (role `rid`) in the order of `ids`, changing rows in place.
 // Polled lists use this instead of assigning a new model: a model reset destroys every
 // delegate, and with it a running remorse timer or an open context menu (KNOWN-PITFALLS).
-function sync(model, ids) {
+// roles(id), optional: more roles for a new row (e.g. a section), set when it is inserted.
+function sync(model, ids, roles) {
     var want = {}
     ids.forEach(function(id) { want[id] = true })
     for (var i = model.count - 1; i >= 0; i--)
@@ -14,6 +15,10 @@ function sync(model, ids) {
         var j = -1
         for (var k = n + 1; k < model.count; k++) if (model.get(k).rid === id) { j = k; break }
         if (j >= 0) model.move(j, n, 1)
-        else model.insert(n, { rid: id })
+        else {
+            var row = roles ? roles(id) : {}
+            row.rid = id
+            model.insert(n, row)
+        }
     }
 }

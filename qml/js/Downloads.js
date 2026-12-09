@@ -1,0 +1,102 @@
+.pragma library
+.import "Format.js" as Format
+.import "Nzbget.js" as Nzbget
+.import "Sab.js" as Sab
+.import "Qbit.js" as Qbit
+
+// The downloads screen: what every downloader (NZBGet, SABnzbd, qBittorrent) is busy with, in one list.
+// qBittorrent: only torrents that aren't finished (seeding and completed ones stay on its own page).
+// Item: {rid ("<service id>/<id>"), sid, id, type, name, progress (0..1), line, paused}
+
+var TYPES = ["nzbget", "sabnzbd", "qbittorrent"]
+function isDownloader(svc) { return TYPES.indexOf(svc.type) >= 0 }
+
+function item(svc, id, name, progress, line, paused) {
+    return { rid: svc.id + "/" + id, sid: svc.id, id: id, type: svc.type, name: name || "", progress: progress || 0,
+             line: line, paused: !!paused }
+}
+
+// One downloader. v5: qBittorrent's WebAPI ≥ 2.11 (stop/start), see Qbit.isV5.
+// cb(ok, {items, status (header line), paused (all paused)}, error)
+function load(api, svc, cb) {
+    if (svc.type === "nzbget") {
+        var st = null, groups = null, failed = "", left = 2
+        var done = function() {
+            if (--left > 0) return
+            if (failed) return cb(false, null, failed)
+            var eta = Nzbget.etas(groups, st.DownloadRate, st.DownloadPaused)
+            cb(true, { status: Nzbget.statusLine(st), paused: !!st.DownloadPaused,
+                       items: groups.map(function(g) {
+                           return item(svc, g.NZBID, g.NZBName, Nzbget.progress(g), Nzbget.line(g, eta[g.NZBID] || 0),
+                                       Nzbget.isPaused(g))
+                       }) }, "")
+        }
+        Nzbget.status(api, svc, function(ok, s, d, err) { if (ok) st = d; else failed = failed || err; done() })
+        Nzbget.groups(api, svc, function(ok, s, d, err) { if (ok) groups = d || []; else failed = failed || err; done() })
+    } else if (svc.type === "sabnzbd") {
+        Sab.queue(api, svc, function(ok, s, q, err) {
+            if (!ok) return cb(false, null, err)
+            cb(true, { status: Sab.statusLine(q), paused: !!q.paused,
+                       items: (q.slots || []).map(function(x) {
+                           return item(svc, x.nzo_id, x.filename, Sab.progress(x), Sab.line(x, q.paused), Sab.isPaused(x))
+                       }) }, "")
+        })
+    } else if (svc.type === "qbittorrent") {
+        Qbit.torrents(api, svc, function(ok, s, list, err) {
+            if (!ok) return cb(false, null, err)
+            var busy = Qbit.sortList((list || []).filter(function(t) { return t.progress < 1 }), "added")
+            var speed = 0
+            ;(list || []).forEach(function(t) { speed += t.dlspeed || 0 })
+            var stopped = busy.filter(function(t) { return Qbit.isStopped(t) }).length
+            var errored = busy.filter(function(t) { return Qbit.has(Qbit.ERRORED, t.state) }).length
+            cb(true, { status: busy.length ? qbitStatus(speed, busy.length - errored, stopped) : qsTr("Nothing downloading"),
+                       paused: stopped > 0 && stopped + errored === busy.length,     // errored ones can't run anyway
+                       items: busy.map(function(t) {
+                           return item(svc, t.hash, t.name, t.progress, Qbit.line(t), Qbit.isStopped(t))
+                       }) }, "")
+        })
+    } else cb(false, null, qsTr("Not a downloader"))
+}
+
+function qbitStatus(speed, count, stopped) {
+    var parts = [speed > 0 ? "↓ " + Format.speed(speed) : qsTr("Idle")]
+    parts.push(qsTr("%n downloading", "", count - stopped))
+    if (stopped) parts.push(qsTr("%n stopped", "", stopped))
+    return parts.join(" · ")
+}
+
+// --- Actions on one item; cb is an Api.call callback
+
+function pause(api, svc, it, v5, cb) {
+    if (svc.type === "nzbget") Nzbget.pause(api, svc, it.id, cb)
+    else if (svc.type === "sabnzbd") Sab.pause(api, svc, it.id, cb)
+    else Qbit.stop(api, svc, v5, [it.id], cb)
+}
+
+function resume(api, svc, it, v5, cb) {
+    if (svc.type === "nzbget") Nzbget.resume(api, svc, it.id, cb)
+    else if (svc.type === "sabnzbd") Sab.resume(api, svc, it.id, cb)
+    else Qbit.start(api, svc, v5, [it.id], cb)
+}
+
+// An unfinished torrent goes with its data: half a download is of no use
+function remove(api, svc, it, cb) {
+    if (svc.type === "nzbget") Nzbget.remove(api, svc, it.id, cb)
+    else if (svc.type === "sabnzbd") Sab.remove(api, svc, it.id, cb)
+    else Qbit.remove(api, svc, [it.id], true, cb)
+}
+
+// Everything on one downloader. qBittorrent: only the unfinished torrents (ids), so seeding stays as it is.
+function pauseAll(api, svc, ids, v5, cb) {
+    if (svc.type === "nzbget") Nzbget.pauseAll(api, svc, cb)
+    else if (svc.type === "sabnzbd") Sab.pauseAll(api, svc, cb)
+    else if (ids.length) Qbit.stop(api, svc, v5, ids, cb)
+    else cb(true, 200, null, "")
+}
+
+function resumeAll(api, svc, ids, v5, cb) {
+    if (svc.type === "nzbget") Nzbget.resumeAll(api, svc, cb)
+    else if (svc.type === "sabnzbd") Sab.resumeAll(api, svc, cb)
+    else if (ids.length) Qbit.start(api, svc, v5, ids, cb)
+    else cb(true, 200, null, "")
+}

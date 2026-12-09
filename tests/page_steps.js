@@ -27,6 +27,49 @@ expect(top() === T.sd && T.sd.typeKey === "nzbget" && !T.sd.usesApiKey && T.sd.c
        "picked nzbget: user/password auth, test message cleared")
 pageStack.pop()
 ---
+// Add server: address once, tick services (usual ports), then each service's dialog for its key/login
+T.n = Services.services.length
+T.sv = T.dash.openAddServer()
+---
+T.sv.addressText = "https://box.lan:9999/x"
+T.sv.outsideText = " box.vpn "
+T.sv.pick("sonarr", true); T.sv.pick("sabnzbd", true); T.sv.pick("qbittorrent", true)
+---
+expect(T.sv.https && !T.sv.canAccept && T.sv.clash === "SABnzbd / qBittorrent: 8080", "add server: same port twice blocks: " + T.sv.clash)
+T.sv.pick("qbittorrent", true, "")
+---
+expect(!T.sv.canAccept, "add server: an empty port blocks")
+T.sv.pick("qbittorrent", true, "8090")
+---
+T.svc = T.sv.collect()
+expect(T.sv.canAccept && T.svc.length === 3 && T.svc[0].url === "https://box.lan:8989" && T.svc[2].url === "https://box.lan:8090"
+       && T.svc[0].outside === "box.vpn" && T.svc[0].name.indexOf("Sonarr") === 0,
+       "add server: one service per tick: " + T.svc.map(function(s) { return s.name + "=" + s.url }).join(", "))
+T.sv.accept(); pageStack.pop()
+T.dash.status = 0; T.dash.status = 2
+---
+expect(Services.services.length === T.n + 3, "add server: three services saved")
+expect(top().step === "1 of 3" && top().service.type === "sonarr" && top().usesApiKey, "add server: Sonarr's dialog first (1 of 3)")
+top().apiKeyText = "k1"
+top().accept(); pageStack.pop()
+T.dash.status = 0; T.dash.status = 2
+---
+expect(top().step === "2 of 3" && top().service.type === "sabnzbd", "add server: then SABnzbd (2 of 3)")
+top().reject(); pageStack.pop()
+T.dash.status = 0; T.dash.status = 2
+---
+T.new = Services.services.filter(function(s) { return s.url.indexOf("box.lan") >= 0 })
+expect(top() === T.dash && T.dash.setupQueue.length === 0 && T.new.filter(function(s) { return s.apiKey === "k1" }).length === 1,
+       "add server: back ends the round; Sonarr kept its key")
+T.sv = T.dash.openAddServer()
+---
+T.sv.addressText = "box.lan"
+---
+expect(T.sv.existing("sonarr") && !T.sv.existing("radarr") && !T.sv.https, "add server: what is already on that server is shown")
+pageStack.pop()
+T.new.forEach(function(s) { Services.remove(s.id) })
+---
+expect(Services.services.length === T.n, "test servers removed")
 T.sd = pageStack.push("$P/ServiceDialog.qml", { service: Services.get(T.son.id) })
 ---
 expect(T.sd.typeKey === "sonarr" && T.sd.usesApiKey && !T.sd.typePicker.enabled && T.sd.typePicker.value === "sonarr",
@@ -357,7 +400,7 @@ pageStack.pop(T.dash)
 Services.onlineDiscover = false
 T.dash.status = 0; T.dash.status = 2
 ---
-expect(!T.dash.canNavigateForward && !T.dash.discoverOn, "discover off: nothing attached")
+expect(T.dash.attached === "downloads" && T.dash.canNavigateForward && !T.dash.discoverOn, "discover off: Downloads attached instead")
 Services.onlineDiscover = true
 Services.setTmdbKey("tk")
 ---
@@ -373,6 +416,8 @@ expect(T.disc.discoverOn && T.disc.row(0).title === "Trending" && T.disc.row(1).
 expect(T.titles(0) === "Dune*,Blade Runner" && T.titles(1) === "Soon Film" && T.titles(2) === "Blade Runner",
        "movie rows, owned marked: " + T.titles(0) + " | " + T.titles(1) + " | " + T.titles(2))
 expect(T.disc.row(1).soonText(T.disc.row(1).items[0]).indexOf("2099") >= 0, "coming soon shows its date")
+T.disc.syncDownloads()
+expect(T.disc.hasDownloaders && T.disc.canNavigateForward, "Downloads attached after Discover")
 // A tap: the detail page (summary, trailers, cast), add from there
 T.det = T.disc.open(T.disc.row(0).items[1])
 ---
@@ -436,6 +481,31 @@ expect(top().payload !== undefined && top().payload().tvdbId === 81189, "add dia
 pageStack.pop()
 pageStack.pop()
 ---
+// Search: any title through the user's own Sonarr/Radarr lookup; results replace the rows
+T.disc.searchText = "sev"
+T.disc.search()
+---
+T.st = function() { return T.disc.results.map(function(x) { return x.title + (x.inLibrary ? "*" : "") + (x.tmdbId ? "" : "#") }).join(",") }
+expect(T.disc.searchOn && !T.disc.row(0).visible && T.st() === "The Expanse*#,Severance#", "series search via Sonarr: " + T.st())
+T.disc.open(T.disc.results[1])
+---
+expect(top().payload !== undefined && top().payload().tvdbId === 371980, "result without TMDB id: add dialog straight away")
+top().accept()
+pageStack.pop()
+---
+expect(T.st() === "The Expanse*#,Severance*#", "added from the search: marked: " + T.st())
+T.disc.setKind("movies")
+---
+expect(T.st() === "Dune*,Blade Runner*", "Movies tap searches again, via Radarr: " + T.st())
+T.det = T.disc.open(T.disc.results[1])
+---
+expect(T.det.tmdbId === 78 && T.det.kind === "movies", "result with TMDB id: the detail page")
+pageStack.pop()
+T.disc.searchText = ""
+T.disc.search()
+T.disc.setKind("series")
+---
+expect(!T.disc.searchOn && T.disc.results.length === 0 && T.disc.row(0).visible, "search cleared: rows back")
 T.srvPage = T.disc.openServer()
 ---
 expect(T.srvPage.service && T.srvPage.service.type === (T.disc.movies ? "radarr" : "sonarr"), "Discover pull-down: Go to Radarr/Sonarr")
@@ -461,7 +531,7 @@ T.dash.status = 0; T.dash.status = 2
 expect(top() === T.dash && T.dash.canNavigateForward, "back on the overview, Discover still to the right")
 Services.onlineDiscover = false
 ---
-expect(!T.dash.canNavigateForward && Services.startPage === "dashboard", "discover off: detached, start page back")
+expect(T.dash.attached === "downloads" && Services.startPage === "dashboard", "discover off: Downloads attached again, start page back")
 Services.setTmdbKey("")
 Services.setSetting("discoverKind", "movies")
 // Radarr library + overview open again, as the steps below expect
@@ -713,3 +783,155 @@ T.wq = T.rhome.open("QueuePage.qml")
 Services.remove(T.rad.id)
 ---
 expect(top() === T.dash, "back on the Dashboard after removal")
+// Downloads: all downloaders in one list (unfinished torrents only), attached to the overview here (Discover off)
+T.dash.status = 0; T.dash.status = 2
+app.openDownloads()
+---
+T.dl = top()
+T.dlIds = function() { return T.dl.downloaders.map(function(s) { return s.type + ":" + (T.dl.info[s.id] ? T.dl.info[s.id].items.length + (T.dl.info[s.id].error ? "!" : "") : "-") }).join(",") }
+expect(T.dl.count !== undefined && T.dl.loaded && !app.goDownloads && T.dl.count > 0
+       && T.dl.downloaders.every(function(s) { return T.dl.info[s.id] && !T.dl.info[s.id].error }),
+       "downloads screen: every downloader loaded: " + T.dlIds())
+T.qbItems = T.dl.info[T.qbs.id].items
+expect(T.qbItems.every(function(it) { return it.progress < 1 }), "downloads: only unfinished torrents")
+T.first = T.dl.byRid[Object.keys(T.dl.byRid)[0]]
+T.dl.pause(T.first)
+---
+expect(T.dl.byRid[T.first.rid].paused, "downloads: item paused (" + T.first.type + ")")
+T.dl.resume(T.dl.byRid[T.first.rid])
+---
+expect(!T.dl.byRid[T.first.rid].paused, "downloads: item resumed")
+T.dl.setAll(true)
+---
+expect(T.dl.allPaused, "downloads: pause all: " + T.dl.downloaders.map(function(s) { var i = T.dl.info[s.id]; return s.type + "=" + i.paused + "/" + i.items.map(function(x) { return x.paused ? "p" : "r" }).join("") }).join(","))
+T.dl.setAll(false)
+---
+expect(!T.dl.allPaused, "downloads: resume all")
+T.dl.openDownloader(T.first.sid)
+---
+expect(top().service && top().service.id === T.first.sid, "downloads: a tap on a downloader opens its page")
+pageStack.pop()
+---
+// --- Lidarr: artists (library), artist → albums → tracks, overview pages, add
+T.lidId = Services.save({ type: "lidarr", name: "Lidarr", url: "http://127.0.0.1:8765", apiKey: "k1" })
+T.lid = Services.get(T.lidId)
+T.llist = pageStack.push("$P/arr/MediaListPage.qml", { service: T.lid })
+T.llist.status = 2
+---
+expect(T.llist.lidarr && T.llist.all.length === 2 && T.llist.shown[0].title === "The Beatles"
+       && T.llist.sorts.indexOf("year") < 0 && T.llist.subtitle(T.llist.all[0]).indexOf("Alternative Rock") >= 0,
+       "lidarr library: artists by sort name: " + T.llist.shown.map(function(a) { return a.title }).join(","))
+T.llist.filter = "missing"
+---
+expect(T.llist.shown.length === 1 && T.llist.shown[0].title === "Radiohead", "lidarr filter: missing tracks")
+T.llist.filter = "all"
+T.llist.openItem(T.llist.all[0])
+---
+T.art = top()
+expect(T.art.albums.length === 3 && T.art.albums[0].title === "New One" && T.art.st.have === 10 && T.art.statusText() === "Active",
+       "artist page: albums newest first: " + T.art.albums.map(function(a) { return a.title }).join(","))
+T.art.setAlbumMonitored(12, false)
+---
+expect(T.art.albums.filter(function(a) { return a.id === 12 })[0].monitored === false, "artist page: album unmonitored")
+T.art.setAlbumMonitored(12, true)
+---
+pageStack.push("$P/arr/AlbumPage.qml", { service: T.lid, artist: T.art.item, album: T.art.albums[2], detailPage: T.art })
+---
+T.alb = top()
+expect(T.alb.tracks.length === 10 && T.alb.discs && T.alb.tracks[5].mediumNumber === 2, "album page: tracks, two discs")
+T.alb.setMonitored(false)
+---
+expect(!T.alb.album.monitored && T.art.needsReload, "album page: unmonitored, artist page reloads")
+T.alb.interactive()
+---
+expect(top().query && top().query.albumId === 11, "album: interactive search by albumId")
+pageStack.pop(); pageStack.pop(); pageStack.pop()
+---
+T.lhome = pageStack.push("$P/arr/ArrHomePage.qml", { service: T.lid })
+---
+expect(T.lhome.version === "Lidarr 3.1.6.5079", "lidarr overview: version via /api/v1")
+T.lw = pageStack.push("$P/arr/WantedPage.qml", { service: T.lid })
+---
+expect(T.lw.records.length === 1 && T.lw.title(T.lw.records[0]) === "Radiohead"
+       && T.lw.subtitle(T.lw.records[0]).indexOf("A Moon Shaped Pool") === 0, "lidarr wanted: missing albums")
+pageStack.pop()
+T.lh = pageStack.push("$P/arr/HistoryPage.qml", { service: T.lid })
+---
+expect(T.lh.records.length === 2 && T.lh.title(T.lh.records[0]) === "Radiohead – Kid A", "lidarr history")
+pageStack.pop()
+T.lq = pageStack.push("$P/arr/QueuePage.qml", { service: T.lid })
+---
+expect(T.lq.records.length === 1, "lidarr queue")
+pageStack.pop()
+T.ladd = pageStack.push("$P/arr/AddMediaPage.qml", { service: T.lid })
+---
+T.ladd.search("portishead")
+---
+expect(T.ladd.results.length === 2 && T.ladd.results[1].title === "Portishead" && T.ladd.results[0].id === 1, "lidarr lookup: titles")
+T.ladd.open(T.ladd.results[1])
+---
+T.lopt = top()
+expect(T.lopt.lidarr && T.lopt.metaProfileId === "1" && T.lopt.canAccept, "add artist dialog: metadata profile picked")
+T.lopt.monitor = "latest"
+T.lpay = T.lopt.payload()
+expect(T.lpay.metadataProfileId === 1 && T.lpay.addOptions.monitor === "latest" && T.lpay.rootFolderPath === "/music",
+       "add artist payload")
+T.lopt.accept(); pageStack.pop()
+---
+expect(T.ladd.results[1].id === 3, "artist added")
+pageStack.pop(); pageStack.pop(); pageStack.pop()
+Services.remove(T.lidId)
+---
+// --- Discover → Music (ListenBrainz mock), pictures and adding through Lidarr. Portishead was added above.
+Services.onlineMusic = true
+T.lidId = Services.save({ type: "lidarr", name: "Lidarr", url: "http://127.0.0.1:8765", apiKey: "k1" })
+Services.setSetting("musicGenres", JSON.stringify(["jazz"]))
+Services.setSetting("discoverKind", "music")
+T.md = pageStack.push("$P/arr/DiscoverPage.qml")
+---
+T.mt = function(i) { return T.md.musicRow(i).items.map(function(x) { return x.title + (x.inLibrary ? "*" : "") }).join(",") }
+expect(T.md.music && T.md.kinds.join(",") === "music" && T.md.musicRows.join(",") === "trending,albums,similar,genre:jazz",
+       "music tab: rows " + T.md.musicRows.join(","))
+expect(T.mt(0) === "Radiohead*,Portishead*" && T.mt(1) === "Dummy*" && T.mt(2) === "Nirvana" && T.mt(3) === "Chet Baker,Ella Fitzgerald",
+       "music rows: " + T.mt(0) + " | " + T.mt(1) + " | " + T.mt(2) + " | " + T.mt(3))
+expect(T.md.musicRow(1).items[0].badge === "Artist in library" && T.md.musicRow(0).ratio === 1, "album: artist in library badge; square tiles")
+T.md.open(T.md.musicRow(1).items[0])
+---
+expect(top().item && top().item.artistName === "Portishead", "album with artist in library: the artist page")
+pageStack.pop()
+T.md.open(T.md.musicRow(2).items[0])
+---
+T.mdlg = top()
+expect(T.mdlg.lidarr && T.mdlg.item.title === "Nirvana", "artist not in library: the add dialog")
+T.mdlg.accept(); pageStack.pop()
+---
+expect(T.mt(2) === "Nirvana*", "added artist marked: " + T.mt(2))
+T.md.pickGenres()
+---
+top().toggle("rock")
+expect(T.md.genres.join(",") === "jazz,rock" && T.md.musicRows[4] === "genre:rock"
+       && Services.setting("musicGenres", "") === '["jazz","rock"]', "genres: rock added, saved")
+pageStack.pop()
+T.md.searchText = "port"
+T.md.search()
+---
+expect(T.md.results.length === 2 && T.md.results[1].title === "Portishead", "music search: Lidarr lookup")
+T.md.open(T.md.results[0])
+---
+expect(top().item && top().item.artistName === "Radiohead", "music search result in library: the artist page")
+pageStack.pop()
+T.md.results = [{ key: "x", title: "VOLA", tmdbId: 0, inLibrary: false, libraryItem: null,
+                  arrItem: { artistName: "VOLA", title: "VOLA", foreignArtistId: "fd529c0d", images: [], genres: [] } }]
+T.md.open(T.md.results[0])
+---
+expect(top().lidarr && top().item.title === "VOLA", "music search result not in library: the add dialog")
+pageStack.pop()
+T.md.searchText = ""
+T.md.search()
+Services.onlineMusic = false
+---
+expect(T.md.kinds.length === 0 && !T.md.discoverOn && T.md.musicRows.length === 0, "music off: tab gone")
+Services.setSetting("discoverKind", "movies")
+Services.setSetting("musicGenres", "[]")
+pageStack.pop()
+Services.remove(T.lidId)

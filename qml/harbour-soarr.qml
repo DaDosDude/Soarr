@@ -99,6 +99,15 @@ ApplicationWindow {
         goDiscover = true                      // DashboardPage goes forward once it is active again
         pageStack.pop(dashboardPage)
     }
+    // Downloads: attached after Discover, or after the overview when Discover is off
+    property bool goDownloads: false
+    function openDownloads() {
+        if (!dashboardPage) return
+        goDownloads = true
+        var top = pageStack.currentPage
+        if (top && top.goOn && top.status === PageStatus.Active) top.goOn()    // the overview or Discover
+        else pageStack.pop(dashboardPage)                                       // it goes on once active
+    }
     function openCalendar() { pageStack.push(Qt.resolvedUrl("pages/arr/CalendarPage.qml")) }
     function openWebUi(service) { Qt.openUrlExternally(Api.webUrl(service)) }
     function openSettings() { pageStack.push(Qt.resolvedUrl("pages/SettingsPage.qml")) }

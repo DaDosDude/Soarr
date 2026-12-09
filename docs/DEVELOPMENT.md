@@ -17,13 +17,18 @@ same stack: read it before changing code, and add to it when a new one turns up)
   `ViewPlaceholder`, `SearchField`, `Dialog` + `DialogHeader`).
 - **Harbour-compatible**: only allowed QML imports/libraries (Silica, Nemo.Notifications, QtQuick, QtNetwork).
   No Sailfish Secrets, no private APIs, no extra `Requires:` in the spec.
-- **Privacy**: talk only to the user's own configured servers. No analytics, no push services, no third-party
-  APIs. Lookup results may show TVDB/TMDB poster URLs because that is what *arr returns.
-  The only exception, approved by the maintainer (2026-12-06): the Discover lists (movies and series) may come from TMDB
-  (themoviedb.org), only after the user switched on "Discover online" (off by default); only through
-  `ApiClient::sendTmdb`. Soarr's own key is built in from `tmdb.key` (never in git;
-  approved 2026-12-06); a user's own key goes first. This is not a general loosening: no other use of
-  TMDB, no other outside service, unless the maintainer explicitly approves it first.
+- **No outside connections unless manually approved by the maintainer.** Soarr connects only to the servers the user
+  configured. Any other host needs the maintainer's explicit approval first, for exactly the use approved; this is about
+  not connecting to things the maintainer doesn't want. No analytics, no push services. (Lookup results may show
+  TVDB/TMDB poster URLs because that is what *arr returns.) Approved so far:
+  - TMDB (themoviedb.org, 2026-12-06): the Discover lists for movies and series, only after the user switched on
+    "Discover online" (off by default), only through `ApiClient::sendTmdb`. Soarr's own key is built in from
+    `tmdb.key` (never in git); a user's own key goes first.
+  - ListenBrainz (listenbrainz.org and labs.api.listenbrainz.org, no key, 2026-12-09): the Discover music lists,
+    only after the user switched on "Discover music online" (off by default), only through
+    `ApiClient::sendListenBrainz`, GET only. Pictures for them come from the user's Lidarr; not MusicBrainz or
+    the Cover Art Archive.
+  Nothing else from these services, and no other outside service, unless the maintainer explicitly approves it first.
 - **Secrets never in plain text on disk**: always via `ServiceManager` / `SecretStore`.
 - **All HTTP through `Api.call`** (C++ `ApiClient`). No `XMLHttpRequest` in QML.
 - **Sailjail**: config in `QStandardPaths::AppConfigLocation` (`~/.config/harbour-soarr/harbour-soarr/`).
@@ -100,7 +105,7 @@ docs/                  Architecture, API notes, roadmap, known pitfalls
 
 ## Conventions
 
-- UI strings: English source in `qsTr()`. Dutch translation later.
+- UI strings: English source in `qsTr()`.
 - Pages take `property var service` (map from `Services.get(id)`) and pass it on when pushing.
 - Callbacks are `function(ok, status, data, error)`. Always handle `!ok` visibly
   (`ViewPlaceholder` hint for load failures, `app.notify(error)` / `app.report(okText)` for actions).

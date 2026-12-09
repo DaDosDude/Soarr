@@ -243,6 +243,39 @@ void ApiClient::sendTmdb(const QString &method, const QString &path, const QJSVa
     });
 }
 
+// ListenBrainz (listenbrainz.org) for the music lists on Discover: only when the user switched that on
+// (Settings); no key, no account, reading only. Approved by Dos (2026-12-09) for exactly this.
+void ApiClient::sendListenBrainz(const QString &method, const QString &path, const QJSValue &callback, int timeoutMs)
+{
+    if (!ServiceManager::musicAllowed()) {
+        deliver(callback, false, 0, QVariant(), tr("Music discovery is off (Settings)"));
+        return;
+    }
+    if (method.toUpper() != QLatin1String("GET")) {
+        deliver(callback, false, 0, QVariant(), tr("Only reading from ListenBrainz"));
+        return;
+    }
+    // "labs:/similar-artists/…" goes to ListenBrainz's labs host (similar artists), the rest to its API
+    const bool labs = path.startsWith(QLatin1String("labs:"));
+    const QString rest = labs ? path.mid(5) : path;
+    QString base = QString::fromLocal8Bit(qgetenv("SOARR_LB_URL"));       // tests: the mock server
+    if (!base.isEmpty())
+        base += labs ? QStringLiteral("/labs") : QStringLiteral("/1");
+    else
+        base = labs ? QStringLiteral("https://labs.api.listenbrainz.org") : QStringLiteral("https://api.listenbrainz.org/1");
+    QNetworkRequest req(QUrl(base + rest));
+    req.setAttribute(QNetworkRequest::FollowRedirectsAttribute, true);
+    req.setRawHeader("Accept", "application/json");
+    req.setRawHeader("User-Agent", "Soarr");
+    QVariantMap svc;
+    svc.insert(QStringLiteral("type"), QStringLiteral("listenbrainz"));
+    QNetworkReply *reply = m_nam.get(req);
+    prepare(reply, svc, timeoutMs);
+    connect(reply, &QNetworkReply::finished, this, [=]() {
+        handleFinished(reply, svc, method, path, QVariant(), callback, timeoutMs, true);
+    });
+}
+
 void ApiClient::send(const QVariantMap &service, const QString &methodIn, const QString &path,
                      const QVariant &body, const QJSValue &callback, int timeoutMs, bool retried)
 {
@@ -260,6 +293,10 @@ void ApiClient::send(const QVariantMap &service, const QString &methodIn, const 
     const QString type = service.value(QStringLiteral("type")).toString();
     if (type == QLatin1String("tmdb")) {
         sendTmdb(methodIn, path, callback, timeoutMs);
+        return;
+    }
+    if (type == QLatin1String("listenbrainz")) {
+        sendListenBrainz(methodIn, path, callback, timeoutMs);
         return;
     }
     const QString base = baseUrl(service);
