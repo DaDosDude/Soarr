@@ -135,6 +135,9 @@ def nzbget(method, params):
     if method == "editqueue":
         cmd, param, ids = params
         if not isinstance(ids, list): return None, "Invalid parameter (IDs)"
+        # Like NZBGet: false (no error) when nothing in the queue/history has those ids
+        pool = NZB["history"] if cmd.startswith("History") else g
+        if not any(x["NZBID"] in ids for x in pool): return False, None
         if cmd == "GroupPause":
             for x in g:
                 if x["NZBID"] in ids: x["Status"] = "PAUSED"

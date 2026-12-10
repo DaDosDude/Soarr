@@ -42,5 +42,9 @@ int main(int argc, char *argv[])
 
     view->setSource(SailfishApp::pathToMainQml());
     view->show();
-    return app->exec();
+    const int rc = app->exec();
+    // The view (and its QML) goes first: Services, Api and Links are context properties it can still reach
+    // while it is torn down; as locals they would otherwise be destroyed before it.
+    view.reset();
+    return rc;
 }

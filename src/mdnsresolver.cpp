@@ -1,7 +1,9 @@
 #include "mdnsresolver.h"
 
 #include <QDateTime>
+#include <QDebug>
 #include <QElapsedTimer>
+#include <QFile>
 #include <QHostAddress>
 #include <QMultiMap>
 #include <QMutex>
@@ -65,6 +67,67 @@ void saveRemembered(const QString &host, const QString &ip)
         s.setValue(host, ip);
 }
 
+}
+
+namespace {
+QMutex g_netMutex;
+QString g_netPrint;
+bool g_netKnown = false;
+int g_netGen = 0;
+QElapsedTimer g_netClock;              // monotonic: a clock set back must not stop the checks
+
+// The phone's networks as text: interface name, address and prefix of each one that is up
+QString networkPrint()
+{
+    const QString fake = QString::fromLocal8Bit(qgetenv("SOARR_NET_FAKE"));   // tests: a file stands for them
+    if (!fake.isEmpty()) {
+        QFile f(fake);
+        return f.open(QIODevice::ReadOnly) ? QString::fromUtf8(f.readAll()) : QString();
+    }
+    QStringList parts;
+    for (const QNetworkInterface &iface : QNetworkInterface::allInterfaces()) {
+        const QNetworkInterface::InterfaceFlags f = iface.flags();
+        if (!(f & QNetworkInterface::IsUp) || !(f & QNetworkInterface::IsRunning) || (f & QNetworkInterface::IsLoopBack))
+            continue;
+        // IPv4 only: IPv6 privacy addresses rotate on their own (not a network change); mDNS and the
+        // home check are IPv4 anyway
+        for (const QNetworkAddressEntry &e : iface.addressEntries())
+            if (e.ip().protocol() == QAbstractSocket::IPv4Protocol && !e.ip().isLoopback())
+                parts << iface.name() + QLatin1Char('=') + e.ip().toString() + QLatin1Char('/')
+                         + QString::number(e.prefixLength());
+    }
+    parts.sort();
+    return parts.join(QLatin1Char(' '));
+}
+}
+
+// The generation as last seen, without looking again (to tell whether a lookup's answer is from an older network)
+static int seenGeneration()
+{
+    QMutexLocker lock(&g_netMutex);
+    return g_netGen;
+}
+
+int MdnsResolver::networkGeneration()
+{
+    QMutexLocker lock(&g_netMutex);
+    if (g_netClock.isValid() && g_netClock.elapsed() < 1000)
+        return g_netGen;
+    g_netClock.start();
+    const QString print = networkPrint();
+    if (g_netKnown && print == g_netPrint)
+        return g_netGen;
+    const bool first = !g_netKnown;
+    g_netKnown = true;
+    g_netPrint = print;
+    if (first)
+        return g_netGen;
+    ++g_netGen;
+    qWarning() << "Soarr: network changed:" << print;
+    QMutexLocker cacheLock(&g_cacheMutex);
+    g_cache.clear();
+    g_missing.clear();
+    return g_netGen;
 }
 
 // True if a network the phone is on right now contains ip (Wi-Fi at home: 192.168.1.4/24 contains
@@ -269,6 +332,7 @@ struct MdnsResolver::Pending {
     QElapsedTimer age;
     int timeoutMs = 3000;
     quint16 id = 0;
+    int gen = 0;                        // the network it was asked on: an answer from an older one isn't kept
 };
 
 MdnsResolver::MdnsResolver(QObject *parent)
@@ -337,6 +401,7 @@ QString MdnsResolver::resolveBlocking(const QString &host, int timeoutMs)
         return QString();
     const quint16 id = newId();
     const QByteArray query = buildQuery(host, id);
+    const int gen = networkGeneration();
     QElapsedTimer t;
     t.start();
     qint64 nextSend = 0;
@@ -355,12 +420,14 @@ QString MdnsResolver::resolveBlocking(const QString &host, int timeoutMs)
             quint32 ttl = 0;
             const QString ip = parseAnswer(d, host, &ttl);
             if (!ip.isEmpty()) {
-                store(host, ip, ttl);
+                if (gen == seenGeneration())        // else learned on a network the phone has left
+                    store(host, ip, ttl);
                 return ip;
             }
         }
     }
-    markMissing(host);
+    if (gen == seenGeneration())
+        markMissing(host);
     return QString();
 }
 
@@ -372,7 +439,11 @@ void MdnsResolver::resolve(const QString &hostIn, std::function<void(QString)> d
         done(hit);
         return;
     }
-    if (Pending *p = m_pending.value(host)) {      // one query per name
+    // One query per name and network: a query still running from before a network change isn't joined (its
+    // "nothing answered" would decide for the new network)
+    const int gen = networkGeneration();
+    const QString key = host + QLatin1Char('#') + QString::number(gen);
+    if (Pending *p = m_pending.value(key)) {
         p->waiters << done;
         return;
     }
@@ -381,18 +452,19 @@ void MdnsResolver::resolve(const QString &hostIn, std::function<void(QString)> d
     p->waiters << done;
     p->timeoutMs = timeoutMs;
     p->id = newId();
+    p->gen = gen;
     p->socket = new QUdpSocket(this);
     p->resend = new QTimer(this);
     p->resend->setInterval(kResendMs);
     p->age.start();
-    m_pending.insert(host, p);
+    m_pending.insert(key, p);
 
     if (!p->socket->bind(QHostAddress(QHostAddress::AnyIPv4), 0)) {
-        finish(host, QString());
+        finish(key, QString());
         return;
     }
-    connect(p->socket, &QUdpSocket::readyRead, this, [this, host]() {
-        Pending *p = m_pending.value(host);
+    connect(p->socket, &QUdpSocket::readyRead, this, [this, host, key]() {
+        Pending *p = m_pending.value(key);
         if (!p)
             return;
         while (p->socket->hasPendingDatagrams()) {
@@ -402,18 +474,19 @@ void MdnsResolver::resolve(const QString &hostIn, std::function<void(QString)> d
             quint32 ttl = 0;
             const QString ip = parseAnswer(d, host, &ttl);
             if (!ip.isEmpty()) {
-                store(host, ip, ttl);
-                finish(host, ip);
+                if (p->gen == seenGeneration())
+                    store(host, ip, ttl);
+                finish(key, ip);
                 return;
             }
         }
     });
-    connect(p->resend, &QTimer::timeout, this, [this, host]() {
-        Pending *p = m_pending.value(host);
+    connect(p->resend, &QTimer::timeout, this, [this, host, key]() {
+        Pending *p = m_pending.value(key);
         if (!p)
             return;
         if (p->age.elapsed() >= p->timeoutMs)
-            finish(host, QString());
+            finish(key, QString());
         else
             sendQuery(p);
     });
@@ -426,12 +499,13 @@ void MdnsResolver::sendQuery(Pending *p)
     sendQueryOn(*p->socket, buildQuery(p->host, p->id));
 }
 
-void MdnsResolver::finish(const QString &host, const QString &ip)
+void MdnsResolver::finish(const QString &key, const QString &ip)
 {
-    Pending *p = m_pending.take(host);
+    Pending *p = m_pending.take(key);
     if (!p)
         return;
-    if (ip.isEmpty())
+    const QString host = p->host;
+    if (ip.isEmpty() && p->gen == seenGeneration())
         markMissing(host);
     p->resend->stop();
     p->socket->deleteLater();

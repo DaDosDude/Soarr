@@ -4,6 +4,7 @@ import "pages"
 import "components"
 import "js/Qbit.js" as Qbit
 import "js/Logic.js" as Logic
+import "js/Discover.js" as Discover
 
 ApplicationWindow {
     id: app
@@ -87,8 +88,14 @@ ApplicationWindow {
     }
     Component.onCompleted: { openStart(); openLinks() }
 
+    // Discover's tabs (movies, series, music): only the ones switched on that have a service to add to
+    readonly property var discoverKinds: Discover.kinds(Services.services, Services.onlineDiscover && Services.hasTmdbKey,
+                                                        Services.onlineMusic)
+    readonly property bool discoverOn: discoverKinds.length > 0
+
     // Discover is attached to the overview (DashboardPage): it goes there as soon as the overview is active
     property bool goDiscover: false
+    property bool goAddServer: false          // first start without services: Add server right after the welcome
     property Item dashboardPage: null         // set by DashboardPage, always the bottom page
 
     // Pull-down shortcuts shared by the overview, Discover and Calendar
@@ -129,7 +136,7 @@ ApplicationWindow {
         var start = Services.startPage
         if (start === "calendar")
             pageStack.push(Qt.resolvedUrl("pages/arr/CalendarPage.qml"), {}, PageStackAction.Immediate)
-        else if (start === "discover")
+        else if (start === "discover" && discoverOn)
             showDiscover()
         else if (start.indexOf("service:") === 0) {
             var svc = Services.get(start.substring(8))

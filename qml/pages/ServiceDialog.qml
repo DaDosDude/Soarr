@@ -57,7 +57,7 @@ Dialog {
             id: service.id || "",
             type: currentType.type,
             name: nameField.text.trim() || currentType.label,
-            url: urlField.text.trim(),
+            url: fullUrl,
             apiKey: usesApiKey ? apiKeyField.text.trim() : "",
             username: userField.text,
             password: passField.text,
@@ -66,6 +66,10 @@ Dialog {
         }
     }
 
+    // A new service typed as a bare address gets the usual port; a saved one keeps its address as it was
+    // (e.g. no port behind a reverse proxy), unless the user typed a new address.
+    readonly property string fullUrl: service.id && urlField.text.trim() === String(service.url || "").trim()
+                                      ? urlField.text.trim() : Logic.withDefaultPort(urlField.text, currentType.type)
     property alias urlText: urlField.text
     property alias outsideText: outsideField.text
     property alias apiKeyText: apiKeyField.text
@@ -121,6 +125,16 @@ Dialog {
                 inputMethodHints: Qt.ImhUrlCharactersOnly | Qt.ImhNoPredictiveText | Qt.ImhNoAutoUppercase
                 EnterKey.iconSource: "image://theme/icon-m-enter-next"
                 EnterKey.onClicked: outsideField.focus = true
+            }
+            Label {
+                readonly property string full: dialog.fullUrl
+                x: Theme.horizontalPageMargin
+                width: parent.width - 2 * Theme.horizontalPageMargin
+                visible: full !== urlField.text.trim()
+                text: qsTr("Saved as %1 (the usual port; type another one after a colon)").arg(full)
+                wrapMode: Text.Wrap
+                font.pixelSize: Theme.fontSizeExtraSmall
+                color: Theme.secondaryHighlightColor
             }
 
             TextField {

@@ -20,7 +20,7 @@ QML pages ──► Logic.js (per-type knowledge) ──► Api.call()  [C++ Api
 { id, type, name, url, apiKey, username, password, insecure, outside }
 ```
 
-`type` ∈ `sonarr radarr prowlarr bazarr sabnzbd nzbget qbittorrent`.
+`type` ∈ `sonarr radarr lidarr prowlarr bazarr sabnzbd nzbget qbittorrent`.
 `url` is normalised on save (scheme added, trailing slash removed) and includes any URL base
 (`https://host/sonarr`).
 
@@ -34,16 +34,18 @@ Type metadata exists in two places on purpose; keep them in sync:
 
 | type | URL | auth | body |
 |---|---|---|---|
-| sonarr, radarr, prowlarr, bazarr | `url + path` | `X-Api-Key`; optional `Authorization: Basic` (proxy) | Map/List → JSON |
+| sonarr, radarr, lidarr, prowlarr, bazarr | `url + path` | `X-Api-Key`; optional `Authorization: Basic` (proxy) | Map/List → JSON |
 | sabnzbd | `url/api?<path>&apikey=..&output=json` | apikey query; optional Basic | none, all in query |
 | nzbget | `url/jsonrpc`, always POST | Basic (username/password) | `{method, params}`; callback `data` = `result` |
-| qbittorrent | `url + path` | Cookie `SID`; on 401/403 logs in at `/api/v2/auth/login`, retries once | Map → form-urlencoded; `{__multipart: true, …}` → multipart |
+| qbittorrent | `url + path` | Cookie `SID`; on 401/403 logs in at `/api/v2/auth/login` (one login at a time per service; none without a username; after a refusal none with that login for 10 min), retries once | Map → form-urlencoded; `{__multipart: true, …}` → multipart |
 
 Callback `(ok, status, data, error)`:
 - `ok`: network OK and HTTP 2xx; additionally no NZBGet `error` and no SABnzbd `status:false`
 - `data`: parsed JSON (JS object/array) or raw string when not JSON (qBit often returns plain text)
 - `error`: readable message (server `message`/`error`, or mapped network error); empty when ok
 
+Redirects are followed by ApiClient itself, only on the same server (http → https allowed), at most 3, and only
+for requests without a body; anything else is reported (Qt would send the API key along to any host).
 Form keys starting with `__` are control flags and never sent.
 Form values are strictly percent-encoded (QUrlQuery would leave `+`, which servers decode as a space).
 
@@ -75,12 +77,33 @@ works for `.local` names, DNS names and IPs, servers on other VLANs, VPNs that d
 - away: straight to the outside address; home is re-checked in the background every 30 s.
 - a request to the home address that can't connect (refused, unreachable, timeout ≤ 30 s): away, resent outside.
 State is per `host:port` of the home URL (`m_reach`), so services on one server share the check.
+Network changes (Wi-Fi ↔ mobile data, a VPN coming or going): `MdnsResolver::networkGeneration()` compares the
+phone's interface addresses (at most once a second, before each request). On a change `ApiClient::followNetwork`
+starts a fresh `QNetworkAccessManager` (the cookie jar is kept), forgets every home/away decision and looked-up
+name, and aborts requests still out on the old network: those that only read are sent again once
+(`safeToRepeat`), a change (add, grab, delete) is reported as "check whether it went through", never sent twice.
+mDNS answers and home checks that ran on the old network decide nothing. The poster loader drops its connections
+and switches access back on. Tests: `SOARR_NET_FAKE` (a file stands for the phone's networks).
+
+## First start, Add server and Edit server
+
+- First start (`Services.setupDone` false): `WelcomeDialog` with both Discover switches (TMDB; ListenBrainz),
+  off unless switched on. Without services it goes on to Add server (`app.goAddServer` → `DashboardPage.goOn`).
+- Add server (`ServerDialog`, pull-down on the overview): one address (and an outside address behind a tick),
+  tick the services on it with their usual ports (`Logic.serverServices`); the overview saves them and opens each
+  one's `ServiceDialog` in turn (`setupQueue`: "1 of 3") for its API key or login.
+- Edit server (row menu): the same dialog filled from `Logic.serverState`; `Logic.serverPlan` gives updates
+  (new host and port; scheme, outside address and certificate setting only where the user changed them), new
+  services, and removals (after a `RemorsePopup`; cancelled: they stay, with the new address). A type the new host
+  already has blocks saving. "Go through the API keys" opens every service's dialog afterwards.
+- Add single service: `ServiceDialog` alone; a bare address gets the type's usual port (`Logic.withDefaultPort`).
+
 `imageUrl()` builds poster URLs on the outside address while away. The outside host also counts for `insecure`.
 
 ## Discover and navigation
 
-- `DashboardPage` (services overview) is always the first page. With "Discover online (TMDB)" on, it attaches
-  `arr/DiscoverPage.qml` to its right (`syncDiscover()` on Active and on `Services.prefsChanged`); off: detached.
+- `DashboardPage` (services overview) is always the first page. With Discover on (`app.discoverOn`: a switch on
+  and a service to add to), it attaches `arr/DiscoverPage.qml` to its right (`syncDiscover()` on Active and on `Services.prefsChanged`); off: detached.
   Pushing a service page drops the attached page; it is attached again when the overview is active.
 - `download/DownloadsPage.qml` (all downloaders in one list, `js/Downloads.js`) hangs off Discover
   (`DiscoverPage.syncDownloads()`), or off the overview when Discover is off (`DashboardPage.attached` is
@@ -90,7 +113,9 @@ State is per `host:port` of the home URL (`m_reach`), so services on one server 
   pushes it on top of the overview; "discover" goes forward to the attached page (`app.goDiscover` /
   `app.showDiscover()`, also after the welcome dialog). Switching Discover on makes it the start page if the
   start page was the overview; off moves it back.
-- `DiscoverPage`: Movies | Series switch, one `components/DiscoverRow.qml` per list (`Discover.ROWS`). A row
+- `DiscoverPage`: Movies | Series | Music (only the tabs in `app.discoverKinds`), one
+  `components/DiscoverRow.qml` per list (`Discover.ROWS`; music: `Music.rows`, ListenBrainz lists, pictures and
+  adding through Lidarr, `Music.lookup` shared and at most 3 at a time). A row
   keeps its items in a JS array and appends `{idx}` rows to its own ListModel (a new model would jump the
   sideways row back to the start); it loads the next TMDB page near the end. Marking: `Discover.markOwned` against
   `app.store.library(...)`; an add goes through `app.store.putItem`, which marks it in every row.
@@ -98,7 +123,9 @@ State is per `host:port` of the home URL (`m_reach`), so services on one server 
   it owns the add flow (lookup → `MediaOptionsDialog` → `Arr.add` → `app.store.putItem`). Cast →
   `arr/TmdbPersonPage.qml` (`Discover.tmdbPerson`, marked against the first Radarr and Sonarr library) →
   `TmdbDetailPage` again.
-- TMDB requests only via `ApiClient::sendTmdb` (see API-NOTES, DEVELOPMENT.md: no outside connections unless approved).
+- Discover tabs: `app.discoverKinds` (Discover.kinds: a switch on and a service to add to); none: no Discover.
+- TMDB requests only via `ApiClient::sendTmdb`, ListenBrainz only via `ApiClient::sendListenBrainz` (see
+  API-NOTES, DEVELOPMENT.md: no outside connections unless approved).
 
 ## Adding a service type
 
@@ -120,9 +147,10 @@ State is per `host:port` of the home URL (`m_reach`), so services on one server 
   it. `needsReload` on a parent page (reload in `onStatusChanged` when it becomes active again) is only
   left for SeasonPage → SeriesDetailPage
 
-## Sonarr / Radarr pages (`qml/pages/arr/`)
+## Sonarr / Radarr / Lidarr pages (`qml/pages/arr/`)
 
-One set of pages for both, branching on `Arr.isSonarr(service)`; endpoints and payloads live in `Arr.js`.
+One set of pages for all three, branching on `Arr.isSonarr(service)` / `Arr.isLidarr(service)`; endpoints and
+payloads live in `Arr.js`. Lidarr's detail pages are `ArtistDetailPage` → `AlbumPage` (`Arr.detailPage`).
 
 ```
 Dashboard ─► MediaListPage (gallery/list) ─► SeriesDetailPage ─► SeasonPage ─► ReleasesPage
@@ -190,8 +218,9 @@ private (a magnet link has no private flag, so qBittorrent would use DHT).
 
 ## Tests
 
-- `tests/run_api_tests.sh`: ApiClient, SecretStore, mDNS, Logic.js, Arr.js against `tests/mock_server.py`
-  (+ `mock_arr.py`, shapes copied from real Sonarr 4 / Radarr 7 responses). `GET /__log` returns the
+- `tests/run_api_tests.sh`: ApiClient, SecretStore, mDNS, Logic.js, Arr.js, Music.js and the downloaders against
+  `tests/mock_server.py` (+ `mock_arr.py`, `mock_dl.py`, `mock_lidarr.py`; shapes copied from real Sonarr 4 /
+  Radarr 7 / Lidarr 3 responses). Each case must also be in the script's expected list. `GET /__log` returns the
   requests the mock received, to check query strings and bodies.
 - `tests/run_page_tests.sh`: `page_harness.cpp` loads `harbour-soarr.qml` with stub Silica modules
   (`tests/qmlstub`) and runs `page_steps.js`; any QML warning, JS error or `EXPECT FAILED` fails.
@@ -207,8 +236,8 @@ qml/pages/arr/        ArrHomePage, MediaListPage, SeriesDetailPage, SeasonPage, 
                       WantedPage, HistoryPage, AddMediaPage, MediaOptionsDialog
                       (shared by Sonarr, Radarr and Lidarr via `Arr.isSonarr` / `isLidarr` / `counted`;
                       the detail page per type: `Arr.detailPage`)
-qml/pages/download/   NzbgetPage, NzbgetHistoryPage, QbittorrentPage, AddTorrentDialog (done);
-                      SabnzbdPage, SabnzbdHistoryPage (later, on request)
+qml/pages/download/   NzbgetPage, NzbgetHistoryPage, SabnzbdPage, SabnzbdHistoryPage, QbittorrentPage,
+                      AddTorrentDialog, AddNzbDialog, DownloadsPage (done)
 qml/pages/prowlarr/   ProwlarrPage, ProwlarrSearchPage
 qml/pages/bazarr/     BazarrPage
 ```

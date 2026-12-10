@@ -165,7 +165,7 @@ Page {
             }
             MenuItem {
                 text: qsTr("Discover")
-                visible: Services.onlineDiscover && Services.hasTmdbKey
+                visible: app.discoverOn
                 onClicked: app.openDiscover()
             }
             MenuItem {

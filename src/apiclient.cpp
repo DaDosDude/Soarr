@@ -2,10 +2,12 @@
 #include "servicemanager.h"
 
 #include <QBuffer>
+#include <QCryptographicHash>
 #include <QDateTime>
 #include <QHostAddress>
 #include <QTcpSocket>
 #include <QTimer>
+#include <QSharedPointer>
 #include <QFile>
 #include <QFileInfo>
 #include <QDebug>
@@ -50,7 +52,15 @@ QVariantMap viaOutside(const QVariantMap &service)
     QVariantMap s = service;
     s.insert(QStringLiteral("url"), outside);
     s.insert(QStringLiteral("outside"), QString());
+    s.insert(QStringLiteral("__home"), service);     // what to start from again after a network change
     return s;
+}
+
+// The service as configured (not its outside-address copy): a resend after a network change decides anew
+QVariantMap original(const QVariantMap &service)
+{
+    const QVariant home = service.value(QStringLiteral("__home"));
+    return home.isValid() ? home.toMap() : service;
 }
 
 QByteArray basicAuth(const QString &user, const QString &pass)
@@ -156,6 +166,42 @@ QHttpMultiPart *buildMultipart(const QVariantMap &form, const QString &fallbackN
     return multi;
 }
 
+// May this request be sent a second time without asking (it may have reached the server already)? Reading only:
+// GET (qBittorrent, *arr), SABnzbd modes that only report, NZBGet methods that only report.
+bool safeToRepeat(const QString &type, const QString &method, const QString &path, const QVariant &body)
+{
+    if (type == QLatin1String("nzbget")) {
+        const QString m = body.toMap().value(QStringLiteral("method")).toString();
+        return m.startsWith(QLatin1String("list")) || m == QLatin1String("status") || m == QLatin1String("history")
+                || m == QLatin1String("version") || m == QLatin1String("config") || m == QLatin1String("log");
+    }
+    if (method.toUpper() != QLatin1String("GET"))
+        return false;
+    if (type == QLatin1String("sabnzbd")) {
+        const QUrlQuery q(path.startsWith(QLatin1Char('?')) ? path.mid(1) : path);
+        static const QStringList reading = { QStringLiteral("queue"), QStringLiteral("history"),
+            QStringLiteral("version"), QStringLiteral("fullstatus"), QStringLiteral("status"),
+            QStringLiteral("get_cats"), QStringLiteral("get_scripts"), QStringLiteral("get_config"),
+            QStringLiteral("warnings"), QStringLiteral("server_stats") };
+        return reading.contains(q.queryItemValue(QStringLiteral("mode"))) && !q.hasQueryItem(QStringLiteral("name"));
+    }
+    return true;
+}
+
+// A qBittorrent service with this login: refused logins are remembered per key, so a corrected
+// username/password (or another address) gets its own attempt at once
+QString qbitKey(const QVariantMap &service)
+{
+    const QVariantMap s = original(service);
+    return s.value(QStringLiteral("id")).toString() + QLatin1Char('|') + s.value(QStringLiteral("url")).toString()
+            + QLatin1Char('|') + s.value(QStringLiteral("username")).toString() + QLatin1Char('|')
+            + QString::fromLatin1(QCryptographicHash::hash(s.value(QStringLiteral("password")).toString().toUtf8(),
+                                                           QCryptographicHash::Sha256).toHex());
+}
+
+// How many redirects a request has followed (handleFinished)
+const QNetworkRequest::Attribute kRedirectsAttribute = static_cast<QNetworkRequest::Attribute>(QNetworkRequest::User + 52);
+
 QVariant normalize(const QVariant &v)
 {
     if (v.userType() == qMetaTypeId<QJSValue>())
@@ -197,20 +243,82 @@ ApiClient::ApiClient(QQmlEngine *engine, QObject *parent)
     : QObject(parent)
     , m_engine(engine)
 {
-    m_nam.setCookieJar(new QNetworkCookieJar(&m_nam));
+    m_jar = new QNetworkCookieJar(this);
+    m_netGen = MdnsResolver::networkGeneration();
+    followNetwork(true);
+}
+
+void ApiClient::followNetwork(bool force)
+{
+    const int gen = MdnsResolver::networkGeneration();
+    // A failed session: a fresh manager, but not for every failing request of a burst (at most one per 30 s on the
+    // same network). The first manager (constructor) doesn't count.
+    if (force && m_nam && gen == m_netGen && m_forcedClock.isValid() && m_forcedClock.elapsed() < 30000)
+        return;
+    if (force && m_nam)
+        m_forcedClock.start();
+    if (!force && gen == m_netGen) {
+        // Qt can keep "not accessible" after the network came back; it would refuse every request
+        if (m_nam->networkAccessible() == QNetworkAccessManager::NotAccessible)
+            m_nam->setNetworkAccessible(QNetworkAccessManager::Accessible);
+        return;
+    }
+    const bool changed = m_nam != nullptr;
+    const int before = m_netGen;
+    m_netGen = gen;
+    QNetworkAccessManager *old = m_nam;
+    m_nam = new QNetworkAccessManager(this);
+    m_nam->setCookieJar(m_jar);
+    m_jar->setParent(this);                         // not owned by (and deleted with) one manager
+    if (!changed)
+        return;
+    qWarning() << "Soarr: new network, starting over";
+    m_reach.clear();
+    const bool networkChanged = !force || gen != before;
+    QList<QNetworkReply *> running;
+    for (QNetworkReply *r : old->findChildren<QNetworkReply *>())
+        if (r->isRunning())
+            running << r;
+    if (networkChanged) {
+        // Still out on the old network (on this manager or one left over from a forced reset): aborted;
+        // handleFinished sends what only reads again (NetworkChanged)
+        for (const QPointer<QNetworkAccessManager> &o : m_oldNams)
+            if (o)
+                for (QNetworkReply *r : o->findChildren<QNetworkReply *>())
+                    if (r->isRunning())
+                        running << r;
+        m_oldNams.clear();
+        for (QNetworkReply *r : running) {
+            r->setProperty("soarrNetworkChanged", true);
+            r->abort();
+        }
+        old->deleteLater();
+        return;
+    }
+    if (running.isEmpty()) {
+        old->deleteLater();
+        return;
+    }
+    // Same network: the others finish on the old manager, which goes after the last of them
+    m_oldNams << QPointer<QNetworkAccessManager>(old);
+    QSharedPointer<int> left(new int(running.size()));
+    for (QNetworkReply *r : running)
+        connect(r, &QNetworkReply::finished, old, [old, left]() { if (--*left == 0) old->deleteLater(); });
 }
 
 void ApiClient::call(const QVariantMap &service, const QString &method, const QString &path,
                      const QVariant &body, const QJSValue &callback, int timeoutMs)
 {
-    send(service, method, path, normalize(body), callback, timeoutMs, false);
+    send(service, method, path, normalize(body), callback, timeoutMs, 0);
 }
 
-// TMDB (themoviedb.org) for Discover: the only server that isn't the user's own, so only when the user
-// allowed it (Settings) and there is a key; the key never passes through QML. A v4 read access token
+// TMDB (themoviedb.org) for Discover's movie and series lists: not the user's own server (an approved outside
+// connection), so only when the user allowed it (Settings) and there is a key; the key never passes through QML. A v4 read access token
 // (a long JWT) goes in the Authorization header, a v3 API key in the query.
-void ApiClient::sendTmdb(const QString &method, const QString &path, const QJSValue &callback, int timeoutMs)
+void ApiClient::sendTmdb(const QString &method, const QString &path, const QJSValue &callback, int timeoutMs,
+                         int retried)
 {
+    followNetwork();
     const QString key = ServiceManager::tmdbKeyIfAllowed();
     if (key.isEmpty()) {
         deliver(callback, false, 0, QVariant(), tr("Online discovery is off (Settings)"));
@@ -236,17 +344,19 @@ void ApiClient::sendTmdb(const QString &method, const QString &path, const QJSVa
     }
     QVariantMap svc;
     svc.insert(QStringLiteral("type"), QStringLiteral("tmdb"));
-    QNetworkReply *reply = m_nam.get(req);
+    QNetworkReply *reply = m_nam->get(req);
     prepare(reply, svc, timeoutMs);
     connect(reply, &QNetworkReply::finished, this, [=]() {
-        handleFinished(reply, svc, method, path, QVariant(), callback, timeoutMs, true);
+        handleFinished(reply, svc, method, path, QVariant(), callback, timeoutMs, retried | Rerouted | LoggedIn);
     });
 }
 
 // ListenBrainz (listenbrainz.org) for the music lists on Discover: only when the user switched that on
 // (Settings); no key, no account, reading only. Approved by Dos (2026-12-09) for exactly this.
-void ApiClient::sendListenBrainz(const QString &method, const QString &path, const QJSValue &callback, int timeoutMs)
+void ApiClient::sendListenBrainz(const QString &method, const QString &path, const QJSValue &callback, int timeoutMs,
+                                 int retried)
 {
+    followNetwork();
     if (!ServiceManager::musicAllowed()) {
         deliver(callback, false, 0, QVariant(), tr("Music discovery is off (Settings)"));
         return;
@@ -264,21 +374,21 @@ void ApiClient::sendListenBrainz(const QString &method, const QString &path, con
     else
         base = labs ? QStringLiteral("https://labs.api.listenbrainz.org") : QStringLiteral("https://api.listenbrainz.org/1");
     QNetworkRequest req(QUrl(base + rest));
-    req.setAttribute(QNetworkRequest::FollowRedirectsAttribute, true);
-    req.setRawHeader("Accept", "application/json");
+    req.setRawHeader("Accept", "application/json");          // redirects: handleFinished (same host only)
     req.setRawHeader("User-Agent", "Soarr");
     QVariantMap svc;
     svc.insert(QStringLiteral("type"), QStringLiteral("listenbrainz"));
-    QNetworkReply *reply = m_nam.get(req);
+    QNetworkReply *reply = m_nam->get(req);
     prepare(reply, svc, timeoutMs);
     connect(reply, &QNetworkReply::finished, this, [=]() {
-        handleFinished(reply, svc, method, path, QVariant(), callback, timeoutMs, true);
+        handleFinished(reply, svc, method, path, QVariant(), callback, timeoutMs, retried | Rerouted | LoggedIn);
     });
 }
 
 void ApiClient::send(const QVariantMap &service, const QString &methodIn, const QString &path,
-                     const QVariant &body, const QJSValue &callback, int timeoutMs, bool retried)
+                     const QVariant &body, const QJSValue &callback, int timeoutMs, int retried)
 {
+    followNetwork();
     // Away from home: the outside address (decided per request; see route())
     switch (route(service, [=]() { send(service, methodIn, path, body, callback, timeoutMs, retried); })) {
     case Wait:
@@ -292,11 +402,11 @@ void ApiClient::send(const QVariantMap &service, const QString &methodIn, const 
 
     const QString type = service.value(QStringLiteral("type")).toString();
     if (type == QLatin1String("tmdb")) {
-        sendTmdb(methodIn, path, callback, timeoutMs);
+        sendTmdb(methodIn, path, callback, timeoutMs, retried);
         return;
     }
     if (type == QLatin1String("listenbrainz")) {
-        sendListenBrainz(methodIn, path, callback, timeoutMs);
+        sendListenBrainz(methodIn, path, callback, timeoutMs, retried);
         return;
     }
     const QString base = baseUrl(service);
@@ -310,8 +420,9 @@ void ApiClient::send(const QVariantMap &service, const QString &methodIn, const 
         return;
     }
 
+    // Redirects aren't followed by Qt (it would take the API key and login to any host): handleFinished
+    // follows them on the same server only
     QNetworkRequest req;
-    req.setAttribute(QNetworkRequest::FollowRedirectsAttribute, true);
     req.setRawHeader("Accept", "application/json");
     QByteArray payload;
     QHttpMultiPart *multi = nullptr;
@@ -414,21 +525,21 @@ void ApiClient::send(const QVariantMap &service, const QString &methodIn, const 
 
     QNetworkReply *reply = nullptr;
     if (multi) {
-        reply = m_nam.post(req, multi);
+        reply = m_nam->post(req, multi);
         multi->setParent(reply);
     } else if (method == QLatin1String("GET")) {
-        reply = m_nam.get(req);
+        reply = m_nam->get(req);
     } else if (method == QLatin1String("POST")) {
-        reply = m_nam.post(req, payload);
+        reply = m_nam->post(req, payload);
     } else if (method == QLatin1String("PUT")) {
-        reply = m_nam.put(req, payload);
+        reply = m_nam->put(req, payload);
     } else if (method == QLatin1String("DELETE") && payload.isEmpty()) {
-        reply = m_nam.deleteResource(req);
+        reply = m_nam->deleteResource(req);
     } else {
         QBuffer *buf = new QBuffer;
         buf->setData(payload);
         buf->open(QIODevice::ReadOnly);
-        reply = m_nam.sendCustomRequest(req, method.toUtf8(), buf);
+        reply = m_nam->sendCustomRequest(req, method.toUtf8(), buf);
         buf->setParent(reply);
     }
 
@@ -459,25 +570,48 @@ void ApiClient::prepare(QNetworkReply *reply, const QVariantMap &service, int ti
 
 void ApiClient::handleFinished(QNetworkReply *reply, const QVariantMap &service, const QString &method,
                                const QString &path, const QVariant &body, const QJSValue &callback,
-                               int timeoutMs, bool retried)
+                               int timeoutMs, int retried)
 {
     reply->deleteLater();
     const QString type = service.value(QStringLiteral("type")).toString();
     const int status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
     const QByteArray raw = reply->readAll();
 
+    // Aborted because the phone changed networks (followNetwork): once more on the new network if it only reads;
+    // a change (add, grab, delete) may have reached the server already, so that is reported, not repeated.
+    // Never counted as "unreachable" (nothing timed out, and home may well answer on the new network).
+    const bool repeatable = safeToRepeat(type, method, path, body);
+    if (reply->property("soarrNetworkChanged").toBool()) {
+        if (repeatable && !(retried & NetworkChanged))
+            send(original(service), method, path, body, callback, timeoutMs, (retried & ~Rerouted) | NetworkChanged);
+        else
+            deliver(callback, false, 0, QVariant(), repeatable
+                    ? tr("The network changed; try again")
+                    : tr("The network changed while this was sent; check whether it went through"));
+        return;
+    }
+    // Qt's network session failed (it can stay so after a network change): a fresh manager, then once more.
+    // Nothing was sent then, so a change can be repeated too.
+    if (reply->error() == QNetworkReply::NetworkSessionFailedError && !(retried & NetworkChanged)) {
+        followNetwork(true);
+        send(service, method, path, body, callback, timeoutMs, retried | NetworkChanged);
+        return;
+    }
+
     // The home address didn't connect (or the name didn't resolve) and there is an outside address: note that
     // we're away and send it there once. Not after a long (search) timeout: that would only double the wait.
     const QNetworkReply::NetworkError failure = reply->error();
-    const bool unreachable = status == 0
-            && (failure == QNetworkReply::ConnectionRefusedError || failure == QNetworkReply::HostNotFoundError
-                || failure == QNetworkReply::TimeoutError || failure == QNetworkReply::UnknownNetworkError
-                || failure == QNetworkReply::TemporaryNetworkFailureError
-                || failure == QNetworkReply::NetworkSessionFailedError
-                || (failure == QNetworkReply::OperationCanceledError && timeoutMs <= 30000));
-    if (unreachable && !retried && !ServiceManager::outsideBase(service).isEmpty()) {
+    // Refused / no such host: it never got there. Timeouts and dropped networks: it may have, so only a request
+    // that just reads is sent again (a delete or grab could otherwise happen twice).
+    const bool neverSent = failure == QNetworkReply::ConnectionRefusedError || failure == QNetworkReply::HostNotFoundError
+            || failure == QNetworkReply::NetworkSessionFailedError;
+    const bool maybeSent = failure == QNetworkReply::TimeoutError || failure == QNetworkReply::UnknownNetworkError
+            || failure == QNetworkReply::TemporaryNetworkFailureError
+            || (failure == QNetworkReply::OperationCanceledError && timeoutMs <= 30000);
+    const bool unreachable = status == 0 && (neverSent || (maybeSent && repeatable));
+    if (unreachable && !(retried & Rerouted) && !ServiceManager::outsideBase(service).isEmpty()) {
         markAway(reachKey(service));
-        send(viaOutside(service), method, path, body, callback, timeoutMs, true);
+        send(viaOutside(service), method, path, body, callback, timeoutMs, retried | Rerouted);
         return;
     }
 
@@ -485,18 +619,74 @@ void ApiClient::handleFinished(QNetworkReply *reply, const QVariantMap &service,
     // same range, or the server moved): forget it and go the normal way once (lookup, then outside address).
     const QString orig = reply->request().attribute(MdnsResolver::OriginalHostAttribute).toString();
     const QNetworkReply::NetworkError e = reply->error();
-    if (!orig.isEmpty() && !retried && status == 0
+    // A change only when it surely never arrived (refused, no such host); a dropped network may have delivered it.
+    if (!orig.isEmpty() && !(retried & Rerouted) && status == 0
             && (e == QNetworkReply::ConnectionRefusedError || e == QNetworkReply::HostNotFoundError
-                || e == QNetworkReply::UnknownNetworkError || e == QNetworkReply::TemporaryNetworkFailureError)) {
+                || (repeatable && (e == QNetworkReply::UnknownNetworkError
+                                   || e == QNetworkReply::TemporaryNetworkFailureError)))) {
         MdnsResolver::forget(orig);
-        send(service, method, path, body, callback, timeoutMs, true);
+        send(service, method, path, body, callback, timeoutMs, retried | Rerouted);
         return;
     }
 
-    if (type == QLatin1String("qbittorrent") && (status == 401 || status == 403) && !retried) {
-        qbitLogin(service, [=](bool ok, const QString &err) {
+    // No username yet (just added, its login not entered): no login attempt. Failed logins count towards
+    // qBittorrent's ban (5 by default), and the overview polls every service.
+    if (type == QLatin1String("qbittorrent") && (status == 401 || status == 403)
+            && service.value(QStringLiteral("username")).toString().isEmpty()) {
+        deliver(callback, false, status, QVariant(), tr("qBittorrent needs a username and password (edit the service)"));
+        return;
+    }
+    // A redirect: followed only on the same server (http → https, a path with a slash), at most 3 times, and only
+    // for requests without a body (that one isn't kept); anything else is reported. Qt would follow it anywhere
+    // and send the API key and login along.
+    if (status >= 300 && status < 400 && status != 304) {
+        const QUrl target = reply->url().resolved(QUrl(QString::fromUtf8(reply->rawHeader("Location"))));
+        const QString origHost = reply->request().attribute(MdnsResolver::OriginalHostAttribute).toString();
+        const bool sameHost = !target.host().isEmpty()
+                && (target.host().compare(reply->url().host(), Qt::CaseInsensitive) == 0
+                    || (!origHost.isEmpty() && target.host().compare(origHost, Qt::CaseInsensitive) == 0));
+        const bool downgrade = reply->url().scheme() == QLatin1String("https") && target.scheme() != QLatin1String("https");
+        const int hops = reply->request().attribute(kRedirectsAttribute).toInt();
+        const bool withBody = method != QLatin1String("GET") && method != QLatin1String("DELETE") && status != 303;
+        if (!sameHost || downgrade) {
+            deliver(callback, false, status, QVariant(),
+                    tr("The server sends Soarr on to %1: enter that address in the service instead")
+                    .arg(target.toString(QUrl::RemoveUserInfo | QUrl::RemoveQuery)));
+            return;
+        }
+        if (hops >= 3 || withBody) {
+            deliver(callback, false, status, QVariant(),
+                    tr("The server moved this address to %1: enter that address in the service instead")
+                    .arg(target.toString(QUrl::RemoveUserInfo | QUrl::RemoveQuery)));
+            return;
+        }
+        QNetworkRequest next = reply->request();
+        next.setUrl(target);
+        next.setAttribute(kRedirectsAttribute, hops + 1);
+        if (!origHost.isEmpty() && target.host().compare(origHost, Qt::CaseInsensitive) == 0) {
+            next.setAttribute(MdnsResolver::OriginalHostAttribute, QVariant());
+            next.setRawHeader("Host", QByteArray());
+            if (!MdnsResolver::rewrite(next)) {
+                deliver(callback, false, 0, QVariant(), tr("%1 not found on the local network (mDNS)").arg(origHost));
+                return;
+            }
+        } else if (!origHost.isEmpty()) {
+            const int port = target.port(-1);
+            next.setRawHeader("Host", (port > 0 ? origHost + QLatin1Char(':') + QString::number(port) : origHost).toUtf8());
+        }
+        const QString nextMethod = method == QLatin1String("DELETE") && status != 303 ? method : QStringLiteral("GET");
+        QNetworkReply *again = nextMethod == QLatin1String("DELETE") ? m_nam->deleteResource(next) : m_nam->get(next);
+        prepare(again, service, timeoutMs);
+        connect(again, &QNetworkReply::finished, this, [=]() {
+            handleFinished(again, service, nextMethod, path, body, callback, timeoutMs, retried);
+        });
+        return;
+    }
+
+    if (type == QLatin1String("qbittorrent") && (status == 401 || status == 403) && !(retried & LoggedIn)) {
+        qbitLoginShared(service, [=](bool ok, const QString &err) {
             if (ok)
-                send(service, method, path, body, callback, timeoutMs, true);
+                send(service, method, path, body, callback, timeoutMs, retried | LoggedIn);
             else
                 deliver(callback, false, status, QVariant(), err);
         });
@@ -541,8 +731,31 @@ void ApiClient::handleFinished(QNetworkReply *reply, const QVariantMap &service,
     deliver(callback, ok, status, data, error);
 }
 
+void ApiClient::qbitLoginShared(const QVariantMap &service, std::function<void(bool, QString)> done)
+{
+    const QString key = qbitKey(service);
+    const auto refused = m_qbitRefused.constFind(key);
+    if (refused != m_qbitRefused.constEnd()
+            && QDateTime::currentMSecsSinceEpoch() - refused.value().first < 10 * 60 * 1000) {
+        done(false, refused.value().second);
+        return;
+    }
+    QList<std::function<void(bool, QString)> > &waiting = m_qbitWaiting[key];
+    waiting << done;
+    if (waiting.size() > 1)
+        return;                                     // a login for this service is already out
+    qbitLogin(service, [this, key](bool ok, const QString &err) {
+        if (ok)
+            m_qbitRefused.remove(key);
+        const QList<std::function<void(bool, QString)> > all = m_qbitWaiting.take(key);
+        for (const auto &f : all)
+            f(ok, err);
+    });
+}
+
 void ApiClient::qbitLogin(const QVariantMap &service, std::function<void(bool, QString)> done)
 {
+    followNetwork();
     switch (route(service, [=]() { qbitLogin(service, done); })) {
     case Wait:
         return;
@@ -579,10 +792,14 @@ void ApiClient::qbitLogin(const QVariantMap &service, std::function<void(bool, Q
     form.insert(QStringLiteral("username"), service.value(QStringLiteral("username")));
     form.insert(QStringLiteral("password"), service.value(QStringLiteral("password")));
 
-    QNetworkReply *reply = m_nam.post(req, formEncode(form));
+    QNetworkReply *reply = m_nam->post(req, formEncode(form));
     prepare(reply, service, 20000);
-    connect(reply, &QNetworkReply::finished, this, [reply, done]() {
+    connect(reply, &QNetworkReply::finished, this, [this, reply, service, done]() {
         reply->deleteLater();
+        if (reply->property("soarrNetworkChanged").toBool()) {     // aborted by a network change: log in again there
+            qbitLogin(original(service), done);
+            return;
+        }
         const QByteArray raw = reply->readAll().trimmed();
         const int status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
         // Up to 5.1: 200 "Ok." / 200 "Fails.". From 5.2: 204 (no body) / 401.
@@ -597,6 +814,8 @@ void ApiClient::qbitLogin(const QVariantMap &service, std::function<void(bool, Q
                 err = tr("qBittorrent refused the login (too many failed attempts: IP banned for a while)");
             else
                 err = reply->errorString();
+            if (raw == "Fails." || status == 401 || status == 403)
+                m_qbitRefused.insert(qbitKey(service), qMakePair(QDateTime::currentMSecsSinceEpoch(), err));
         }
         done(ok, err);
     });
@@ -729,21 +948,22 @@ void ApiClient::check(const QVariantMap &service, std::function<void()> done)
     const QUrl u(baseUrl(service));
     const QString host = u.host().toLower();
     const quint16 port = quint16(u.port(u.scheme() == QLatin1String("https") ? 443 : 80));
+    const int gen = m_netGen;
     if (!MdnsResolver::isMdnsHost(host)) {
-        probe(key, host, port);
+        probe(key, host, port, gen);
         return;
     }
     m_mdns.resolve(host, [=](const QString &ip) {
         if (ip.isEmpty())
-            checked(key, false);
+            checked(key, false, gen);
         else if (MdnsResolver::onLocalNetwork(ip))
-            checked(key, true);
+            checked(key, true, gen);
         else
-            probe(key, ip, port);
+            probe(key, ip, port, gen);
     });
 }
 
-void ApiClient::probe(const QString &key, const QString &host, quint16 port)
+void ApiClient::probe(const QString &key, const QString &host, quint16 port, int gen)
 {
     QTcpSocket *socket = new QTcpSocket(this);
     QTimer *timer = new QTimer(socket);
@@ -754,7 +974,7 @@ void ApiClient::probe(const QString &key, const QString &host, quint16 port)
         socket->setProperty("done", true);
         socket->abort();
         socket->deleteLater();
-        checked(key, ok);
+        checked(key, ok, gen);
     };
     connect(socket, &QTcpSocket::connected, this, [=]() { finish(true); });
     connect(socket, static_cast<void (QAbstractSocket::*)(QAbstractSocket::SocketError)>(&QAbstractSocket::error),
@@ -764,9 +984,11 @@ void ApiClient::probe(const QString &key, const QString &host, quint16 port)
     socket->connectToHost(host, port);
 }
 
-void ApiClient::checked(const QString &key, bool home)
+void ApiClient::checked(const QString &key, bool home, int gen)
 {
-    if (home)
+    if (gen != m_netGen)
+        ;                                                   // from the old network: decides nothing
+    else if (home)
         m_reach.insert(key, qMakePair(true, now()));
     else
         markAway(key);

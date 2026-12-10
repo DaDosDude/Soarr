@@ -120,8 +120,12 @@ QString ServiceManager::save(const QVariantMap &in)
     while (outside.endsWith(QLatin1Char('/')))
         outside.chop(1);
     m.insert(QStringLiteral("outside"), outside);
-    m_keepCipher.remove(id + QStringLiteral("/apiKey"));
-    m_keepCipher.remove(id + QStringLiteral("/password"));
+    // A secret that couldn't be decrypted at load is kept as its cipher until a new one is entered; saving the
+    // service for something else (e.g. Edit server changing its address) must not throw it away.
+    if (!m.value(QStringLiteral("apiKey")).toString().isEmpty())
+        m_keepCipher.remove(id + QStringLiteral("/apiKey"));
+    if (!m.value(QStringLiteral("password")).toString().isEmpty())
+        m_keepCipher.remove(id + QStringLiteral("/password"));
 
     const int i = indexOf(id);
     if (i < 0)

@@ -1,16 +1,23 @@
 import QtQuick 2.0
 import Sailfish.Silica 1.0
 
-// First start: what Soarr talks to, and whether it may use TMDB for Discover. Asked once;
-// changeable later in Settings.
+// First start: what Soarr talks to, and whether Discover may use TMDB (movies, series) and ListenBrainz (music).
+// Asked once; both off unless switched on; changeable later in Settings.
 Dialog {
     id: dialog
     allowedOrientations: Orientation.All
     property alias online: onlineSwitch.checked
+    property alias music: musicSwitch.checked
 
     // Discover on: it is the start page, so go there once the dialog is gone (app.goDiscover)
-    onAccepted: { Services.onlineDiscover = online; Services.setupDone = true; app.goDiscover = online }
-    onRejected: Services.setupDone = true      // back: Soarr stays offline-only
+    onAccepted: {
+        Services.onlineDiscover = online
+        Services.onlineMusic = music
+        Services.setupDone = true
+        app.goDiscover = app.discoverOn         // only when there is something to show (a matching service)
+        app.goAddServer = !Services.services.length
+    }
+    onRejected: Services.setupDone = true      // back: Soarr stays offline-only (Add server from the pull-down)
 
     SilicaFlickable {
         anchors.fill: parent
@@ -21,7 +28,7 @@ Dialog {
             width: parent.width
             spacing: Theme.paddingMedium
 
-            DialogHeader { acceptText: qsTr("Start") }
+            DialogHeader { acceptText: Services.services.length ? qsTr("Start") : qsTr("Next") }
 
             Label {
                 x: Theme.horizontalPageMargin
@@ -36,7 +43,7 @@ Dialog {
                 width: parent.width - 2 * Theme.horizontalPageMargin
                 wrapMode: Text.Wrap
                 color: Theme.highlightColor
-                text: qsTr("Soarr talks to your own servers: Sonarr, Radarr, your downloaders. No analytics, "
+                text: qsTr("Soarr talks to your own servers: Sonarr, Radarr, Lidarr, your downloaders. No analytics, "
                            + "no accounts, nothing else.")
             }
             Label {
@@ -45,14 +52,30 @@ Dialog {
                 wrapMode: Text.Wrap
                 font.pixelSize: Theme.fontSizeSmall
                 color: Theme.secondaryHighlightColor
-                text: qsTr("Discover shows what is popular and coming soon. For that Soarr can ask TMDB "
-                           + "(themoviedb.org). Without it, movie lists come from your Radarr and there are "
-                           + "no series lists.")
+                text: qsTr("Discover shows what is popular and coming soon. Only if you switch it on here, Soarr "
+                           + "asks an outside service for those lists. You can change this later in Settings.")
             }
             TextSwitch {
                 id: onlineSwitch
                 text: qsTr("Discover online (TMDB)")
-                description: qsTr("You can change this later in Settings.")
+                description: qsTr("Movies and series from TMDB (themoviedb.org), added through your Radarr and Sonarr.")
+            }
+            TextSwitch {
+                id: musicSwitch
+                text: qsTr("Discover music online (ListenBrainz)")
+                description: qsTr("Artists and albums from ListenBrainz (listenbrainz.org, no account needed), "
+                                  + "added through your Lidarr.")
+            }
+            Label {
+                x: Theme.horizontalPageMargin
+                width: parent.width - 2 * Theme.horizontalPageMargin
+                visible: !Services.services.length
+                wrapMode: Text.Wrap
+                font.pixelSize: Theme.fontSizeSmall
+                color: Theme.secondaryHighlightColor
+                text: qsTr("Next: your server. Its address once, then tick what runs on it (Sonarr, Radarr, Lidarr, "
+                           + "NZBGet, SABnzbd, qBittorrent, Prowlarr, Bazarr); after that each one's API key or login. "
+                           + "Has it got an address for outside your home too (VPN, reverse proxy)? Tick that and enter it as well.")
             }
         }
     }

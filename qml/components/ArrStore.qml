@@ -16,6 +16,7 @@ QtObject {
     // what: "queue" (count changed), "library", or "action" (something was done on that server)
     signal changed(string sid, string what)
 
+    property int _loads: 0              // numbers library loads: an old load's answer must not end a newer one
     property var _pending: ({})         // sid -> true while /queue/status is out
     property var _known: ({})           // sid -> url|apiKey the cached data belongs to
 
@@ -60,13 +61,19 @@ QtObject {
     // Loads unless loaded less than maxAgeMs ago; the old list stays visible meanwhile.
     function loadLibrary(svc, maxAgeMs) {
         if (!svc || !svc.id) return
+        svc = Services.get(svc.id).id ? Services.get(svc.id) : svc     // a page's copy can be out of date (Edit server)
         var cur = library(svc.id)
         if (cur.loading || (maxAgeMs > 0 && cur.at && Date.now() - cur.at < maxAgeMs)) return
         var key = svc.url + "|" + svc.apiKey
-        _setLibrary(svc.id, { loading: true })
+        var token = ++_loads                                            // this load, among later ones
+        _setLibrary(svc.id, { loading: true, token: token })
         Arr.loadLibrary(Api, svc, function(ok, st, d, err) {
             var now = Services.get(svc.id)
-            if (!now.id || now.url + "|" + now.apiKey !== key) return     // removed or re-pointed
+            if (!now.id) return                                           // removed
+            if (now.url + "|" + now.apiKey !== key) {                       // re-pointed meanwhile: not loading any more
+                if (store.library(svc.id).token === token) store._setLibrary(svc.id, { loading: false })
+                return
+            }
             if (ok) store._setLibrary(svc.id, { items: d, loading: false, error: "", at: Date.now() })
             else store._setLibrary(svc.id, { loading: false, error: err })
             store.changed(svc.id, "library")

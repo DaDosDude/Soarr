@@ -7,9 +7,32 @@ import "../qml/js/Sab.js" as Sab
 import "../qml/js/Qbit.js" as Qbit
 import "../qml/js/Discover.js" as Discover
 import "../qml/js/Music.js" as Music
+import "../qml/js/Downloads.js" as Downloads
 Item {
   property int pending: 0
-  function done(n, ok, msg) { console.log("RESULT", n, ok, msg); pending--; if (pending===0) Qt.quit() }
+  function done(n, ok, msg) {
+    console.log("RESULT", n, ok, msg); pending--
+    if (pending === 0) { if (netDone) Qt.quit(); else networkTest() }
+  }
+  // Last, alone (it aborts whatever is out): the phone changes networks while a request is out. The request
+  // is sent again on the new network and answers; the mock counts two arrivals. SOARR_NET_FAKE: the file
+  // that stands for the phone's networks; /__netchange rewrites it.
+  property bool netDone: false
+  function later(ms, fn) { var t = Qt.createQmlObject('import QtQuick 2.0; Timer { }', this); t.interval = ms; t.triggered.connect(fn); t.start() }
+  function networkTest() {
+    netDone = true
+    var svc = { type: "sonarr", url: "http://127.0.0.1:8765", apiKey: "k1" }
+    run("network change", function(f) {
+      Api.call(svc, "GET", "/__slow", null, function(ok, st, d, err) {
+        f(ok && d && d.hits === 2, ok + " " + JSON.stringify(d) + " " + err)
+      })
+      later(300, function() {
+        Api.call(svc, "GET", "/__netchange", null, function() {
+          later(1200, function() { Api.call(svc, "GET", "/api/v3/system/status", null, function() {}) })
+        })
+      })
+    })
+  }
   // Runs fn(finish) where finish(ok, msg) records the result.
   function run(n, fn) { pending++; fn(function(ok, msg) { done(n, ok, msg === undefined ? "" : msg) }) }
   Component.onCompleted: {
@@ -24,6 +47,7 @@ Item {
       ["qbit relogin", {type:"qbittorrent",url:base,username:"admin",password:"p+ss w&rd"}, "summary"],
       ["qbit52 relogin", {type:"qbittorrent",url:base,username:"v52",password:"p+ss w&rd"}, "summary"],
       ["qbit52 badpw", {type:"qbittorrent",url:base,username:"v52",password:"nope"}, "summary"],
+      ["qbit nouser", {type:"qbittorrent",url:base,username:"",password:""}, "test"],
       ["unreachable", {type:"radarr",url:"http://127.0.0.1:1",apiKey:"k"}, "test"],
       ["mdns summary", {type:"sonarr",url:"http://mock.local:8765",apiKey:"k1"}, "summary"],
       ["mdns qbit", {type:"qbittorrent",url:"http://MOCK.local:8765",username:"admin",password:"p+ss w&rd"}, "summary"],
@@ -328,8 +352,8 @@ Item {
         if (!ok || d.length !== 3) return f(false, "groups " + (d && d.length))
         Nzbget.edit(Api, n, "NoSuchCommand", [11], function(ok2, st2, d2) {
           Nzbget.rpc(Api, n, "nosuchmethod", [], function(ok3, st3, d3, err3) {
-            // editqueue answers false for an unknown command; an unknown method is an RPC error
-            f(ok2 && d2 === false && !ok3 && err3 === "Method not found", d2 + " " + err3)
+            // editqueue answers false for an unknown command (an error in Soarr); an unknown method is an RPC error
+            f(!ok2 && d2 === false && !ok3 && err3 === "Method not found", d2 + " " + err3)
           })
         })
       })
@@ -494,6 +518,110 @@ Item {
                     })
                   })
                 })
+              })
+            })
+          })
+        })
+      })
+    })
+    // editqueue false (NZBGet refused, e.g. an unknown id) must not count as done
+    run("logic edit server", function(f) {
+      var svcs = [{id: "a", type: "sonarr", name: "Sonarr", url: "http://NAS.local:8989/sonarr", outside: "", insecure: false},
+                  {id: "b", type: "radarr", name: "Radarr", url: "http://nas.local:7878", outside: "vpn.host", insecure: false},
+                  {id: "c", type: "sonarr", name: "Sonarr 4K", url: "http://nas.local:8990", outside: ""},
+                  {id: "d", type: "nzbget", name: "NZBGet", url: "http://other:6789"}]
+      var st = Logic.serverState(svcs, "nas.local")
+      var r1 = st.address + "|" + st.outside + "|" + JSON.stringify(st.picked)
+      var plan = Logic.serverPlan("nas.local", "192.168.1.250", "", false,
+                                  [{type: "sonarr", port: 9000}, {type: "lidarr", port: 8686}], svcs, st)
+      var r2 = plan.update.map(function(x) { return x.id + "=" + x.url + "~" + x.outside }).join(",") + "|"
+             + plan.add.map(function(x) { return x.type + "=" + x.url }).join(",") + "|" + plan.remove.join(",")
+      var p = Logic.parseServer("https://h:8443/base?x")
+      var r3 = p.scheme + p.host + ":" + p.port + p.path + " " + Logic.onHost(svcs, "OTHER").length
+      // Reverse proxy, mixed schemes, own outside addresses: only what the user changed changes
+      var px = [{id: "p", type: "sonarr", url: "https://dom.example/sonarr", outside: "https://out.example/sonarr", insecure: false},
+                {id: "q", type: "radarr", url: "https://dom.example/radarr", outside: "https://out.example/radarr", insecure: true},
+                {id: "r", type: "sonarr", url: "https://dom.example/sonarr4k", outside: ""},
+                {id: "t", type: "qbittorrent", url: "http://dom.example:8080", outside: ""}]
+      var ps = Logic.serverState(px, "dom.example")
+      var same = Logic.serverPlan("dom.example", "https://dom2.example", ps.outside, ps.insecure,
+                                  [{type: "sonarr", port: 0}, {type: "radarr", port: 0}, {type: "qbittorrent", port: 8080}], px, ps)
+      var r4 = JSON.stringify(ps.picked) + "|" + same.update.map(function(x) { return x.id + "=" + x.url + "~" + x.outside + "~" + x.insecure }).join(",")
+      var removing = Logic.serverPlan("dom.example", "https://dom.example", ps.outside, ps.insecure, [{type: "sonarr", port: 0}], px, ps)
+      var r5 = removing.remove.join(",") + "|" + removing.keep.map(function(x) { return x.id }).join(",")
+      f(r1 === 'http://NAS.local|vpn.host|{"sonarr":"8989","radarr":"7878"}'
+        && r2 === "a=http://192.168.1.250:9000/sonarr~,c=http://192.168.1.250:8990~|lidarr=http://192.168.1.250:8686|b"
+        && r3 === "https://h:8443/base?x 1"
+        && r4 === '{"sonarr":"","radarr":"","qbittorrent":"8080"}|p=https://dom2.example/sonarr~https://out.example/sonarr~false,'
+                 + 'q=https://dom2.example/radarr~https://out.example/radarr~true,r=https://dom2.example/sonarr4k~~false,'
+                 + 't=http://dom2.example:8080~~false'
+        && r5 === "q,t|q,t", r1 + " ## " + r2 + " ## " + r3 + " ## " + r4 + " ## " + r5)
+    })
+    run("logic default port", function(f) {
+      var r = ["nas.local/", "http://10.0.0.5", "nas.local:9000", "https://sonarr.example", "http://nas/sonarr", " NAS.local "]
+              .map(function(u) { return Logic.withDefaultPort(u, "sonarr") }).join(" ")
+      var clash = Logic.portClash([{type: "sonarr", port: 0}, {type: "radarr", port: 0}])
+      f(clash === "" && r === "http://nas.local:8989 http://10.0.0.5:8989 nas.local:9000 https://sonarr.example http://nas/sonarr http://NAS.local:8989", r)
+    })
+    run("odd answers", function(f) {
+      // A proxy's login page (HTTP 200, HTML) or a JSON of another shape: an error each time, never a throw
+      var html = { call: function(s, m, p, b, cb) { cb(true, 200, "<html>login</html>", "") } }
+      var shape = { call: function(s, m, p, b, cb) { cb(true, 200, { hello: 1 }, "") } }
+      var got = []
+      ;["sabnzbd", "nzbget", "prowlarr", "qbittorrent", "sonarr"].forEach(function(t) {
+        Logic.summary(html, { type: t }, function(ok, text) { got.push(t + "=" + ok) })
+      })
+      Logic.summary(shape, { type: "sabnzbd" }, function(ok, text) { got.push("sabshape=" + ok) })
+      Logic.summary(shape, { type: "prowlarr" }, function(ok, text) { got.push("prowshape=" + ok) })
+      ;["sabnzbd", "nzbget", "qbittorrent"].forEach(function(t) {
+        Downloads.load(shape, { type: t }, function(ok, d, err) { got.push("dl-" + t + "=" + ok) })
+      })
+      var r = got.join(",")
+      f(r === "sabnzbd=false,nzbget=false,prowlarr=false,qbittorrent=false,sonarr=false,sabshape=false,prowshape=false,"
+             + "dl-sabnzbd=false,dl-nzbget=false,dl-qbittorrent=false", r)
+    })
+    run("redirects", function(f) {
+      var svc = { type: "sonarr", url: "http://127.0.0.1:8765", apiKey: "k1" }
+      Api.call(svc, "GET", "/__redir/same", null, function(ok1, st1, d1) {
+        Api.call(svc, "GET", "/__redir/away", null, function(ok2, st2, d2, err2) {
+          var got = ok1 + ":" + (d1 && d1.appName) + "|" + ok2 + ":" + err2
+          f(ok1 && d1.appName === "Sonarr" && !ok2 && err2.indexOf("elsewhere.invalid") >= 0, got)
+        })
+      })
+    })
+    run("nzbget refused", function(f) {
+      var nz = {type: "nzbget", url: base, username: "u", password: "p"}
+      Nzbget.remove(Api, nz, 999999, function(ok, st, d, err) {
+        f(!ok && err === "NZBGet refused this", ok + ":" + err)
+      })
+    })
+    // Post-processing: NZBGet answers GroupDelete with true and leaves it running, so PostDelete straight away;
+    // a queued download: GroupDelete; GroupDelete refused: PostDelete after all
+    run("nzbget delete in post-processing", function(f) {
+      function fake(status, groupDeleteResult, sent) {
+        return { call: function(svc, m, path, body, cb) {
+          if (body.method === "listgroups") return cb(true, 200, [{NZBID: 5, Status: status}], "")
+          sent.push(body.params[0])
+          cb(true, 200, body.params[0] === "GroupDelete" ? groupDeleteResult : true, "")
+        } }
+      }
+      var a = [], b = [], c = [], e = []
+      var postRefused = { call: function(svc, m, path, body, cb) {
+        if (body.method === "listgroups") return cb(true, 200, [{NZBID: 5, Status: "PP_FINISHED"}], "")
+        e.push(body.params[0]); cb(true, 200, body.params[0] === "GroupDelete", "")
+      } }
+      var lookupFails = { call: function(svc, m, path, body, cb) {
+        if (body.method === "listgroups") return cb(false, 0, null, "Request timed out")
+        cb(true, 200, true, "")
+      } }
+      Nzbget.remove(fake("EXECUTING_SCRIPT", true, a), {type: "nzbget"}, 5, function(ok1) {
+        Nzbget.remove(fake("DOWNLOADING", true, b), {type: "nzbget"}, 5, function(ok2) {
+          Nzbget.remove(fake("QUEUED", false, c), {type: "nzbget"}, 5, function(ok3) {
+            Nzbget.remove(postRefused, {type: "nzbget"}, 5, function(ok4) {
+              Nzbget.remove(lookupFails, {type: "nzbget"}, 5, function(ok5, st5, d5, err5) {
+                var got = a.join(",") + "|" + b.join(",") + "|" + c.join(",") + "|" + e.join(",") + "|" + ok5 + ":" + err5
+                f(ok1 && ok2 && ok3 && ok4
+                  && got === "PostDelete|GroupDelete|GroupDelete,PostDelete|PostDelete,GroupDelete|false:Request timed out", got)
               })
             })
           })

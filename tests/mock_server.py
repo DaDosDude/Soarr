@@ -17,6 +17,21 @@ class H(http.server.BaseHTTPRequestHandler):
             return self.send(200,{"totalCount":7,"errors":False,"warnings":False})   # reached via mDNS rewrite
         if u.path == "/api/v3/queue/status": return self.send(200,{"totalCount":3-len(mock_arr.REMOVED),"errors":False,"warnings":True})
         if u.path == "/__log": return self.send(200, self.server.log)
+        if u.path == "/__redir/same": return self.send(302, "", "text/plain", {"Location": "/api/v3/system/status"})
+        if u.path == "/__redir/away":
+            if self.headers.get("X-Api-Key"): self.server.log.append({"method": "GET", "path": "/__redir/away", "query": "", "body": ""})
+            return self.send(302, "", "text/plain", {"Location": "http://elsewhere.invalid/steal"})
+        if u.path == "/__slow":              # network change test: answers after 3 s, says how often it was asked
+            self.server.slow = getattr(self.server, "slow", 0) + 1; n = self.server.slow
+            import time; time.sleep(3)
+            try: return self.send(200, {"hits": n})
+            except Exception: return
+        if u.path == "/__netchange":         # the phone's networks are now different (see SOARR_NET_FAKE)
+            import os
+            p = os.environ.get("SOARR_NET_FAKE")
+            if p:
+                with open(p, "a") as fh: fh.write("x")
+            return self.send(200, {})
         if u.path.startswith("/tmdb3/"): return self.tmdb(u, q)
         if u.path.startswith("/lb/"): return mock_lidarr.listenbrainz(self, u, q)
         if u.path.startswith("/api/v3/"): return mock_arr.handle(self, "GET", u, q, None)

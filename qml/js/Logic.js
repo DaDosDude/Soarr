@@ -50,8 +50,9 @@ function keyHint(type) {
 // A port or path typed with the address is dropped: each service has its own port.
 function parseServer(address) {
     var m = /^\s*(https?:\/\/)?(\[[0-9a-fA-F:.]+\]|[^\/\s:?#\[\]]+)(:\d*)?([\/?#].*)?\s*$/i.exec(String(address || ""))
-    if (!m) return { scheme: "http://", host: "" }
-    return { scheme: (m[1] || "http://").toLowerCase(), host: m[2] }
+    if (!m) return { scheme: "http://", host: "", port: 0, path: "" }
+    return { scheme: (m[1] || "http://").toLowerCase(), host: m[2], port: Number((m[3] || ":").substring(1)) || 0,
+             path: m[4] || "" }
 }
 
 function serverUrl(address, port) {
@@ -61,6 +62,14 @@ function serverUrl(address, port) {
 
 // The host of a saved service's URL (to see which services already run on a server)
 function hostOf(url) { return parseServer(url).host.toLowerCase() }
+
+// A bare address for one service gets the type's usual port: "nas.local" or "http://10.0.0.5" → ":8989" added.
+// Left as typed: a port already there, a path (URL base), or https without a port (a reverse proxy on 443).
+function withDefaultPort(url, type) {
+    var t = String(url || "").trim(), s = parseServer(t)
+    if (!s.host || s.port || s.path.replace(/\/+$/, "") || /^https:\/\//i.test(t) || !defaultPort(type)) return t
+    return s.scheme + s.host + ":" + defaultPort(type)
+}
 
 // Services to save for a server: picks [{type, port}]. Name: the type's label, plus the host when that type
 // is already there under its plain label (two Sonarrs). [{type, name, url, outside, insecure}]
@@ -78,10 +87,67 @@ function serverServices(address, outside, insecure, picks, existing) {
     })
 }
 
+// --- Edit server: one host's services as a whole
+
+// The services on a host (case-insensitive), in their saved order
+function onHost(services, host) {
+    var h = String(host || "").toLowerCase()
+    return (services || []).filter(function(s) { return !!h && hostOf(s.url) === h })
+}
+
+// What the server dialog shows for a host: {address (scheme + host), outside, insecure, picked: type -> port}.
+// The first service of each type gives its port ("" when its URL has none, e.g. behind a reverse proxy); the
+// outside address and certificate setting come from the first service that has one. Kept as the dialog's
+// starting point: serverPlan only changes what the user changed.
+function serverState(services, host) {
+    var list = onHost(services, host)
+    if (!list.length) return null
+    var first = parseServer(list[0].url), picked = {}, outside = "", insecure = false
+    list.forEach(function(s) {
+        if (picked[s.type] === undefined) { var p = parseServer(s.url).port; picked[s.type] = p ? String(p) : "" }
+        if (!outside && s.outside) outside = s.outside
+        insecure = insecure || !!s.insecure
+    })
+    return { address: first.scheme + first.host, outside: outside, insecure: insecure, picked: picked }
+}
+
+// Saving the edited server: {update: [service maps to save], add: [new ones, as serverServices], remove: [ids],
+// keep: [the removed ones as they would be saved, for when the removal is cancelled]}.
+// Ticked types that were there get the new host and port (port 0: no port; URL base path kept). Scheme, outside
+// address and certificate setting change only when the user changed them (initial: serverState), else each
+// service keeps its own. More of one type on the host (two Sonarrs): the first takes the port, the others keep
+// theirs. Unticked types: all of them on that host go. Ticked types that weren't there: added.
+function serverPlan(oldHost, address, outside, insecure, picks, services, initial) {
+    var s = parseServer(address), out = { update: [], add: [], remove: [], keep: [] }
+    if (!s.host) return out
+    var newOutside = String(outside || "").trim()
+    var schemeChanged = !initial || parseServer(initial.address).scheme !== s.scheme
+    var outsideChanged = !initial || newOutside !== String(initial.outside || "")
+    var insecureChanged = !initial || !!insecure !== !!initial.insecure
+    var port = {}, seen = {}
+    ;(picks || []).forEach(function(p) { port[p.type] = p.port })
+    onHost(services, oldHost).forEach(function(svc) {
+        var u = parseServer(svc.url)
+        var p = port[svc.type] === undefined || seen[svc.type] ? u.port : port[svc.type]
+        var c = {}
+        for (var k in svc) c[k] = svc[k]
+        c.url = (schemeChanged ? s.scheme : u.scheme) + s.host + (p ? ":" + p : "") + u.path
+        c.outside = outsideChanged ? newOutside : (svc.outside || "")
+        c.insecure = insecureChanged ? !!insecure : !!svc.insecure
+        if (port[svc.type] === undefined) { out.remove.push(svc.id); out.keep.push(c); return }
+        seen[svc.type] = true
+        out.update.push(c)
+    })
+    var fresh = (picks || []).filter(function(p) { return !seen[p.type] })
+    out.add = serverServices(address, newOutside, insecure, fresh, services)
+    return out
+}
+
 // Picks that share a port (can't both be right): the labels, joined; "" when all differ
 function portClash(picks) {
     var by = {}, clash = []
     ;(picks || []).forEach(function(p) {
+        if (!p.port) return                   // no port (kept as before: behind a reverse proxy, told apart by path)
         if (by[p.port] && clash.indexOf(p.port) < 0) clash.push(p.port)
         by[p.port] = (by[p.port] || []).concat([typeLabel(p.type)])
     })
@@ -134,9 +200,21 @@ function test(api, svc, cb) {
 }
 
 // Dashboard one-liner. cb(ok, text, downloadSpeedBytesPerSec)
-function summary(api, svc, cb) {
+function summary(api, svc, cbIn) {
     var t = svc.type
+    // Always answers exactly once: an answer of the wrong shape (e.g. a login page from a proxy, HTTP 200) is an
+    // error, not a silent throw that leaves the row "Connecting…" and never polled again
+    var answered = false
+    var cb = function(ok, text, speed) { if (answered) return; answered = true; cbIn(ok, text, speed) }
     var fail = function(st, err) { cb(false, err || qsTr("HTTP %1").arg(st), 0) }
+    var odd = qsTr("Unexpected answer (is this address the service's own?)")
+    var apiIn = api
+    api = { call: function(s, m, path, body, handler, timeoutMs) {
+        apiIn.call(s, m, path, body, function(ok, st, d, err) {
+            if (ok && (d === null || typeof d !== "object")) return fail(st, odd)
+            try { handler(ok, st, d, err) } catch (e) { console.warn("Soarr: summary of", t, e); fail(st, odd) }
+        }, timeoutMs)
+    } }
     switch (t) {
     case "sonarr": case "radarr": case "lidarr":
         api.call(svc, "GET", info(t).api + "/queue/status", null, function(ok, st, d, err) {
@@ -150,6 +228,7 @@ function summary(api, svc, cb) {
     case "prowlarr":
         api.call(svc, "GET", "/api/v1/indexer", null, function(ok, st, d, err) {
             if (!ok) return fail(st, err)
+            if (!Array.isArray(d)) return fail(st, odd)
             var enabled = d.filter(function(i) { return i.enable }).length
             cb(true, qsTr("%1 of %2 indexers enabled").arg(enabled).arg(d.length), 0)
         })
@@ -163,6 +242,7 @@ function summary(api, svc, cb) {
     case "sabnzbd":
         api.call(svc, "GET", "mode=queue&limit=0", null, function(ok, st, d, err) {
             if (!ok) return fail(st, err)
+            if (!d.queue) return fail(st, odd)
             var q = d.queue
             var spd = parseFloat(q.kbpersec || 0) * 1024
             var state = q.paused ? qsTr("Paused") : (spd > 0 ? Format.speed(spd) : qsTr("Idle"))

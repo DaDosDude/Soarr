@@ -191,8 +191,15 @@ function lookup(api, svc, x, cb) {
         running--
         c.done = true; c.ok = ok; c.value = value; c.err = err
         if (!ok) delete cache[key]            // try again next time
-        c.cbs.forEach(function(f) { f(ok, value, err) })
-        pump()
+        // One waiter that throws (a tile destroyed meanwhile: "invalid context") must not cost the others their
+        // answer, nor stall the queue
+        try {
+            c.cbs.forEach(function(f) {
+                try { f(ok, value, err) } catch (e) { console.warn("Soarr: lookup callback failed:", e) }
+            })
+        } finally {
+            pump()
+        }
     }
     waiting.push(function() {
         if (x.kind === "album") {

@@ -96,6 +96,8 @@ cd "$BUILD"
 QMAKE=$(command -v qmake-qt5 || command -v qmake)
 "$QMAKE" rt.pro >/dev/null && make -j"$(nproc)" >build.log 2>&1 || { grep -E "error" build.log; echo "FAIL build"; exit 1; }
 
+echo "wlan0=192.168.1.4/24" > "$BUILD/net.txt"
+export SOARR_NET_FAKE="$BUILD/net.txt"
 python3 "$ROOT/tests/mock_server.py" >/dev/null 2>&1 &
 MOCK=$!
 sleep 1
@@ -108,7 +110,7 @@ grep -E "RESULT|IMG" out.txt | sed 's/^qml: //'
 FAIL=0
 for exp in "secret-roundtrip true" "secret-keyfile true" "secret-legacy true" "secret-tamper true" "sonarr ok true" "sonarr badkey false" \
            "sonarr summary true" "sab ok true" "sab bad false" "nzbget true" \
-           "qbit relogin true" "qbit52 relogin true" "qbit52 badpw false" "unreachable false" "mdns-blocking true" "mdns summary true" \
+           "qbit relogin true" "qbit52 relogin true" "qbit52 badpw false" "qbit nouser false" "unreachable false" "mdns-blocking true" "mdns summary true" \
            "mdns qbit true" "mdns missing false" "mdns remembered true" "mdns moved true" "mdns elsewhere false" \
            "mdns outside-host true" "mdns outside-url true" "mdns outside-qbit true" "mdns outside-flow true" \
            "away ip-refused true" "away ip-silent true" "away dns true" "home ip true" \
@@ -116,7 +118,9 @@ for exp in "secret-roundtrip true" "secret-keyfile true" "secret-legacy true" "s
            "arr episode-monitor true" "arr command true" "arr releases true" "arr grab true" "arr queue true" \
            "arr queue-radarr true" "arr wanted-sonarr true" "arr wanted-radarr true" "arr history true" \
            "arr add-sonarr true" "arr delete-radarr true" "arr lookup-encoding true" "arr sort-filter true" \
-           "arr payload-v3 true" "arr poster true" "arr badge true" "arr release-filter true" "arr release-limit true" "arr recent-imports true" "arr calendar true" "discover tmdb true" "discover lookup true" "discover details true" "arr edit-payload true" "arr save-item true" "dl nzbget-logic true" "dl nzbget-rpc true" "dl nzbget-append true" "dl sab true" "web url true" "dl qbit-logic true" "dl qbit-upload true" "dl qbit-v4-names true" "format true"; do
+           "arr payload-v3 true" "arr poster true" "arr badge true" "arr release-filter true" "arr release-limit true" "arr recent-imports true" "arr calendar true" "discover tmdb true" "discover lookup true" "discover details true" "arr edit-payload true" "arr save-item true" "dl nzbget-logic true" "dl nzbget-rpc true" "dl nzbget-append true" "dl sab true" "web url true" "dl qbit-logic true" "dl qbit-upload true" "dl qbit-v4-names true" "format true" \
+           "arr size-slider true" "music discover true" "logic edit server true" "logic default port true" "nzbget refused true" \
+           "nzbget delete in post-processing true" "lidarr true" "logic server true" "network change true" "redirects true" "odd answers true"; do
     name=${exp% *}; want=${exp##* }
     got=$(grep -E "RESULT $name (true|false)" out.txt | head -1 | sed -E "s/.*RESULT $name (true|false).*/\1/")
     if [ "$got" = "$want" ]; then echo "PASS $name"; else echo "FAIL $name (want $want, got ${got:-nothing})"; FAIL=1; fi
@@ -125,5 +129,6 @@ grep -q "IMG http://h/sonarr/MediaCover/1/poster.jpg?lastWrite=1&apikey=k" out.t
 # Any QML warning or JS error in a callback fails the run.
 if grep -E "TypeError|ReferenceError|callback error|\.qml:[0-9]+" out.txt; then echo "FAIL qml-warnings"; FAIL=1; else echo "PASS qml-warnings"; fi
 grep -q "RESULT mdns summary true 7 in queue" out.txt && echo "PASS mdns-host-header" || { echo "FAIL mdns-host-header"; FAIL=1; }
+grep -q "RESULT qbit nouser false.*needs a username" out.txt && echo "PASS qbit-nouser-message" || { echo "FAIL qbit-nouser-message"; FAIL=1; }
 grep -q "RESULT mdns missing false nope.local not found on the local network" out.txt && echo "PASS mdns-error" || { echo "FAIL mdns-error"; FAIL=1; }
 exit $FAIL

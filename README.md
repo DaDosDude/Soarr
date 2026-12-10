@@ -7,22 +7,25 @@ when you switch them on).
 - Library, details, monitoring, interactive search, add, queue, wanted, history
 - Lidarr: artists, albums with covers, tracks per disc; add artists, search albums
 - Calendar of upcoming episodes, movie and album releases
-- Discover (optional, off by default): trending, coming soon and top rated movies and series from TMDB; each
+- Discover (optional, off by default; each tab only when you have the service it adds to): trending, coming soon and top rated movies and series from TMDB; each
   title with summary, ratings (TMDB, plus IMDb, Rotten Tomatoes and Metacritic from your Radarr), trailers,
   cast and links; actors with everything they worked on; add to Radarr/Sonarr in a few taps; search any
   movie or series through your own Radarr/Sonarr
 - Discover music (optional, off by default): trending artists, top albums, artists similar to yours and
   popular artists in the genres you pick, from ListenBrainz; pictures and adding through your Lidarr
 - Downloads: one swipe from the overview, everything downloading on all your downloaders
-- Add server: one address, tick the services running on it
+- First start: pick the Discover options, then add your server: one address, tick the services running on it,
+  then each one's API key or login (with a button that opens its web interface on the key page)
+- Edit server: change a whole server at once (address, outside address, add or remove services)
 - NZBGet, SABnzbd and qBittorrent: queue, history, speed limits, add magnet links, `.torrent` and `.nzb` files
 - Open each service's own web interface from the app
-- `.local` names over mDNS, and an outside address per server for when you are away (VPN)
+- `.local` names over mDNS, and an outside address per server for when you are away (VPN); switching between
+  Wi-Fi, mobile data and VPN is picked up by itself
 - API keys and passwords stored encrypted
 
 ## Status
 
-Version 0.3.0. Built for Sailfish OS 5.1 and later (aarch64); tested on a Jolla Phone 2026 with Sailfish OS
+Version 0.3.1. Built for Sailfish OS 5.1 and later (aarch64); tested on a Jolla Phone 2026 with Sailfish OS
 5.2. Passes the Harbour validator but is not in the Jolla Store yet.
 
 | Service | State |

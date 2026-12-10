@@ -25,14 +25,36 @@ T.op.picked("nzbget"); pageStack.pop()
 ---
 expect(top() === T.sd && T.sd.typeKey === "nzbget" && !T.sd.usesApiKey && T.sd.collect().type === "nzbget" && T.sd.testMessage === "",
        "picked nzbget: user/password auth, test message cleared")
+T.sd.urlText = "nas.lan"
+---
+expect(T.sd.collect().url === "http://nas.lan:6789", "new service: bare address gets the usual port: " + T.sd.collect().url)
 pageStack.pop()
 ---
+// A saved service without a port (reverse proxy) keeps it that way when saved again
+T.px = Services.save({ type: "sonarr", name: "Proxy", url: "http://proxy.lan", apiKey: "k" })
+T.sd = pageStack.push("$P/ServiceDialog.qml", { service: Services.get(T.px) })
+---
+expect(T.sd.collect().url === "http://proxy.lan", "saved service: no port stays no port: " + T.sd.collect().url)
+pageStack.pop()
+Services.remove(T.px)
+// Add server, http at home and https outside: the certificate switch counts
+T.sv0 = T.dash.openAddServer()
+---
+T.sv0.addressText = "http://cert.lan"; T.sv0.outsideOn = true; T.sv0.outsideText = "https://cert.example"
+T.sv0.pick("sonarr", true)
+---
+expect(T.sv0.anyHttps && T.sv0.collect()[0].insecure === false, "add server: https outside, switch off: not insecure")
+T.sv0.insecureOn = true
+---
+expect(T.sv0.collect()[0].insecure === true, "add server: https outside, switch on: saved as insecure")
+pageStack.pop()
 // Add server: address once, tick services (usual ports), then each service's dialog for its key/login
 T.n = Services.services.length
 T.sv = T.dash.openAddServer()
 ---
 T.sv.addressText = "https://box.lan:9999/x"
 T.sv.outsideText = " box.vpn "
+T.sv.outsideOn = true
 T.sv.pick("sonarr", true); T.sv.pick("sabnzbd", true); T.sv.pick("qbittorrent", true)
 ---
 expect(T.sv.https && !T.sv.canAccept && T.sv.clash === "SABnzbd / qBittorrent: 8080", "add server: same port twice blocks: " + T.sv.clash)
@@ -67,7 +89,58 @@ T.sv.addressText = "box.lan"
 ---
 expect(T.sv.existing("sonarr") && !T.sv.existing("radarr") && !T.sv.https, "add server: what is already on that server is shown")
 pageStack.pop()
-T.new.forEach(function(s) { Services.remove(s.id) })
+// Edit server: filled in from the services on box.lan; new address for all, untick removes, tick adds
+T.es = T.dash.openEditServer("box.lan")
+---
+expect(T.es.editing && T.es.addressText === "https://box.lan" && T.es.outsideOn && T.es.outsideText === "box.vpn"
+       && T.es.picked.sonarr === "8989" && T.es.picked.qbittorrent === "8090" && T.es.picked.sabnzbd === "8080",
+       "edit server: filled in: " + T.es.addressText + " " + JSON.stringify(T.es.picked))
+T.es.addressText = "https://box2.lan"
+T.es.outsideOn = false
+T.es.pick("sabnzbd", false)
+T.es.pick("lidarr", true)
+---
+expect(T.es.removing.length === 1 && T.es.removing[0].type === "sabnzbd" && T.es.wasThere("sabnzbd") && !T.es.wasThere("lidarr"),
+       "edit server: untick shows what goes")
+T.es.accept(); pageStack.pop()
+T.dash.status = 0; T.dash.status = 2
+---
+T.onHost = function(h) { return Services.services.filter(function(s) { return s.url.indexOf("//" + h + ":") >= 0 }) }
+T.box2 = T.onHost("box2.lan")
+expect(T.box2.length === 3 && T.onHost("box.lan").length === 0
+       && T.box2.filter(function(s) { return s.type === "sonarr" })[0].url === "https://box2.lan:8989"
+       && T.box2.filter(function(s) { return s.type === "sonarr" })[0].apiKey === "k1"
+       && T.box2.every(function(s) { return s.outside === "" }) && !T.box2.some(function(s) { return s.type === "sabnzbd" }),
+       "edit server: address for all, key kept, outside off, SABnzbd removed: "
+       + T.box2.map(function(s) { return s.type + "=" + s.url + "/" + s.outside }).join(", "))
+expect(top().step === "1 of 1" && top().service.type === "lidarr", "edit server: the new Lidarr's dialog follows")
+top().reject(); pageStack.pop()
+---
+// Untick with the countdown cancelled: the service stays, with the new address; nothing is added
+T.dupe = Services.save({ type: "sonarr", name: "Other Sonarr", url: "http://dupe.lan:8989", apiKey: "k" })
+T.es2 = T.dash.openEditServer("box2.lan")
+---
+T.es2.addressText = "http://dupe.lan"
+---
+expect(T.es2.duplicates && !T.es2.canAccept, "edit server: moving onto a server with the same type is blocked")
+Services.remove(T.dupe)
+T.es2.addressText = "https://box3.lan"
+T.es2.pick("qbittorrent", false)
+T.findRemorse = function(o) {
+  for (var i = 0; i < o.children.length; i++) { var c = o.children[i]; if (c.cancelNext !== undefined) return c; var r = T.findRemorse(c); if (r) return r }
+  return null
+}
+T.findRemorse(T.dash).cancelNext = true
+T.es2.reviewKeys = true
+T.es2.accept(); pageStack.pop()
+T.dash.status = 0; T.dash.status = 2
+---
+T.box3 = T.onHost("box3.lan")
+expect(T.box3.length === 3 && T.box3.some(function(s) { return s.type === "qbittorrent" }) && T.onHost("box2.lan").length === 0
+       && T.dash.pendingServer === null, "edit server: removal cancelled, kept with the new address")
+expect(top().step === "1 of 3" && top().service.id === T.box3[0].id, "edit server: going through the keys: " + top().step)
+top().reject(); pageStack.pop()
+T.box3.forEach(function(s) { Services.remove(s.id) })
 ---
 expect(Services.services.length === T.n, "test servers removed")
 T.sd = pageStack.push("$P/ServiceDialog.qml", { service: Services.get(T.son.id) })
@@ -365,10 +438,25 @@ T.wel = pageStack.push("$P/WelcomeDialog.qml")
 ---
 T.wel.online = true
 T.wel.accept()
-expect(Services.onlineDiscover && Services.setupDone && app.goDiscover, "welcome: online discovery on, setup done, Discover next")
+expect(Services.onlineDiscover && Services.setupDone && app.goDiscover === app.discoverOn,
+       "welcome: online discovery on, setup done; Discover next only if there is one")
+expect(!app.goAddServer, "welcome: services there, no Add server after it")
+app.goAddServer = true
+T.dash.goOn()
+expect(!app.goAddServer && top() !== undefined, "welcome: Add server flag cleared when there are services")
 app.goDiscover = false
 pageStack.pop()
 Services.onlineDiscover = false
+T.wlid = Services.save({ type: "lidarr", name: "Lidarr", url: "http://127.0.0.1:8765", apiKey: "k1" })
+T.wel2 = pageStack.push("$P/WelcomeDialog.qml")
+---
+T.wel2.music = true
+T.wel2.accept()
+expect(Services.onlineMusic && !Services.onlineDiscover && app.goDiscover, "welcome: music on with a Lidarr: Discover next")
+app.goDiscover = false
+pageStack.pop()
+Services.onlineMusic = false
+Services.remove(T.wlid)
 ---
 // Settings: start page and TMDB key (stored encrypted)
 T.set = pageStack.push("$P/SettingsPage.qml")
@@ -597,7 +685,8 @@ T.di = -1
 for (T.k = 0; T.k < T.dv.count; T.k++) { T.dv.currentIndex = T.k; if (T.dv.currentItem.children.length && T.dash.svcSummary !== undefined && T.dv.model.get(T.k).sid === T.gone) T.di = T.k }
 T.dv.currentIndex = T.di
 T.dv.currentItem.openMenu()
-T.dv.currentItem.menuItem.items[2].clicked()   // Delete
+T.its = T.dv.currentItem.menuItem.items
+for (T.k = 0; T.k < T.its.length; T.k++) if (T.its[T.k].text === "Delete") T.its[T.k].clicked()
 ---
 expect(T.di >= 0 && !Services.get(T.gone).id, "service deleted from its row menu")
 T.rlist = pageStack.push("$P/arr/MediaListPage.qml", { service: T.rad })
@@ -928,6 +1017,13 @@ expect(top().lidarr && top().item.title === "VOLA", "music search result not in 
 pageStack.pop()
 T.md.searchText = ""
 T.md.search()
+T.lidSaved = Services.get(T.lidId)
+Services.remove(T.lidId)
+---
+expect(T.md.kinds.length === 0 && !app.discoverOn && T.md.musicRows.length === 0, "music on, Lidarr removed: no Music tab, no Discover")
+T.lidId = Services.save({ type: "lidarr", name: "Lidarr", url: "http://127.0.0.1:8765", apiKey: "k1" })
+---
+expect(T.md.kinds.join(",") === "music" && app.discoverOn, "Lidarr back: Music tab back")
 Services.onlineMusic = false
 ---
 expect(T.md.kinds.length === 0 && !T.md.discoverOn && T.md.musicRows.length === 0, "music off: tab gone")

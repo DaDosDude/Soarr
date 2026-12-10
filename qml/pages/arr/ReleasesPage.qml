@@ -99,11 +99,11 @@ Page {
     onLimitsChanged: if (useLimits) apply()
 
     function grab(release) {
-        var gen = generation
-        Arr.grab(Api, service, release, function(ok, st, d, err) {
+        var gen = generation, svc = service
+        Arr.grab(Api, svc, release, function(ok, st, d, err) {
             if (!ok) return app.notify(err)
             app.notify(qsTr("Sent to the download client"))
-            app.store.touched(page.service)
+            app.store.touched(svc)
             if (!alive(gen)) return
             var g = {}
             for (var k in grabbed) g[k] = grabbed[k]

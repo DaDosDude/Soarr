@@ -18,12 +18,24 @@ function item(svc, id, name, progress, line, paused) {
 
 // One downloader. v5: qBittorrent's WebAPI ≥ 2.11 (stop/start), see Qbit.isV5.
 // cb(ok, {items, status (header line), paused (all paused)}, error)
-function load(api, svc, cb) {
+// Always answers exactly once: an answer of the wrong shape (a proxy's login page, HTTP 200) is reported, not a
+// silent throw that would leave this downloader "in flight" and never loaded again
+function load(apiIn, svc, cbIn) {
+    var answered = false
+    var cb = function(ok, data, err) { if (answered) return; answered = true; cbIn(ok, data, err) }
+    var odd = qsTr("Unexpected answer (is this address the service's own?)")
+    var api = { call: function(s, m, path, body, handler, timeoutMs) {
+        apiIn.call(s, m, path, body, function(ok, st, d, err) {
+            if (ok && (d === null || typeof d !== "object") && svc.type !== "nzbget") return cb(false, null, odd)
+            try { handler(ok, st, d, err) } catch (e) { console.warn("Soarr: downloads of", svc.type, e); cb(false, null, odd) }
+        }, timeoutMs)
+    } }
     if (svc.type === "nzbget") {
         var st = null, groups = null, failed = "", left = 2
         var done = function() {
             if (--left > 0) return
             if (failed) return cb(false, null, failed)
+            if (!st || typeof st !== "object" || !Array.isArray(groups)) return cb(false, null, odd)
             var eta = Nzbget.etas(groups, st.DownloadRate, st.DownloadPaused)
             cb(true, { status: Nzbget.statusLine(st), paused: !!st.DownloadPaused,
                        items: groups.map(function(g) {
@@ -36,6 +48,7 @@ function load(api, svc, cb) {
     } else if (svc.type === "sabnzbd") {
         Sab.queue(api, svc, function(ok, s, q, err) {
             if (!ok) return cb(false, null, err)
+            if (!q) return cb(false, null, odd)
             cb(true, { status: Sab.statusLine(q), paused: !!q.paused,
                        items: (q.slots || []).map(function(x) {
                            return item(svc, x.nzo_id, x.filename, Sab.progress(x), Sab.line(x, q.paused), Sab.isPaused(x))
@@ -44,6 +57,7 @@ function load(api, svc, cb) {
     } else if (svc.type === "qbittorrent") {
         Qbit.torrents(api, svc, function(ok, s, list, err) {
             if (!ok) return cb(false, null, err)
+            if (!Array.isArray(list)) return cb(false, null, odd)
             var busy = Qbit.sortList((list || []).filter(function(t) { return t.progress < 1 }), "added")
             var speed = 0
             ;(list || []).forEach(function(t) { speed += t.dlspeed || 0 })

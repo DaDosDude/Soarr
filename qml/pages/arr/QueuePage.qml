@@ -57,10 +57,10 @@ Page {
     }
 
     function remove(id, blocklist) {
-        var gen = generation
-        Arr.removeFromQueue(Api, service, id, blocklist, function(ok, st, d, err) {
+        var gen = generation, svc = service
+        Arr.removeFromQueue(Api, svc, id, blocklist, function(ok, st, d, err) {
             if (!ok) return app.notify(err)
-            app.store.touched(service)
+            app.store.touched(svc)
             if (alive(gen)) setRecords(records.filter(function(r) { return r.id !== id }))
         })
     }

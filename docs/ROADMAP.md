@@ -1,7 +1,8 @@
 # Roadmap
 
-Priority (Dos, 2026-12-03): **Sonarr, Radarr, NZBGet, qBittorrent.** Prowlarr, Bazarr and SABnzbd keep
-their connection test and Dashboard status line (phase 1), nothing more for now: see "Later".
+Priority (Dos, 2026-12-03): **Sonarr, Radarr, NZBGet, qBittorrent**; SABnzbd pages since 2026-12-07 (forum
+request), Lidarr since 2026-12-09. Prowlarr and Bazarr keep their connection test and Dashboard status line
+(phase 1), nothing more for now: see "Later".
 
 ## Dos's wish list (Notes app, 2026-12-06)
 Recorded, not planned yet. Dos: "first get the basics to work". Where an item fits an existing
@@ -120,6 +121,11 @@ Order: cheapest first (Dos, 2026-12-07).
   albums to monitor), edit/delete. Checked against a real Lidarr 3.1.6 in Docker.
 - [x] Discover → Music (2026-12-09, Dos asked; ListenBrainz approved): trending artists, top albums, similar to
   your artists, popular per picked genre; pictures and adding through Lidarr; opt-in switch in Settings.
+- [x] From Dos's notes (2026-12-10): Discover tabs only for services in use (movies: Radarr, series: Sonarr,
+  music: Lidarr); first start asks for both Discover switches; Add server is the default, Edit server changes a
+  whole server (address, outside address behind a tick, add/remove services, optionally going through each
+  service's key again); a single service typed without a port gets the usual one; NZBGet delete in post-processing.
+- [x] Network changes picked up without a restart (2026-12-10, Dos asked): Wi-Fi ↔ mobile data, VPN on/off.
 - Whisparr (adult, a Radarr fork; Dos: "Adult content should not be ignored"): reuse the Radarr pages
 - Chaptarr (books and audiobooks, *arr-style; Dos, 2026-12-07). Check its API version and how close it is to
   the Sonarr/Radarr pages before building.
@@ -134,7 +140,6 @@ Order: cheapest first (Dos, 2026-12-07).
 - Device testing, Harbour validator, decide Jolla Store vs OpenRepos/Chum; licence: GPLv3 or later (Dos, 2026-12-06; LICENSE, spec, README)
 
 ## Later (on request only)
-Status line + connection test exist; no feature pages planned. Dos doesn't run SABnzbd and rarely uses
-Prowlarr/Bazarr, so none of these can be tested on real servers.
+Status line + connection test exist; no feature pages planned. Dos rarely uses Prowlarr/Bazarr.
 - Prowlarr: indexer management (status, test, enable/disable); its search is in Phase 4
 - Bazarr: badges, wanted episodes/movies, search per language or all

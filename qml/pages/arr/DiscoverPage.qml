@@ -18,13 +18,11 @@ Page {
     id: page
     allowedOrientations: Orientation.All
 
-    readonly property bool tmdbOn: Services.onlineDiscover && Services.hasTmdbKey
-    readonly property bool musicOn: Services.onlineMusic
-    readonly property bool discoverOn: tmdbOn || musicOn
+    readonly property var kinds: app.discoverKinds        // only what is switched on and has a service
+    readonly property bool discoverOn: kinds.length > 0
     readonly property var radarrs: Services.services.filter(function(s) { return s.type === "radarr" })
     readonly property var sonarrs: Services.services.filter(function(s) { return s.type === "sonarr" })
     readonly property var lidarrs: Services.services.filter(function(s) { return s.type === "lidarr" })
-    readonly property var kinds: (tmdbOn ? ["movies", "series"] : []).concat(musicOn ? ["music"] : [])
     property string pickedKind: Services.setting("discoverKind", "movies")
     readonly property string kind: kinds.indexOf(pickedKind) >= 0 ? pickedKind : (kinds.length ? kinds[0] : "movies")
     property string radarrId: radarrs.length ? radarrs[0].id : ""
@@ -34,11 +32,14 @@ Page {
     readonly property bool music: kind === "music"
     readonly property var servers: music ? lidarrs : movies ? radarrs : sonarrs
     // Where adding goes (may be empty: then the rows are browse-only)
-    readonly property var service: Services.get(music ? lidarrId : movies ? radarrId : sonarrId)
+    // Re-read when any service changes (Edit server keeps the id but changes the address)
+    readonly property var service: Services.services.length >= 0 ? Services.get(music ? lidarrId : movies ? radarrId : sonarrId) : ({})
     readonly property var library: service.id ? app.store.library(service.id).items : []
     // Music: the genre rows (picked on the Music tab or in Settings) and whether "similar" has artists to go by
     property var genres: Music.parseGenres(Services.setting("musicGenres", "[]"))
-    readonly property var musicRows: music ? Music.rows(genres, !!service.id) : []
+    // A bool: changes only when it flips, so saving some service doesn't rebuild (and reload) all music rows
+    readonly property bool hasLidarr: !!service.id
+    readonly property var musicRows: music ? Music.rows(genres, hasLidarr) : []
     function rereadGenres() {
         var s = Services.setting("musicGenres", "[]")
         if (s !== JSON.stringify(genres)) genres = Music.parseGenres(s)
@@ -195,6 +196,8 @@ Page {
     }
 
     Component.onCompleted: loadLibrary()
+    // The tab or server can change without setKind/pickServer (a tab appears or goes when services change)
+    onServiceChanged: loadLibrary()
 
     SilicaFlickable {
         anchors.fill: parent
@@ -379,7 +382,7 @@ Page {
 
             Repeater {
                 id: rows
-                model: page.tmdbOn && !page.music ? Discover.ROWS : []
+                model: page.discoverOn && !page.music ? Discover.ROWS : []
                 DiscoverRow {
                     visible: !page.searchOn
                     title: Discover.listLabels()[modelData]
@@ -423,7 +426,10 @@ Page {
                     mark: Music.markOwned
                     art: function(x, cb) {
                         if (!page.service.id) return cb("")
-                        Music.lookup(Api, page.service, x, function(ok, v) { cb(ok && v ? v.poster : "") })
+                        var rowLife = life                  // this row (rebuilt when the rows change)
+                        Music.lookup(Api, page.service, x, function(ok, v) {
+                            if (!rowLife.dead) cb(ok && v ? v.poster : "")
+                        })
                     }
                     onPicked: page.open(item)
                 }
@@ -433,7 +439,8 @@ Page {
                 x: Theme.horizontalPageMargin
                 width: parent.width - 2 * Theme.horizontalPageMargin
                 visible: !page.discoverOn
-                text: qsTr("Discover is off. Turn on \"Discover online (TMDB)\" or \"Discover music online (ListenBrainz)\" in Settings.")
+                text: qsTr("Discover is off. Turn on \"Discover online (TMDB)\" or \"Discover music online (ListenBrainz)\" "
+                           + "in Settings; it shows what you can add to your Radarr, Sonarr or Lidarr.")
                 wrapMode: Text.Wrap
                 color: Theme.secondaryHighlightColor
             }

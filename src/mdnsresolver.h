@@ -61,6 +61,11 @@ public:
 
     static const QNetworkRequest::Attribute OriginalHostAttribute;
 
+    // Thread-safe. A number that goes up each time the phone's networks change (Wi-Fi ↔ mobile data, a VPN
+    // coming or going: the set of interface addresses differs). Looked at again at most once a second. A change
+    // also clears the looked-up and "nothing answered" names, which belonged to the old network.
+    static int networkGeneration();
+
 private:
     struct Pending;
     void sendQuery(Pending *p);

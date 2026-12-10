@@ -18,12 +18,26 @@ namespace {
 class ImageNam : public QNetworkAccessManager
 {
 public:
-    explicit ImageNam(QObject *parent) : QNetworkAccessManager(parent) { }
+    explicit ImageNam(QObject *parent) : QNetworkAccessManager(parent), m_netGen(MdnsResolver::networkGeneration()) { }
 
 protected:
     QNetworkReply *createRequest(Operation op, const QNetworkRequest &original,
                                  QIODevice *outgoingData) override
     {
+        // Another network (Wi-Fi ↔ mobile data, VPN): drop the old connections; and Qt can keep "not
+        // accessible" after a change, which would refuse every picture until a restart
+        const int gen = MdnsResolver::networkGeneration();
+        if (gen != m_netGen) {
+            m_netGen = gen;
+            // Posters still loading on the old network are cut off first (they end, as failed, instead of hanging
+            // on a stopped connection); then the old connections go
+            for (QNetworkReply *r : findChildren<QNetworkReply *>())
+                if (r->isRunning())
+                    r->abort();
+            clearAccessCache();
+        }
+        if (networkAccessible() == NotAccessible)
+            setNetworkAccessible(Accessible);
         QNetworkRequest req(original);
         if (!MdnsResolver::rewrite(req)) {
             // Image loading runs in its own thread, so a short blocking lookup
@@ -42,6 +56,9 @@ protected:
 #endif
         return reply;
     }
+
+private:
+    int m_netGen;
 };
 }
 

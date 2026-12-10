@@ -59,6 +59,8 @@ Column {
             more = hasMore
             // Pages can overlap when the ranking moves: each title once. Rows are appended (a new model
             // would jump the row back to its start).
+            // Marked against the library as it is now: it may have arrived while this page was loading
+            found = mark ? mark(found, library) : Discover.markOwned(found, library)
             var seen = {}
             items.forEach(function(x) { seen[x.key] = true })
             var add = found.filter(function(x) { return !seen[x.key] })

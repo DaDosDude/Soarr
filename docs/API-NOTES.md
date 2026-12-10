@@ -3,6 +3,9 @@
 Verify against the real server before relying on a field; versions differ. Dos's stack: NZBGet, qBittorrent (≥ 5.2),
 Sonarr, Radarr, Prowlarr, Bazarr on a Ugreen NAS.
 
+After a network change ApiClient sends a request again only if it just reads (GET; SABnzbd modes that report;
+NZBGet's reporting methods: `safeToRepeat`). Anything that changes something is reported to the user instead.
+
 ## Sonarr (v3 and v4: `/api/v3`)
 
 | Purpose | Call |
@@ -121,6 +124,14 @@ Same patterns as Sonarr with `movie` instead of `series`:
   `DownloadRate` (Soarr computes it, NZBGet doesn't send one). History entries of `Kind: "DUP"` are hidden.
 - `history(false)` → `NZBID, Name, Status ("SUCCESS/ALL", "FAILURE/PAR"…), FileSizeMB, HistoryTime`
 - Errors come as HTTP 200 with `{error:{message}}`: ApiClient turns that into `ok=false`.
+- `editqueue` returns `false` (HTTP 200, no message) when it refuses (unknown id or command).
+- A download in post-processing (status `PP_QUEUED`, `LOADING_PARS`, `VERIFYING_SOURCES`, `REPAIRING`,
+  `VERIFYING_REPAIRED`, `RENAMING`, `UNPACKING`, `MOVING`, `EXECUTING_SCRIPT`, `PP_FINISHED`): `GroupDelete`
+  answers `true` and does nothing; `PostDelete` (by NZBID) cancels it, and it goes to the history. Checked on
+  NZBGet 26.3 (a script held the download in `EXECUTING_SCRIPT`). `Nzbget.remove` looks the state up first
+  (a failed lookup is reported, not guessed) and tries the other command when one answers `false`.
+- Only the reporting methods (`list…`, `status`, `history`, `version`, `config`, `log`) are sent again after a
+  network change; `append`, `editqueue` and the like are reported instead (they may have arrived already).
 
 ## qBittorrent (WebUI API v2)
 

@@ -64,15 +64,16 @@ Page {
     }
 
     function add(item, payload) {
-        Arr.add(Api, service, payload, function(ok, st, d, err) {
+        var svc = service                       // the page can be gone when the answer comes
+        Arr.add(Api, svc, payload, function(ok, st, d, err) {
             if (!ok) return app.notify(err)
             app.notify(qsTr("Added %1").arg(d.title || item.title))
-            app.store.touched(service)
+            app.store.touched(svc)
+            app.store.putItem(svc.id, d)
             if (typeof page === "undefined" || !page) return
             // modelData is a copy of the array element: match by external id
             var key = sonarr ? "tvdbId" : lidarr ? "foreignArtistId" : "tmdbId"
             results = results.map(function(r) { return r[key] === item[key] ? d : r })
-            app.store.putItem(service.id, d)
         })
     }
 

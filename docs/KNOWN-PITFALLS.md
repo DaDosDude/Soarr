@@ -521,3 +521,144 @@ Threadfish history reviewed: all 37 commits up to `a48e766` (2026-12-03). Lemmy/
   the item. Also: don't rebuild a Repeater's model when only one row needs new data (the "similar" row reloads
   itself once the library is there, `needsLibrary`).
 - Where: DiscoverRow (rows and tiles, fixed 2026-12-09). Any delegate that starts its own requests.
+
+## NZBGet's delete does nothing for a download in post-processing, and refusals come back as `false`
+
+- Symptom: Delete on an NZBGet download says "Deleted", and the download is still there.
+- Cause: the download was in post-processing (unpacking, repair, a script). NZBGet answers `GroupDelete` for it
+  with `true` and leaves it running; only `PostDelete` cancels a post-job. Also: `editqueue` reports a refusal as
+  `false` with HTTP 200 and no text, which Soarr counted as success.
+- Fix: `Nzbget.remove` looks the download up first (`listgroups`) and sends `PostDelete` when its status is a
+  post-processing one, else `GroupDelete` (and `PostDelete` after all if that is refused); `Nzbget.edit` turns
+  `false` into an error ("NZBGet refused this"). Checked on a real NZBGet 26.3 with a download held in
+  post-processing by a slow script.
+- Where: Nzbget.js (fixed 2026-12-10). The same goes for any API that reports failure in the body with HTTP 200
+  (check SABnzbd's `status: false` too).
+
+
+## A callback that reads a page property after the page was popped stops halfway
+
+- Symptom: a movie deleted (or added, or a release grabbed) and the page left before the answer: no "Deleted"
+  toast, and the item stays in the library list until the next full reload.
+- Cause: the callback used `service` / `page.service` after the server answered; with the page gone that name
+  no longer resolves, the callback throws there, and the store update after it never runs.
+- Fix: take everything the callback needs into locals before the request (`var svc = service`) and use only
+  those for the app-wide work (`app.store.touched(svc)`, `putItem(svc.id, …)`); touch the page only after an
+  `alive()` check.
+- Where: Series/MovieDetailPage remove, AddMediaPage add, QueuePage remove, ReleasesPage grab (fixed
+  2026-12-10). Every page action whose answer updates `app.store`.
+
+
+## One shared callback list: a waiter that throws drops the rest
+
+- Symptom: the busy indicator after tapping a Discover music tile spins forever; tile pictures stop loading.
+- Cause: Music.lookup shares one Lidarr lookup between everyone waiting for it and called the waiters in a loop,
+  then started the next queued lookup. A waiter from a destroyed tile threw ("invalid context"), which ended
+  the loop and skipped the queue.
+- Fix: each waiter in its own `try/catch`, the queue started in `finally`; the tile's wrapper checks its row's
+  `life` object too.
+- Where: Music.js lookup (fixed 2026-12-10). Any shared queue or waiter list.
+
+
+## Retries that share one flag block each other
+
+- Symptom: the first qBittorrent request after leaving home fails with "Unauthorized"; the next one works.
+- Cause: the retry to the outside address and the qBittorrent re-login used the same `retried` flag. The rerouted
+  request reached the outside host without a session cookie (403), and the login was skipped because the
+  request counted as retried already.
+- Fix: one bit per kind of retry (`Rerouted`, `LoggedIn`); each happens at most once, independently.
+- Where: ApiClient::send / handleFinished (fixed 2026-12-10).
+
+
+## Locals in main() are destroyed before the view that uses them
+
+- Symptom: a possible crash on exit (QML still evaluating bindings or timers on `Services` / `Api`).
+- Cause: `ServiceManager`, `ApiClient` and `LinkHandler` are locals declared after the `QQuickView`, so C++ destroys
+  them first while the view's QML can still reach them as context properties.
+- Fix: `view.reset()` after `app->exec()`, before returning.
+- Where: main.cpp (fixed 2026-12-10).
+
+
+## A page's copy of a service goes stale when the service is edited
+
+- Symptom: after Edit server moved a NAS to a new address, Discover still searched and added on the old one, and
+  the library of that server could show a spinner for the rest of the session.
+- Cause: `Services.get(id)` in a binding only re-runs when the id changes; editing keeps the id. The store then got
+  the old copy, dropped the answer as "re-pointed" and left `loading: true`, so every later load was skipped.
+- Fix: bindings that hold a service also read `Services.services`; `ArrStore.loadLibrary` takes the current
+  service by id and clears `loading` when it drops an answer.
+- Where: DiscoverPage, ArrStore (fixed 2026-12-10).
+
+
+## Switching networks (Wi-Fi → mobile data + VPN) left Soarr not working until a restart
+
+- Symptom: Dos left home Wi-Fi with the VPN on: requests kept failing; only restarting Soarr helped.
+- Cause: nothing reacted to a network change. Qt 5.6's QNetworkAccessManager ties itself to the network that was up
+  at the first request and can stay "not accessible" when it goes; kept-alive connections and looked-up names
+  pointed at the old network; and home/away answers from the old network (up to 60 s "home") were still used.
+- Fix: detect the change from the interface addresses before each request; then a fresh manager, all home/away
+  and mDNS answers forgotten, requests still out aborted and sent again once, old checks ignored. A
+  "network session failed" error also gets a fresh manager and one retry; a "not accessible" without a change
+  only switches access back on (no aborts). The image loader drops its connections and switches access back on.
+- Where: ApiClient::followNetwork, MdnsResolver::networkGeneration, NetworkFactory (fixed 2026-12-10). Test:
+  "network change" in api_test.qml. Confirmed on the phone by Dos (Wi-Fi → outside network). Only requests that
+  read are repeated; a change (add, grab, delete) cut off by the switch is reported ("check whether it went
+  through"), never sent twice. mDNS answers and home checks from the old network are ignored. Threadfish uses the
+  same Qt and likely has the same problem.
+
+
+## A new version in the .pro didn't reach the About page
+
+- Symptom: after the bump to 0.3.1 the package was 0.3.1, but About still said 0.3.0.
+- Cause: the version reaches the code as a define (`APP_VERSION`); make doesn't rebuild an object when only a
+  define changed, so the old `main.o` was linked again. Same for the built-in TMDB key (`tmdb.key`).
+- Fix: `main.o` depends on `harbour-soarr.pro` and `servicemanager.o` on `tmdb.key` (QMAKE_EXTRA_TARGETS).
+  Check About after a version bump.
+- Where: harbour-soarr.pro (fixed 2026-12-10).
+
+
+## Logging in to qBittorrent without a username can get the phone banned
+
+- Symptom: right after Add server, qBittorrent answers "IP banned" before its login was even entered.
+- Cause: Add server saves all services at once; every save makes the overview poll every row, and each
+  qBittorrent poll (403) triggered a login with an empty username. qBittorrent bans after 5 failures (1 h).
+- Fix: no login attempt while the username is empty; "qBittorrent needs a username and password" instead.
+  (A qBittorrent that skips logins for the local network never answers 403, so it still works without one.)
+  A wrong password: one login at a time per service (the other requests wait for it), and after a refused login
+  no new attempt with the same login for 10 minutes; a changed username/password tries at once.
+- Where: ApiClient::handleFinished, qbitLoginShared (fixed 2026-12-10). Any service that counts failed logins.
+
+
+## Qt's redirect following takes the API key to any host
+
+- Symptom: none visible; a reverse proxy answering 302 to another host (an SSO page) got the API key and the
+  Basic-auth password, and Soarr connected to a host the user never set up.
+- Cause: `FollowRedirectsAttribute` in Qt 5.6 follows any redirect and copies the raw headers (`X-Api-Key`,
+  `Authorization`, the rewritten `Host`).
+- Fix: no automatic following; handleFinished follows a redirect only on the same server (by name or its mDNS IP;
+  http → https allowed, never back), at most 3 times, and only for requests without a body. Otherwise:
+  "The server sends Soarr on to …: enter that address in the service instead". Test: "redirects".
+- Where: ApiClient (fixed 2026-12-10), also for TMDB and ListenBrainz (same host only).
+
+
+## A timeout is not "never arrived"
+
+- Symptom: a delete through a slow home address could be sent again to the outside address (twice on the server,
+  or an error although it worked).
+- Cause: the reroute to the outside address treated timeouts and dropped networks like a refused connection.
+- Fix: refused / host not found / no session: rerouted as before. Timeouts and dropped networks: rerouted only
+  for requests that just read (`safeToRepeat`); a change reports the error.
+  The same for the retry that forgets a remembered `.local` address.
+- Where: ApiClient::handleFinished (fixed 2026-12-10).
+
+
+## An answer of the wrong shape left a row at "Connecting…" for good
+
+- Symptom: a downloader behind a proxy login page (HTTP 200, HTML) stayed "Connecting…" on the overview and was
+  never polled again; on Downloads it never loaded again.
+- Cause: the summary read `d.queue.kbpersec` etc. without a check; the throw skipped the callback, and the page
+  kept the service marked as in flight.
+- Fix: `Logic.summary` and `Downloads.load` check the shape and always answer exactly once ("Unexpected answer
+  (is this address the service's own?)"); a non-JSON answer is an error before any field is read. Test: "odd
+  answers".
+- Where: Logic.js, Downloads.js (fixed 2026-12-10). Any callback that reads fields of a server answer.

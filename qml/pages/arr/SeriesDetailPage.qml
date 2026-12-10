@@ -95,9 +95,10 @@ Page {
 
     function remove(deleteFiles, exclude) {
         var id = item.id, title = item.title, svc = service
-        Arr.deleteItem(Api, service, id, deleteFiles, exclude, function(ok, st, d, err) {
-            if (ok) app.store.touched(service)
+        // Only svc in the callback: the page can be gone by then
+        Arr.deleteItem(Api, svc, id, deleteFiles, exclude, function(ok, st, d, err) {
             if (!ok) return app.notify(err)
+            app.store.touched(svc)
             app.notify(qsTr("Deleted %1").arg(title))
             app.store.removeItem(svc.id, id)
             if (typeof page !== "undefined" && page && pageStack.currentPage === page) pageStack.pop()

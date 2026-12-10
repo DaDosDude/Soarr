@@ -19,11 +19,38 @@ function pauseAll(api, svc, cb) { rpc(api, svc, "pausedownload", [], cb) }
 function resumeAll(api, svc, cb) { rpc(api, svc, "resumedownload", [], cb) }
 // limitBps: bytes/s, 0 = unlimited (rate() takes KB/s)
 function setLimit(api, svc, limitBps, cb) { rpc(api, svc, "rate", [Math.round((limitBps || 0) / 1024)], cb) }
-function edit(api, svc, command, ids, cb) { rpc(api, svc, "editqueue", [command, "", ids], cb) }
+// editqueue answers true or false: false means NZBGet refused (no error text of its own), which is an error here
+function edit(api, svc, command, ids, cb) {
+    rpc(api, svc, "editqueue", [command, "", ids], function(ok, st, d, err) {
+        if (ok && d === false) return cb(false, st, d, qsTr("NZBGet refused this"))
+        cb(ok, st, d, err)
+    })
+}
 function pause(api, svc, id, cb) { edit(api, svc, "GroupPause", [id], cb) }
 function resume(api, svc, id, cb) { edit(api, svc, "GroupResume", [id], cb) }
 function moveTop(api, svc, id, cb) { edit(api, svc, "GroupMoveTop", [id], cb) }
-function remove(api, svc, id, cb) { edit(api, svc, "GroupDelete", [id], cb) }   // to history as deleted
+// Post-processing states (unpacking, repair, scripts): such a download is a post-job. NZBGet answers GroupDelete
+// for it with true but leaves it running; PostDelete cancels it (checked on NZBGet 26.3).
+var PP_STATES = ["PP_QUEUED", "LOADING_PARS", "VERIFYING_SOURCES", "REPAIRING", "VERIFYING_REPAIRED", "RENAMING",
+                 "UNPACKING", "MOVING", "EXECUTING_SCRIPT", "PP_FINISHED"]
+function inPostProcessing(group) { return !!group && PP_STATES.indexOf(group.Status) >= 0 }
+
+// To history as deleted. Looks up the download's state first (a failed lookup is an error: guessing could report
+// "Deleted" for a post-job that keeps running). Post-processing: PostDelete, else GroupDelete; whichever NZBGet
+// refuses (the state can change in between: a post-job just finished, or just started), the other one after all.
+function remove(api, svc, id, cb) {
+    groups(api, svc, function(ok, st, d, err) {
+        if (!ok) return cb(false, st, d, err)
+        var g = Array.isArray(d) ? d.filter(function(x) { return x.NZBID === id })[0] : null
+        var first = inPostProcessing(g) ? "PostDelete" : "GroupDelete"
+        var second = first === "PostDelete" ? "GroupDelete" : "PostDelete"
+        edit(api, svc, first, [id], function(ok2, st2, d2, err2) {
+            if (ok2 || d2 !== false) return cb(ok2, st2, d2, err2)
+            edit(api, svc, second, [id], cb)
+        })
+    })
+}
+
 function redownload(api, svc, id, cb) { edit(api, svc, "HistoryRedownload", [id], cb) }
 function retryFailed(api, svc, id, cb) { edit(api, svc, "HistoryRetryFailed", [id], cb) }
 function removeHistory(api, svc, id, cb) { edit(api, svc, "HistoryDelete", [id], cb) }

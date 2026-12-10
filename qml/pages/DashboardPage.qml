@@ -15,7 +15,7 @@ Page {
     property var pending: ({})
     // Attached to the right (swipe right-to-left): Discover when it is on (Downloads then hangs off Discover),
     // else Downloads when there is a downloader.
-    readonly property bool discoverOn: (Services.onlineDiscover && Services.hasTmdbKey) || Services.onlineMusic
+    readonly property bool discoverOn: app.discoverOn
     readonly property bool hasDownloaders: Services.services.some(Downloads.isDownloader)
     property string attached: ""             // "discover" | "downloads" | ""
     function syncDiscover() {
@@ -28,6 +28,11 @@ Page {
     }
     // Shortcuts (app.goDiscover / app.goDownloads): go forward to what was asked for
     function goOn() {
+        if (app.goAddServer) {                              // first start: straight on to adding the server
+            app.goAddServer = false
+            if (!Services.services.length) return firstServer.restart()
+        }
+        if (app.goDiscover && attached !== "discover") app.goDiscover = false   // nothing to go to: don't jump later
         if (app.goDiscover && attached === "discover") {   // start page, or just switched on in the welcome dialog
             app.goDiscover = false
             pageStack.navigateForward(PageStackAction.Immediate)
@@ -105,8 +110,40 @@ Page {
         d.accepted.connect(function() { page.addServer(d.collect()) })
         return d
     }
-    function addServer(list) {
-        var ids = list.map(function(s) { return Services.save(s) })
+    // Edit server: every service on that host at once (address, outside address, which services)
+    function openEditServer(host) {
+        var d = pageStack.push(Qt.resolvedUrl("ServerDialog.qml"), { editHost: host })
+        d.accepted.connect(function() { page.saveServer(d.plan()) })
+        return d
+    }
+    // Updates at once; removals after a countdown, and the new services' dialogs only after that (not on top of
+    // it, where it can't be seen or cancelled). Cancelled: the unticked services stay, with the new address.
+    property var pendingServer: null
+    function saveServer(plan) {
+        plan.update.forEach(function(s) { Services.save(s) })
+        if (!plan.remove.length) return setupAfterEdit(plan)
+        // Each countdown finishes its own plan: a second Edit server during a countdown makes Silica run the
+        // first one's callback right away, and that must not pick up the new plan.
+        pendingServer = plan
+        var names = plan.remove.map(function(id) { return Services.get(id).name }).join(", ")
+        serverRemorse.execute(qsTr("Removing %1").arg(names), function() { page.finishServer(plan, true) })
+    }
+    function finishServer(plan, removing) {
+        if (!plan || plan.done) return
+        plan.done = true
+        if (pendingServer === plan) pendingServer = null
+        if (removing) plan.remove.forEach(function(id) { Services.remove(id) })
+        else plan.keep.forEach(function(s) { Services.save(s) })
+        setupAfterEdit(plan, removing ? [] : plan.keep)
+    }
+    // The key/login round after Edit server: the new services, and with "go through the API keys" all of them
+    function setupAfterEdit(plan, kept) {
+        var again = plan.reviewKeys ? plan.update.concat(kept || []).map(function(s) { return s.id }) : []
+        if (plan.add.length || again.length) addServer(plan.add, again)
+    }
+    // list: new services to save; again: ids of saved ones to go through as well (first)
+    function addServer(list, again) {
+        var ids = (again || []).concat(list.map(function(s) { return Services.save(s) }))
         setupTotal = ids.length
         setupQueue = ids
         if (status === PageStatus.Active) setupNext.restart()
@@ -122,6 +159,11 @@ Page {
         var d = pageStack.push(Qt.resolvedUrl("ServiceDialog.qml"),
                                { service: svc, step: qsTr("%1 of %2").arg(setupTotal - setupQueue.length).arg(setupTotal) })
         d.rejected.connect(function() { page.setupQueue = [] })
+    }
+    Timer {
+        id: firstServer
+        interval: 50                                        // after the welcome dialog's transition
+        onTriggered: page.openAddServer()
     }
     Timer {
         id: setupNext
@@ -169,7 +211,7 @@ Page {
                 onClicked: app.openSettings()
             }
             MenuItem {
-                text: qsTr("Add service")
+                text: qsTr("Add single service")
                 onClicked: pageStack.push(Qt.resolvedUrl("ServiceDialog.qml"))
             }
             MenuItem {
@@ -215,6 +257,11 @@ Page {
                     onClicked: pageStack.push(Qt.resolvedUrl("ServiceDialog.qml"), { service: Services.get(sid) })
                 }
                 MenuItem {
+                    text: qsTr("Edit server")
+                    visible: Logic.hostOf(Services.get(sid).url).length > 0
+                    onClicked: page.openEditServer(Logic.hostOf(Services.get(sid).url))
+                }
+                MenuItem {
                     text: qsTr("Move up")
                     onClicked: Services.move(sid, -1)
                 }
@@ -254,5 +301,10 @@ Page {
         }
 
         VerticalScrollDecorator { }
+    }
+
+    RemorsePopup {
+        id: serverRemorse
+        onCanceled: page.finishServer(page.pendingServer, false)
     }
 }

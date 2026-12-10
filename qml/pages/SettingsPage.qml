@@ -12,7 +12,7 @@ Page {
     property string genresText: Services.setting("musicGenres", "[]")
 
     // "dashboard", "calendar", "discover", "service:<id>"
-    readonly property var startKeys: ["dashboard", "calendar"].concat(Services.onlineDiscover || Services.onlineMusic ? ["discover"] : []).concat(
+    readonly property var startKeys: ["dashboard", "calendar"].concat(app.discoverOn ? ["discover"] : []).concat(
         Services.services.map(function(s) { return "service:" + s.id }))
     readonly property var startLabels: {
         var l = { dashboard: qsTr("Services overview"), calendar: qsTr("Calendar"), discover: qsTr("Discover") }
@@ -64,8 +64,8 @@ Page {
                 id: onlineSwitch
                 text: qsTr("Discover online (TMDB)")
                 description: qsTr("Soarr then also talks to TMDB (themoviedb.org) for lists of trending, popular and "
-                                  + "top rated movies and series, and their posters. Off: Soarr only talks to your own "
-                                  + "servers; movie lists then come from your Radarr, and there are no series lists.")
+                                  + "top rated movies and series, and their posters. Movies show when you have a Radarr, "
+                                  + "series when you have a Sonarr. Off: Soarr only talks to your own servers.")
                 automaticCheck: false
                 checked: Services.onlineDiscover
                 onClicked: Services.onlineDiscover = !Services.onlineDiscover
@@ -118,7 +118,7 @@ Page {
                 text: qsTr("Discover music online (ListenBrainz)")
                 description: qsTr("Soarr then also talks to ListenBrainz (listenbrainz.org, no account needed) for lists "
                                   + "of trending artists, top albums, artists similar to yours and popular artists in "
-                                  + "the genres you pick. Pictures and adding go through your Lidarr.")
+                                  + "the genres you pick. Shows when you have a Lidarr; pictures and adding go through it.")
                 automaticCheck: false
                 checked: Services.onlineMusic
                 onClicked: Services.onlineMusic = !Services.onlineMusic
