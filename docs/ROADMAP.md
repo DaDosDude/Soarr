@@ -126,9 +126,23 @@ Order: cheapest first (Dos, 2026-12-07).
   whole server (address, outside address behind a tick, add/remove services, optionally going through each
   service's key again); a single service typed without a port gets the usual one; NZBGet delete in post-processing.
 - [x] Network changes picked up without a restart (2026-12-10, Dos asked): Wi-Fi ↔ mobile data, VPN on/off.
-- Whisparr (adult, a Radarr fork; Dos: "Adult content should not be ignored"): reuse the Radarr pages
-- Chaptarr (books and audiobooks, *arr-style; Dos, 2026-12-07). Check its API version and how close it is to
-  the Sonarr/Radarr pages before building.
+- [x] Whisparr v2 and v3 (2026-12-11, Dos: "Add the remaining Arr services"; earlier: "Adult content should not be
+  ignored"): two service types. v2 takes the Sonarr pages (sites, years as seasons, scenes by release date), v3 the
+  Radarr pages (movies and scenes in one list, scene/movie and studio shown, lookup searches both). The test tells
+  a v2 from a v3 server. Not on the cover (home screen) and not in Discover. Checked against 2.3.0 and 3.6.5 in Docker.
+- [x] Chaptarr (Dos, 2026-12-07; "Add the remaining Arr services", 2026-12-11): authors (library, Lidarr-shaped),
+  author page with books (each an ebook or an audiobook; filter by kind, monitored, missing), monitor / search /
+  interactive search per book, add an author as ebooks, audiobooks or both (each with its own root folder and
+  profiles, through `/author/import` like its web interface), queue, wanted, history, calendar, cover.
+  Edit… per kind (quality and metadata profile, monitored; root folders stay in Chaptarr's web interface) and
+  Delete… asks which kind for an author kept as both (Dos, 2026-12-11). Checked against 0.9.1000 in Docker.
+- [-] Readarr: not supported (Dos, 2026-12-11: retired upstream, its metadata server is gone; Chaptarr replaces it).
+- [x] Discover → Books (Dos, 2026-12-10/11; Open Library approved 2026-12-11, covers included): trending this
+  week, popular this year, popular per picked genre; book page with description and subjects; separate buttons
+  to add a book to the right service, audiobook or ebook (Dos: "multiple buttons to add to the right service"); a
+  button (and the Books tab) disappears when its service is not there (Dos: "make it disappear if a service is not there").
+  Chaptarr finds the book by ISBN (from Open Library) and adds just that book (`POST /book`). Opt-in switch in
+  Settings and on the first start. Search on the tab goes through Chaptarr.
 - Tautulli (Plex activity and statistics; Dos uses Plex, so it can be tested on a real server)
 - Overseerr / Jellyseerr requests
 - Jackett / NZBHydra2 (indexer search, for setups without Prowlarr)

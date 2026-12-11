@@ -47,10 +47,9 @@ Page {
     }
 
     function title(r) {
-        if (sonarr && r.series)
-            return r.series.title + (r.episode ? " " + Arr.episodeCode(r.episode.seasonNumber, r.episode.episodeNumber) : "")
+        if (sonarr && r.series) return Arr.queueTitle(service, r)
         if (r.movie) return r.movie.title
-        if (r.artist) return r.artist.artistName + (r.album ? " – " + r.album.title : "")
+        if (r.artist || r.author) return Arr.queueTitle(service, r)
         return r.sourceTitle || ""
     }
 

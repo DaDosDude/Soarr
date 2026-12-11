@@ -28,6 +28,10 @@ same stack: read it before changing code, and add to it when a new one turns up)
     only after the user switched on "Discover music online" (off by default), only through
     `ApiClient::sendListenBrainz`, GET only. Pictures for them come from the user's Lidarr; not MusicBrainz or
     the Cover Art Archive.
+  - Open Library (openlibrary.org and covers.openlibrary.org, no key, 2026-12-11): the Discover book lists, their details
+    and covers (with archive.org, where many covers redirect to; approved the same day), only after the user
+    switched on "Discover books online" (off by default), only through
+    `ApiClient::sendOpenLibrary` (GET only) and `Api.coverBase()`. Adding goes through the user's Chaptarr.
   Nothing else from these services, and no other outside service, unless the maintainer explicitly approves it first.
 - **Secrets never in plain text on disk**: always via `ServiceManager` / `SecretStore`.
 - **All HTTP through `Api.call`** (C++ `ApiClient`). No `XMLHttpRequest` in QML.
@@ -74,13 +78,25 @@ listed there is not checked). New page or page action: add steps to `tests/page_
 `tests/qmlstub` for any new Silica type/property). UI itself is verified on the device (`sfdk build` → install → run from the terminal for logs, and also from
 the app icon: a terminal start runs outside Sailjail and hides sandbox bugs, see `docs/KNOWN-PITFALLS.md`).
 
+## Releasing a version
+
+The version is in three places; change all of them together:
+- `harbour-soarr.pro` `VERSION` (reaches the About page through `APP_VERSION`; `main.o` rebuilds when the .pro
+  changes, see KNOWN-PITFALLS)
+- `rpm/harbour-soarr.spec` `Version:`
+- `README.md` "Version x.y.z"
+
+Then: build, install, and check the version on the About page; tag `vX.Y.Z`; GitHub release with the RPM (built
+from the committed tree) and the Android link helper APK. Release notes and forum posts say what is in it, never
+what comes next.
+
 ## Layout
 
 ```
 src/apiclient.*        All HTTP: auth per type, timeouts, SSL opt-in, qBit cookie login, home/outside address, network
-                       changes (fresh manager, reading requests sent again), JSON → JS callback; TMDB and ListenBrainz
+                       changes (fresh manager, reading requests sent again), JSON → JS callback; TMDB, ListenBrainz and Open Library
 src/servicemanager.*   Service instances (CRUD, ordering), persisted with encrypted secrets; app settings
-                       (setupDone, startPage, onlineDiscover, onlineMusic, music genres, TMDB key encrypted)
+                       (setupDone, startPage, onlineDiscover, onlineMusic, onlineBooks, music and book genres, TMDB key encrypted)
 src/secretstore.*      Encrypt/decrypt secrets (random 0600 key file in AppDataLocation, CTR keystream + HMAC)
 src/mdnsresolver.*     *.local names via own mDNS query (Sailfish has no nss-mdns, all interfaces); remembered IPs; rewrite to IP;
                        networkGeneration() (the phone's networks changed)
@@ -90,15 +106,17 @@ src/linkhandler.*      Queues incoming links for QML (context property `Links`)
 src/main.cpp           Exposes context properties `Services`, `Api` and `Links`
 qml/harbour-soarr.qml  ApplicationWindow
 qml/js/Logic.js        Per-type registry: labels, categories, page routing, test(), summary(); Add/Edit server plans
-qml/js/Arr.js          Sonarr/Radarr/Lidarr API semantics + list/filter/sort/presentation helpers
+qml/js/Arr.js          Sonarr/Radarr/Lidarr/Whisparr/Chaptarr API semantics + list/filter/sort/presentation helpers
 qml/js/Format.js       bytes/speed/duration/timespan/date helpers
 qml/js/Discover.js     Discover: TMDB lists, details, people (online, opt-in); library marking; tmdb: lookup for adding;
                        which tabs show (kinds: only for services in use)
 qml/js/Music.js        Discover music: ListenBrainz lists (online, opt-in), genres, pictures and lookups through Lidarr
+qml/js/Books.js        Discover books: Open Library lists, details and covers (online, opt-in), genres; adding through Chaptarr
 qml/js/Downloads.js    The Downloads page: everything downloading on all downloaders
 qml/pages/             DashboardPage, ServerDialog (Add/Edit server), ServiceDialog, ServicePage (placeholder),
                        SettingsPage, AboutPage, WelcomeDialog (first start: Discover options, then Add server)
-qml/pages/arr/         Sonarr, Radarr and Lidarr pages (shared, branch on Arr.isSonarr / isLidarr), Discover, Calendar
+qml/pages/arr/         Sonarr, Radarr, Lidarr, Whisparr and Chaptarr pages (shared, branch on Arr.isSonarr / isLidarr /
+                       isChaptarr), Discover, Calendar
 qml/pages/download/    NZBGet and SABnzbd (queue, history) and qBittorrent pages, AddTorrentDialog, AddNzbDialog
 qml/js/Nzbget.js, Sab.js, Qbit.js  Downloader API semantics; Rows.js syncs polled ListModels in place
 qml/components/        ArrStore (app.store: shared queue counts + libraries), Notifier (toast, via app.notify),
@@ -106,7 +124,8 @@ qml/components/        ArrStore (app.store: shared queue counts + libraries), No
 qml/cover/             CoverPage (posters of the latest imports + total download speed)
 android/linkhelper/    Android APK for AppSupport: passes magnet links / .torrent / .nzb files from Android apps to
                        Soarr (build.sh: Docker + Android command-line tools, no Gradle; not part of the RPM)
-tests/                 Mock server (+ mock_arr.py, mock_dl.py, mock_lidarr.py), API tests, page harness + Silica stubs,
+tests/                 Mock server (+ mock_arr.py, mock_dl.py, mock_lidarr.py, mock_whisparr.py,
+                       mock_chaptarr.py), API tests, page harness + Silica stubs,
                        compile check, SABnzbd test server
 docs/                  Architecture, API notes, roadmap, known pitfalls
 ```

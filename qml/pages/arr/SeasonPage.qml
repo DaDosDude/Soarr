@@ -33,9 +33,7 @@ Page {
             loadError = ok ? "" : err
             if (!ok) return
             var n = seasonNumber
-            var list = d.filter(function(e) { return e.seasonNumber === n })
-            list.sort(function(a, b) { return a.episodeNumber - b.episodeNumber })
-            episodes = list
+            episodes = Arr.sortEpisodes(d.filter(function(e) { return e.seasonNumber === n }))
         })
     }
 
@@ -54,6 +52,9 @@ Page {
         })
     }
 
+    // Interactive search title: "S01E02"; Whisparr v2 scenes by their title
+    function episodeName(e) { return Arr.isWhisparr(service) ? (e.title || Arr.episodeLabel(service, e)) : Arr.episodeLabel(service, e) }
+
     function allIds() { return episodes.map(function(e) { return e.id }) }
 
     function interactive(query, title) {
@@ -68,7 +69,7 @@ Page {
         model: page.episodes
 
         header: PageHeader {
-            title: Arr.seasonLabel(page.seasonNumber)
+            title: Arr.seasonLabel(page.seasonNumber, page.service)
             description: page.series.title
         }
 
@@ -86,7 +87,7 @@ Page {
             MenuItem {
                 text: qsTr("Interactive search season")
                 onClicked: page.interactive({ seriesId: page.series.id, seasonNumber: page.seasonNumber },
-                                            page.series.title + " · " + Arr.seasonLabel(page.seasonNumber))
+                                            page.series.title + " · " + Arr.seasonLabel(page.seasonNumber, page.service))
             }
             MenuItem {
                 text: qsTr("Search season")
@@ -116,7 +117,7 @@ Page {
                     MenuItem {
                         text: qsTr("Interactive search")
                         onClicked: page.interactive({ episodeId: modelData.id },
-                                                    page.series.title + " " + Arr.episodeCode(modelData.seasonNumber, modelData.episodeNumber))
+                                                    page.series.title + " " + page.episodeName(modelData))
                     }
                     MenuItem {
                         text: modelData.monitored ? qsTr("Unmonitor") : qsTr("Monitor")
@@ -133,13 +134,13 @@ Page {
                 }
                 Label {
                     width: parent.width
-                    text: modelData.episodeNumber + ". " + (modelData.title || qsTr("TBA"))
+                    text: (modelData.episodeNumber ? modelData.episodeNumber + ". " : "") + (modelData.title || qsTr("TBA"))
                     truncationMode: TruncationMode.Fade
                     color: row.highlighted ? Theme.highlightColor : Theme.primaryColor
                 }
                 Label {
                     width: parent.width
-                    text: (modelData.airDateUtc ? Format.relativeDate(modelData.airDateUtc) + " · " : "")
+                    text: (Arr.episodeDate(modelData) ? Format.relativeDate(Arr.episodeDate(modelData)) + " · " : "")
                           + page.stateLabels[row.epState]
                     font.pixelSize: Theme.fontSizeExtraSmall
                     truncationMode: TruncationMode.Fade

@@ -1,18 +1,23 @@
 # Soarr
 
-Native Sailfish OS app to manage your self-hosted media stack: Sonarr, Radarr, Lidarr, NZBGet, SABnzbd and
-qBittorrent (Prowlarr and Bazarr: status only). Talks only to your own servers (Discover's online lists only
+Native Sailfish OS app to manage your self-hosted media stack: Sonarr, Radarr, Lidarr, Whisparr, Chaptarr, NZBGet,
+SABnzbd and qBittorrent (Prowlarr and Bazarr: status only). Talks only to your own servers (Discover's online lists only
 when you switch them on).
 
 - Library, details, monitoring, interactive search, add, queue, wanted, history
 - Lidarr: artists, albums with covers, tracks per disc; add artists, search albums
-- Calendar of upcoming episodes, movie and album releases
+- Whisparr v2 (sites, years, scenes) and v3 (movies and scenes); kept off the cover and out of Discover
+- Chaptarr: authors and their books, each an ebook or an audiobook; add an author as ebooks, audiobooks or both
+- Calendar of upcoming episodes, movie, album and book releases
 - Discover (optional, off by default; each tab only when you have the service it adds to): trending, coming soon and top rated movies and series from TMDB; each
   title with summary, ratings (TMDB, plus IMDb, Rotten Tomatoes and Metacritic from your Radarr), trailers,
   cast and links; actors with everything they worked on; add to Radarr/Sonarr in a few taps; search any
   movie or series through your own Radarr/Sonarr
 - Discover music (optional, off by default): trending artists, top albums, artists similar to yours and
   popular artists in the genres you pick, from ListenBrainz; pictures and adding through your Lidarr
+- Discover books (optional, off by default): trending books and popular books in the genres you pick, with covers
+  and descriptions, from Open Library; add a book to your Chaptarr as ebook or audiobook (a button for each kind
+  your Chaptarr keeps)
 - Downloads: one swipe from the overview, everything downloading on all your downloaders
 - First start: pick the Discover options, then add your server: one address, tick the services running on it,
   then each one's API key or login (with a button that opens its web interface on the key page)
@@ -25,18 +30,20 @@ when you switch them on).
 
 ## Status
 
-Version 0.3.1. Built for Sailfish OS 5.1 and later (aarch64); tested on a Jolla Phone 2026 with Sailfish OS
+Version 0.4.0. Built for Sailfish OS 5.1 and later (aarch64); tested on a Jolla Phone 2026 with Sailfish OS
 5.2. Passes the Harbour validator but is not in the Jolla Store yet.
 
 | Service | State |
 |---|---|
 | Sonarr, Radarr | Full: library, details, search, add, queue, wanted, history, calendar, Discover |
 | Lidarr | Artists, albums, tracks, search, add, queue, wanted, history, calendar, Discover music |
+| Whisparr v2, v3 | Library, details, search, add, queue, wanted, history, calendar |
+| Chaptarr | Authors, books (ebook / audiobook), search, add, queue, wanted, history, calendar, Discover books |
 | NZBGet, SABnzbd | Queue, history (retry), speed limit, add `.nzb` |
 | qBittorrent | List, start/stop, delete, speed limits, add magnet links and `.torrent` |
 | Prowlarr, Bazarr | Connection test and status on the overview only |
 
-Planned: service icons, shortcuts to services Soarr doesn't support, Unraid, Whisparr, Chaptarr, Tautulli,
+Planned: service icons, shortcuts to services Soarr doesn't support, Unraid, Tautulli,
 Overseerr/Jellyseerr, Jackett/NZBHydra2, Transmission/Deluge/rTorrent, notifications. See `docs/ROADMAP.md`.
 
 ## Install

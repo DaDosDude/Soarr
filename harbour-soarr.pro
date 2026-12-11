@@ -4,7 +4,7 @@ CONFIG += sailfishapp c++11
 QT += network qml quick dbus
 
 # Shown on the About page; keep in step with Version in rpm/harbour-soarr.spec
-VERSION = 0.3.1
+VERSION = 0.4.0
 DEFINES += APP_VERSION=\\\"$$VERSION\\\"
 # A changed define doesn't rebuild an object: main.o (which uses APP_VERSION) depends on this file, so a new
 # version always reaches the About page

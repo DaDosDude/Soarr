@@ -1,18 +1,20 @@
 import QtQuick 2.0
 import Sailfish.Silica 1.0
 
-// First start: what Soarr talks to, and whether Discover may use TMDB (movies, series) and ListenBrainz (music).
-// Asked once; both off unless switched on; changeable later in Settings.
+// First start: what Soarr talks to, and whether Discover may use TMDB (movies, series), ListenBrainz (music) and
+// Open Library (books). Asked once; all off unless switched on; changeable later in Settings.
 Dialog {
     id: dialog
     allowedOrientations: Orientation.All
     property alias online: onlineSwitch.checked
     property alias music: musicSwitch.checked
+    property alias books: booksSwitch.checked
 
     // Discover on: it is the start page, so go there once the dialog is gone (app.goDiscover)
     onAccepted: {
         Services.onlineDiscover = online
         Services.onlineMusic = music
+        Services.onlineBooks = books
         Services.setupDone = true
         app.goDiscover = app.discoverOn         // only when there is something to show (a matching service)
         app.goAddServer = !Services.services.length
@@ -43,7 +45,7 @@ Dialog {
                 width: parent.width - 2 * Theme.horizontalPageMargin
                 wrapMode: Text.Wrap
                 color: Theme.highlightColor
-                text: qsTr("Soarr talks to your own servers: Sonarr, Radarr, Lidarr, your downloaders. No analytics, "
+                text: qsTr("Soarr talks to your own servers: your *arr services and downloaders. No analytics, "
                            + "no accounts, nothing else.")
             }
             Label {
@@ -66,6 +68,12 @@ Dialog {
                 description: qsTr("Artists and albums from ListenBrainz (listenbrainz.org, no account needed), "
                                   + "added through your Lidarr.")
             }
+            TextSwitch {
+                id: booksSwitch
+                text: qsTr("Discover books online (Open Library)")
+                description: qsTr("Books and their covers from Open Library (openlibrary.org, no account needed), "
+                                  + "added through your Chaptarr as ebook or audiobook.")
+            }
             Label {
                 x: Theme.horizontalPageMargin
                 width: parent.width - 2 * Theme.horizontalPageMargin
@@ -73,7 +81,7 @@ Dialog {
                 wrapMode: Text.Wrap
                 font.pixelSize: Theme.fontSizeSmall
                 color: Theme.secondaryHighlightColor
-                text: qsTr("Next: your server. Its address once, then tick what runs on it (Sonarr, Radarr, Lidarr, "
+                text: qsTr("Next: your server. Its address once, then tick what runs on it (Sonarr, Radarr, Lidarr, Whisparr, Chaptarr, "
                            + "NZBGet, SABnzbd, qBittorrent, Prowlarr, Bazarr); after that each one's API key or login. "
                            + "Has it got an address for outside your home too (VPN, reverse proxy)? Tick that and enter it as well.")
             }

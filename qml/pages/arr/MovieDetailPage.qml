@@ -148,7 +148,8 @@ Page {
 
             PageHeader {
                 title: page.item.title
-                description: page.item.monitored ? "" : qsTr("Unmonitored")
+                description: [Arr.kindLine(page.service, page.item), page.item.monitored ? "" : qsTr("Unmonitored")]
+                             .filter(function(x) { return x }).join(" · ")
             }
 
             Row {
@@ -203,7 +204,22 @@ Page {
                 DetailItem { label: qsTr("In cinemas"); value: Format.date(page.item.inCinemas); visible: !!page.item.inCinemas }
                 DetailItem { label: qsTr("Digital"); value: Format.date(page.item.digitalRelease); visible: !!page.item.digitalRelease }
                 DetailItem { label: qsTr("Physical"); value: Format.date(page.item.physicalRelease); visible: !!page.item.physicalRelease }
-                DetailItem { label: qsTr("Studio"); value: page.item.studio || ""; visible: !!page.item.studio }
+                // Whisparr v3: one release date, the studio as studioTitle, performers by name
+                DetailItem {
+                    label: page.item.itemType === "scene" ? qsTr("Released") : qsTr("Release")
+                    value: Format.date(String(page.item.releaseDate || "").substring(0, 10))   // a calendar date
+                    visible: Arr.isWhisparr3(page.service) && !!page.item.releaseDate
+                }
+                DetailItem {
+                    label: qsTr("Studio")
+                    value: page.item.studio || page.item.studioTitle || ""
+                    visible: value !== ""
+                }
+                DetailItem {
+                    label: qsTr("Performers")
+                    value: (page.item.performerNames || []).join(", ")
+                    visible: value !== ""
+                }
                 DetailItem {
                     label: qsTr("Genres")
                     value: (page.item.genres || []).join(", ")

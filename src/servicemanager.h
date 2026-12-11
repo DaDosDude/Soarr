@@ -19,6 +19,7 @@ class ServiceManager : public QObject
     Q_PROPERTY(QString startPage READ startPage WRITE setStartPage NOTIFY prefsChanged)
     Q_PROPERTY(bool onlineDiscover READ onlineDiscover WRITE setOnlineDiscover NOTIFY prefsChanged)
     Q_PROPERTY(bool onlineMusic READ onlineMusic WRITE setOnlineMusic NOTIFY prefsChanged)
+    Q_PROPERTY(bool onlineBooks READ onlineBooks WRITE setOnlineBooks NOTIFY prefsChanged)
     Q_PROPERTY(bool hasTmdbKey READ hasTmdbKey NOTIFY prefsChanged)
     Q_PROPERTY(bool builtinTmdbKey READ builtinTmdbKey CONSTANT)
     Q_PROPERTY(bool ownTmdbKey READ ownTmdbKey NOTIFY prefsChanged)
@@ -59,6 +60,11 @@ public:
     bool onlineMusic() const;
     void setOnlineMusic(bool on);
     static bool musicAllowed();               // for ApiClient, thread-safe
+    // The user allows talking to Open Library (openlibrary.org, covers.openlibrary.org; no key) for the book lists
+    // on Discover; off by default. Approved by Dos (2026-12-11) for exactly that, covers included.
+    bool onlineBooks() const;
+    void setOnlineBooks(bool on);
+    static bool booksAllowed();               // for ApiClient and the image loader, thread-safe
 
     // Thread-safe; used by the QML image loader NAM.
     static bool isInsecureHost(const QString &host);

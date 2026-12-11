@@ -138,7 +138,7 @@ Page {
                 onClicked: page.askEdit()
             }
             MenuItem {
-                text: page.item.monitored ? qsTr("Unmonitor series") : qsTr("Monitor series")
+                text: page.item.monitored ? Arr.words(page.service).unmonitorItem : Arr.words(page.service).monitorItem
                 onClicked: page.toggleMonitored()
             }
             MenuItem {
@@ -146,7 +146,7 @@ Page {
                 onClicked: Arr.refreshItem(Api, page.service, page.item.id, app.reportFor(page.service, qsTr("Refresh started")))
             }
             MenuItem {
-                text: qsTr("Search monitored episodes")
+                text: Arr.words(page.service).searchMonitored
                 onClicked: Arr.searchItem(Api, page.service, page.item.id, app.reportFor(page.service, qsTr("Search started")))
             }
         }
@@ -235,7 +235,7 @@ Page {
                             service: page.service,
                             query: { seriesId: page.item.id, seasonNumber: modelData.seasonNumber },
                             media: page.item,
-                            title: page.item.title + " · " + Arr.seasonLabel(modelData.seasonNumber)
+                            title: page.item.title + " · " + Arr.seasonLabel(modelData.seasonNumber, page.service)
                         })
                     }
                 }
@@ -249,12 +249,12 @@ Page {
                 }
                 Label {
                     width: parent.width
-                    text: Arr.seasonLabel(modelData.seasonNumber)
+                    text: Arr.seasonLabel(modelData.seasonNumber, page.service)
                     color: row.highlighted ? Theme.highlightColor : Theme.primaryColor
                 }
                 Label {
                     width: parent.width
-                    text: qsTr("%1 of %2 episodes").arg(row.s.have).arg(row.s.want)
+                    text: Arr.words(page.service).parts.arg(row.s.have).arg(row.s.want)
                           + (row.s.size ? " · " + Format.bytes(row.s.size) : "")
                           + (modelData.monitored ? "" : " · " + qsTr("Unmonitored"))
                     font.pixelSize: Theme.fontSizeExtraSmall

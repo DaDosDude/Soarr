@@ -11,6 +11,14 @@ var types = {
                    port: 7878, keyPage: "settings/general" },
     lidarr:      { label: "Lidarr",      category: "media",     api: "/api/v1", page: "arr/MediaListPage.qml",
                    port: 8686, keyPage: "settings/general" },
+    // Whisparr v2 is Sonarr-based (sites, years, scenes), v3 Radarr-based (movies and scenes): told apart by
+    // the version the server reports (test)
+    whisparr:    { label: "Whisparr v2", category: "media",     api: "/api/v3", page: "arr/MediaListPage.qml",
+                   port: 6969, keyPage: "settings/general", app: "whisparr", major: 2 },
+    whisparr3:   { label: "Whisparr v3", category: "media",     api: "/api/v3", page: "arr/MediaListPage.qml",
+                   port: 6969, keyPage: "settings/general", app: "whisparr", major: 3 },
+    chaptarr:    { label: "Chaptarr",    category: "media",     api: "/api/v1", page: "arr/MediaListPage.qml",
+                   port: 8789, keyPage: "settings/general" },
     nzbget:      { label: "NZBGet",      category: "download",  page: "download/NzbgetPage.qml", port: 6789 },
     sabnzbd:     { label: "SABnzbd",     category: "download",  page: "download/SabnzbdPage.qml",
                    port: 8080, keyPage: "config/general/" },
@@ -162,11 +170,18 @@ function test(api, svc, cb) {
     var t = svc.type
     var fail = function(st, err) { cb(false, err || qsTr("HTTP %1").arg(st)) }
     switch (t) {
-    case "sonarr": case "radarr": case "lidarr": case "prowlarr":
+    case "sonarr": case "radarr": case "lidarr": case "prowlarr": case "whisparr": case "whisparr3": case "chaptarr":
         api.call(svc, "GET", info(t).api + "/system/status", null, function(ok, st, d, err) {
             if (!ok) return fail(st, err)
-            if (!d || !d.version) return cb(false, qsTr("Unexpected response — wrong URL?"))
-            if (d.appName && d.appName.toLowerCase() !== t) return cb(false, qsTr("This is %1, not %2").arg(d.appName).arg(typeLabel(t)))
+            if (!d || typeof d !== "object" || !d.version) return cb(false, qsTr("Unexpected response — wrong URL?"))
+            if (d.appName && String(d.appName).toLowerCase() !== (info(t).app || t))
+                return cb(false, qsTr("This is %1, not %2").arg(d.appName).arg(typeLabel(t)))
+            var major = parseInt(String(d.version), 10)
+            if (info(t).major && (isNaN(major) || major !== info(t).major)) {
+                var other = major === 2 ? "whisparr" : major === 3 ? "whisparr3" : ""
+                return cb(false, other ? qsTr("This is %1 %2: add it as %3").arg(d.appName || "Whisparr").arg(d.version).arg(typeLabel(other))
+                                       : qsTr("Whisparr %1 is not supported").arg(d.version))
+            }
             cb(true, (d.appName || typeLabel(t)) + " " + d.version)
         })
         break
@@ -216,7 +231,7 @@ function summary(api, svc, cbIn) {
         }, timeoutMs)
     } }
     switch (t) {
-    case "sonarr": case "radarr": case "lidarr":
+    case "sonarr": case "radarr": case "lidarr": case "whisparr": case "whisparr3": case "chaptarr":
         api.call(svc, "GET", info(t).api + "/queue/status", null, function(ok, st, d, err) {
             if (!ok) return fail(st, err)
             var parts = [qsTr("%n in queue", "", d.totalCount || 0)]

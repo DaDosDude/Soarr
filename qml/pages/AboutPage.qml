@@ -46,7 +46,7 @@ Page {
                 width: parent.width - 2 * Theme.horizontalPageMargin
                 horizontalAlignment: Text.AlignHCenter
                 wrapMode: Text.Wrap
-                text: qsTr("Manage your own Sonarr, Radarr, NZBGet and qBittorrent from your Sailfish OS phone.")
+                text: qsTr("Manage your own media servers and downloaders from your Sailfish OS phone.")
             }
             Label {
                 anchors.horizontalCenter: parent.horizontalCenter
@@ -111,7 +111,7 @@ Page {
                 wrapMode: Text.Wrap
                 font.pixelSize: Theme.fontSizeExtraSmall
                 color: Theme.secondaryColor
-                text: qsTr("Sonarr, Radarr, NZBGet and qBittorrent are projects of their own; Soarr is not affiliated with them.")
+                text: qsTr("The services Soarr works with are projects of their own; Soarr is not affiliated with them.")
             }
         }
 

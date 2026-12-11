@@ -40,6 +40,7 @@ QString settingsPath()
 QMutex g_tmdbMutex;
 bool g_onlineDiscover = false;
 bool g_onlineMusic = false;               // ListenBrainz for Discover music (same mutex)
+bool g_onlineBooks = false;               // Open Library for Discover books (same mutex)
 QString g_tmdbKey;
 
 #ifndef SOARR_TMDB_KEY
@@ -70,6 +71,9 @@ QVariantList ServiceManager::serviceTypes() const
         << typeEntry("sonarr", "Sonarr", "media", "apikey", "http://nas:8989")
         << typeEntry("radarr", "Radarr", "media", "apikey", "http://nas:7878")
         << typeEntry("lidarr", "Lidarr", "media", "apikey", "http://nas:8686")
+        << typeEntry("whisparr", "Whisparr v2", "media", "apikey", "http://nas:6969")
+        << typeEntry("whisparr3", "Whisparr v3", "media", "apikey", "http://nas:6969")
+        << typeEntry("chaptarr", "Chaptarr", "media", "apikey", "http://nas:8789")
         << typeEntry("nzbget", "NZBGet", "download", "userpass", "http://nas:6789")
         << typeEntry("sabnzbd", "SABnzbd", "download", "apikey", "http://nas:8080")
         << typeEntry("qbittorrent", "qBittorrent", "download", "userpass", "http://nas:8080")
@@ -307,7 +311,7 @@ void ServiceManager::setSetupDone(bool done)
 QString ServiceManager::startPage() const
 {
     // Not picked yet: Discover while it is on, else the services overview
-    return setting(QStringLiteral("startPage"), onlineDiscover() || onlineMusic() ? QStringLiteral("discover")
+    return setting(QStringLiteral("startPage"), onlineDiscover() || onlineMusic() || onlineBooks() ? QStringLiteral("discover")
                                                                                   : QStringLiteral("dashboard")).toString();
 }
 
@@ -344,7 +348,7 @@ void ServiceManager::discoverStartPage(bool on)
     const QString start = startPage();
     if (on && start == QLatin1String("dashboard"))
         setSetting(QStringLiteral("startPage"), QStringLiteral("discover"));
-    else if (!onlineDiscover() && !onlineMusic() && start == QLatin1String("discover"))
+    else if (!onlineDiscover() && !onlineMusic() && !onlineBooks() && start == QLatin1String("discover"))
         setSetting(QStringLiteral("startPage"), QStringLiteral("dashboard"));
 }
 
@@ -371,6 +375,31 @@ bool ServiceManager::musicAllowed()
 {
     QMutexLocker lock(&g_tmdbMutex);
     return g_onlineMusic;
+}
+
+bool ServiceManager::onlineBooks() const
+{
+    QMutexLocker lock(&g_tmdbMutex);
+    return g_onlineBooks;
+}
+
+void ServiceManager::setOnlineBooks(bool on)
+{
+    if (on == onlineBooks())
+        return;
+    setSetting(QStringLiteral("onlineBooks"), on);
+    {
+        QMutexLocker lock(&g_tmdbMutex);
+        g_onlineBooks = on;
+    }
+    discoverStartPage(on);
+    emit prefsChanged();
+}
+
+bool ServiceManager::booksAllowed()
+{
+    QMutexLocker lock(&g_tmdbMutex);
+    return g_onlineBooks;
 }
 
 bool ServiceManager::builtinTmdbKey() const
@@ -412,6 +441,7 @@ void ServiceManager::loadTmdb()
     QMutexLocker lock(&g_tmdbMutex);
     g_onlineDiscover = setting(QStringLiteral("onlineDiscover"), false).toBool();
     g_onlineMusic = setting(QStringLiteral("onlineMusic"), false).toBool();
+    g_onlineBooks = setting(QStringLiteral("onlineBooks"), false).toBool();
     g_tmdbKey = key;
 }
 

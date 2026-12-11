@@ -11,6 +11,7 @@ Page {
     property var service
     readonly property bool sonarr: Arr.isSonarr(service)
     readonly property bool lidarr: Arr.isLidarr(service)        // records are albums (with artist)
+    readonly property bool chaptarr: Arr.isChaptarr(service)    // records are books (with author)
     property var records: []
     property int total: 0
     property int pageNo: 0
@@ -49,12 +50,16 @@ Page {
 
     function title(r) {
         if (lidarr) return r.artist ? r.artist.artistName : ""
+        if (chaptarr) return r.author ? r.author.authorName : ""
         return sonarr ? (r.series ? r.series.title : "") : r.title
     }
 
     function subtitle(r) {
         if (lidarr) return r.title + (Arr.albumLine(r) ? " · " + Arr.albumLine(r) : "")
+        if (chaptarr) return r.title + (Arr.bookLine(r) ? " · " + Arr.bookLine(r) : "")
         if (!sonarr) return [r.year, r.studio].filter(function(x) { return x }).join(" · ")
+        if (Arr.isWhisparr(service))
+            return (r.title || "") + (Arr.episodeDate(r) ? " · " + Format.relativeDate(Arr.episodeDate(r)) : "")
         return Arr.episodeCode(r.seasonNumber, r.episodeNumber) + " · " + (r.title || "")
                + (r.airDateUtc ? " · " + Format.relativeDate(r.airDateUtc) : "")
     }
@@ -62,16 +67,17 @@ Page {
     function search(r) {
         if (sonarr) Arr.searchEpisodes(Api, service, [r.id], app.reportFor(service, qsTr("Search started")))
         else if (lidarr) Arr.searchAlbums(Api, service, [r.id], app.reportFor(service, qsTr("Search started")))
+        else if (chaptarr) Arr.searchBooks(Api, service, [r.id], app.reportFor(service, qsTr("Search started")))
         else Arr.searchItem(Api, service, r.id, app.reportFor(service, qsTr("Search started")))
     }
 
     function interactive(r) {
         pageStack.push(Qt.resolvedUrl("ReleasesPage.qml"), {
             service: service,
-            query: sonarr ? { episodeId: r.id } : lidarr ? { albumId: r.id } : { movieId: r.id },
-            media: sonarr ? (r.series || null) : lidarr ? null : r,
-            title: sonarr ? title(r) + " " + Arr.episodeCode(r.seasonNumber, r.episodeNumber)
-                 : lidarr ? title(r) + " – " + r.title : r.title
+            query: sonarr ? { episodeId: r.id } : lidarr ? { albumId: r.id } : chaptarr ? { bookId: r.id } : { movieId: r.id },
+            media: sonarr ? (r.series || null) : lidarr || chaptarr ? null : r,
+            title: sonarr ? title(r) + " " + (Arr.isWhisparr(service) ? r.title || "" : Arr.episodeLabel(service, r))
+                 : lidarr || chaptarr ? title(r) + " – " + r.title : r.title
         })
     }
 

@@ -62,10 +62,7 @@ Dialog {
         })
         return l
     }
-    readonly property var monitorLabels: ({
-        all: qsTr("All episodes"), future: qsTr("Future episodes"), missing: qsTr("Missing episodes"),
-        existing: qsTr("Existing episodes"), firstSeason: qsTr("First season only"), none: qsTr("None")
-    })
+    readonly property var monitorLabels: Arr.words(service).monitor || ({})
     readonly property var availabilityLabels: ({
         announced: qsTr("Announced"), inCinemas: qsTr("In cinemas"), released: qsTr("Released")
     })
@@ -183,6 +180,7 @@ Dialog {
                 }
                 ChoiceButton {
                     width: dialog.editing ? parent.width : parent.width / 2
+                    visible: !Arr.isWhisparr(dialog.service)      // Whisparr v2 sites are always standard
                     label: qsTr("Series type")
                     keys: dialog.seriesTypes
                     labels: dialog.seriesTypeLabels
@@ -202,7 +200,7 @@ Dialog {
 
             TextSwitch {
                 visible: dialog.sonarr
-                text: qsTr("Season folders")
+                text: Arr.words(dialog.service).seasonFolders || ""
                 checked: dialog.seasonFolder
                 onCheckedChanged: dialog.seasonFolder = checked
             }
@@ -214,8 +212,7 @@ Dialog {
             }
             TextSwitch {
                 visible: !dialog.editing
-                text: dialog.sonarr ? qsTr("Search for missing episodes") : dialog.lidarr ? qsTr("Search for missing albums")
-                                                                                       : qsTr("Search for the movie")
+                text: Arr.words(dialog.service).searchOnAdd
                 description: qsTr("Start searching right after adding")
                 checked: dialog.search
                 onCheckedChanged: dialog.search = checked

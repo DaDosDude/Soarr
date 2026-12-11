@@ -41,9 +41,16 @@ function episodeCode(season, episode) {
     return "S" + pad2(season) + "E" + pad2(episode)
 }
 
+// A date-only "2005-09-04" is a calendar day: read as local midnight (new Date() would take UTC midnight,
+// the day before west of UTC); anything with a time as it is
+function parse(iso) {
+    var m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(iso))
+    return m ? new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3])) : new Date(iso)
+}
+
 function date(iso) {
     if (!iso) return ""
-    return new Date(iso).toLocaleDateString()
+    return parse(iso).toLocaleDateString()
 }
 
 function dateTime(iso) {
@@ -58,7 +65,7 @@ function sameDay(a, b) {
 // "Today", "Tomorrow", "Yesterday" or the local date.
 function relativeDate(iso, now) {
     if (!iso) return ""
-    var d = new Date(iso)
+    var d = parse(iso)
     now = now || new Date()
     var day = 86400000
     if (sameDay(d, now)) return qsTr("Today")

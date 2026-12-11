@@ -34,7 +34,7 @@ sleep 1
 
 # Qt built with journald logs there when stderr is not a tty: force stderr.
 [ -n "${KEEP_LOG:-}" ] && trap 'cp "$BUILD/out.txt" "$KEEP_LOG" 2>/dev/null; kill $MOCK 2>/dev/null; rm -rf "$BUILD"' EXIT
-if SOARR_TMDB_URL=http://127.0.0.1:8765/tmdb3 SOARR_LB_URL=http://127.0.0.1:8765/lb QT_FORCE_STDERR_LOGGING=1 QT_LOGGING_TO_CONSOLE=1 QT_QPA_PLATFORM=offscreen timeout ${PAGE_TIMEOUT:-300} ./ph > out.txt 2>&1; then
+if SOARR_TMDB_URL=http://127.0.0.1:8765/tmdb3 SOARR_LB_URL=http://127.0.0.1:8765/lb SOARR_OL_URL=http://127.0.0.1:8765/ol SOARR_OL_COVERS=http://127.0.0.1:8765/olc QT_FORCE_STDERR_LOGGING=1 QT_LOGGING_TO_CONSOLE=1 QT_QPA_PLATFORM=offscreen timeout ${PAGE_TIMEOUT:-300} ./ph > out.txt 2>&1; then
     grep -E "^(>>>|\[.\] (ok:|LOG ))" out.txt | sed "s/^\[.\] /   /"
     echo "PASS pages"
 else

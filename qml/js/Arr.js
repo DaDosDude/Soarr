@@ -1,8 +1,12 @@
 .pragma library
 
-// Sonarr / Radarr / Lidarr API semantics, shared by the pages in qml/pages/arr/.
+// Sonarr / Radarr / Lidarr / Whisparr API semantics, shared by the pages in qml/pages/arr/.
 // Sonarr and Radarr speak /api/v3, Lidarr /api/v1, all with the same patterns; "series" vs "movie" vs
-// "artist" (albums, tracks) differs. Lidarr artists get title/sortTitle copied from artistName/sortName
+// "artist" (albums, tracks) differs. Whisparr v2 ("whisparr") is Sonarr-based: sites as series, years as
+// seasons, scenes as episodes without numbers (a release date instead), so it takes the Sonarr branches
+// (isSonarr) with a few labels changed. Whisparr v3 ("whisparr3") is Radarr-based: movies and scenes in one
+// /movie list (itemType), so it takes the Radarr branches. Chaptarr (/api/v1, a Readarr fork) is shaped like
+// Lidarr: authors (title from authorName) with books, each book an ebook or an audiobook (mediaType). Lidarr artists get title/sortTitle copied from artistName/sortName
 // (withTitles), so lists, search and sorting work on all three alike.
 // Callbacks: function(ok, status, data, error) unless noted.
 
@@ -10,21 +14,31 @@ var API = "/api/v3"
 var LIBRARY_TIMEOUT = 60000
 var RELEASE_TIMEOUT = 180000      // interactive search asks every indexer
 
-function isSonarr(svc) { return svc && svc.type === "sonarr" }
-function isLidarr(svc) { return svc && svc.type === "lidarr" }
-function isArr(svc) { return !!svc && (svc.type === "sonarr" || svc.type === "radarr" || svc.type === "lidarr") }
+// Series-shaped (Sonarr, Whisparr v2)
+function isSonarr(svc) { return !!svc && (svc.type === "sonarr" || svc.type === "whisparr") }
+function isLidarr(svc) { return !!svc && svc.type === "lidarr" }
+function isWhisparr(svc) { return !!svc && svc.type === "whisparr" }       // v2: sites → years → scenes
+function isWhisparr3(svc) { return !!svc && svc.type === "whisparr3" }     // v3: movies and scenes
+function isChaptarr(svc) { return !!svc && svc.type === "chaptarr" }       // authors → books (ebook / audiobook)
+var ARR_TYPES = ["sonarr", "radarr", "lidarr", "whisparr", "whisparr3", "chaptarr"]
+function isArr(svc) { return !!svc && ARR_TYPES.indexOf(svc.type) >= 0 }
 // Counted in parts (episodes / tracks) rather than one file per item (Radarr)
-function counted(svc) { return isSonarr(svc) || isLidarr(svc) }
-function noun(svc) { return isSonarr(svc) ? "series" : isLidarr(svc) ? "artist" : "movie" }
+function counted(svc) { return isSonarr(svc) || isLidarr(svc) || isChaptarr(svc) }
+function noun(svc) { return isSonarr(svc) ? "series" : isLidarr(svc) ? "artist" : isChaptarr(svc) ? "author" : "movie" }
 // The page that shows one library item
-function detailPage(svc) { return isSonarr(svc) ? "SeriesDetailPage.qml" : isLidarr(svc) ? "ArtistDetailPage.qml" : "MovieDetailPage.qml" }
-function base(svc) { return isLidarr(svc) ? "/api/v1" : API }
+function detailPage(svc) {
+    return isSonarr(svc) ? "SeriesDetailPage.qml" : isLidarr(svc) ? "ArtistDetailPage.qml"
+         : isChaptarr(svc) ? "AuthorDetailPage.qml" : "MovieDetailPage.qml"
+}
+function base(svc) { return isLidarr(svc) || isChaptarr(svc) ? "/api/v1" : API }
 
-// Lidarr: title/sortTitle from artistName/sortName (an object or a list), for the shared list code
+// Lidarr / Chaptarr: title/sortTitle from artistName / authorName and sortName (an object or a list), for the
+// shared list code
 function withTitles(svc, d) {
-    if (!isLidarr(svc) || !d) return d
+    if (!(isLidarr(svc) || isChaptarr(svc)) || !d || typeof d !== "object") return d
+    var key = isLidarr(svc) ? "artistName" : "authorName"
     function one(x) {
-        if (x && x.artistName !== undefined && x.title === undefined) { x.title = x.artistName; x.sortTitle = x.sortName || x.artistName }
+        if (x && x[key] !== undefined && x.title === undefined) { x.title = x[key]; x.sortTitle = x.sortName || x[key] }
         return x
     }
     return d.map ? d.map(one) : one(d)
@@ -74,6 +88,44 @@ function setAlbumsMonitored(api, svc, albumIds, monitored, cb) {
 
 function searchAlbums(api, svc, albumIds, cb) {
     command(api, svc, { name: "AlbumSearch", albumIds: albumIds }, cb)
+}
+
+// Chaptarr: an author's books, newest first (books without a date last)
+function loadBooks(api, svc, authorId, cb) {
+    api.call(svc, "GET", base(svc) + "/book" + qs({ authorId: authorId }), null, function(ok, st, d, err) {
+        if (ok && !Array.isArray(d)) return cb(false, st, null, qsTr("Unexpected answer (is this address the service's own?)"))
+        if (ok) d.sort(function(a, b) { return String(b.releaseDate || "").localeCompare(String(a.releaseDate || ""))
+                                               || String(a.title || "").localeCompare(String(b.title || "")) })
+        cb(ok, st, d, err)
+    }, LIBRARY_TIMEOUT)
+}
+
+function setBooksMonitored(api, svc, bookIds, monitored, cb) {
+    api.call(svc, "PUT", base(svc) + "/book/monitor", { bookIds: bookIds, monitored: monitored }, cb)
+}
+
+function searchBooks(api, svc, bookIds, cb) {
+    command(api, svc, { name: "BookSearch", bookIds: bookIds }, cb)
+}
+
+// "Ebook" / "Audiobook"
+function mediaTypeLabel(t) { return t === "audiobook" ? qsTr("Audiobook") : t === "ebook" ? qsTr("Ebook") : "" }
+
+// Book row line: "2009 · Ebook · Discworld #1"
+function bookLine(b) {
+    var y = b.releaseDate ? String(b.releaseDate).substring(0, 4) : ""
+    var series = b.seriesTitle ? String(b.seriesTitle).split(";")[0] : ""
+    return [y, mediaTypeLabel(b.mediaType), series].filter(function(x) { return x }).join(" · ")
+}
+
+// downloaded | missing | unmonitored | unaired (not out yet or no date)
+function bookState(b, now) {
+    var s = b.statistics || {}
+    if (b.hasFiles || s.bookFileCount > 0) return "downloaded"
+    if (!b.monitored) return "unmonitored"
+    // releaseDate is a calendar date (UTC midnight): compared as the local day
+    if (!b.releaseDate || String(b.releaseDate).substring(0, 10) > dayKey(now || new Date())) return "unaired"
+    return "missing"
 }
 
 function loadEpisodes(api, svc, seriesId, cb) {
@@ -135,6 +187,11 @@ function editPayload(svc, item, opts, folders) {
 function setMonitored(api, svc, item, monitored, cb) {
     var c = copy(item)
     c.monitored = monitored
+    // Chaptarr goes by the flag of each kind the author is kept as (null: not kept as that kind)
+    if (isChaptarr(svc)) {
+        if (c.ebookMonitored !== null && c.ebookMonitored !== undefined) c.ebookMonitored = monitored
+        if (c.audiobookMonitored !== null && c.audiobookMonitored !== undefined) c.audiobookMonitored = monitored
+    }
     updateItem(api, svc, c, cb)
 }
 
@@ -151,9 +208,16 @@ function setEpisodesMonitored(api, svc, episodeIds, monitored, cb) {
 }
 
 // deleteFiles: remove the files from disk; exclude: never re-add from import lists.
-function deleteItem(api, svc, id, deleteFiles, exclude, cb) {
+// kind (Chaptarr only, optional): "ebook" | "audiobook" | "both" (default)
+function deleteItem(api, svc, id, deleteFiles, exclude, cb, kind) {
     var p = { deleteFiles: !!deleteFiles }
-    p[isSonarr(svc) || isLidarr(svc) ? "addImportListExclusion" : "addImportExclusion"] = !!exclude
+    p[counted(svc) ? "addImportListExclusion" : "addImportExclusion"] = !!exclude
+    // Chaptarr refuses (409) to delete an author kept as ebooks and audiobooks unless told which:
+    // kind "ebook" / "audiobook" removes only that kind (the author stays with the other), "both" all of it
+    if (isChaptarr(svc)) {
+        if (kind === "ebook" || kind === "audiobook") p.mediaType = kind
+        else p.applyToBothFormats = true
+    }
     api.call(svc, "DELETE", base(svc) + "/" + noun(svc) + "/" + id + qs(p), null, cb)
 }
 
@@ -166,12 +230,14 @@ function command(api, svc, body, cb) {
 function searchItem(api, svc, id, cb) {
     command(api, svc, isSonarr(svc) ? { name: "SeriesSearch", seriesId: id }
                     : isLidarr(svc) ? { name: "ArtistSearch", artistId: id }
+                    : isChaptarr(svc) ? { name: "AuthorSearch", authorId: id }
                                     : { name: "MoviesSearch", movieIds: [id] }, cb)
 }
 
 function refreshItem(api, svc, id, cb) {
     command(api, svc, isSonarr(svc) ? { name: "RefreshSeries", seriesId: id }
                     : isLidarr(svc) ? { name: "RefreshArtist", artistId: id }
+                    : isChaptarr(svc) ? { name: "RefreshAuthor", authorId: id }
                                     : { name: "RefreshMovie", movieIds: [id] }, cb)
 }
 
@@ -185,14 +251,18 @@ function searchEpisodes(api, svc, episodeIds, cb) {
 
 function searchAllMissing(api, svc, cb) {
     command(api, svc, { name: isSonarr(svc) ? "MissingEpisodeSearch" : isLidarr(svc) ? "MissingAlbumSearch"
-                                                                     : "MissingMoviesSearch" }, cb)
+                             : isChaptarr(svc) ? "MissingBookSearch" : "MissingMoviesSearch" }, cb)
 }
 
 // ---- interactive search ----
 
-// query: {episodeId} | {seriesId, seasonNumber} | {movieId} | {albumId} (Lidarr)
+// query: {episodeId} | {seriesId, seasonNumber} | {movieId} | {albumId} (Lidarr) | {bookId} (Chaptarr)
+// Chaptarr answers {releases: […], hiddenReleases, indexersQueried…} instead of the list
 function releases(api, svc, query, cb) {
-    api.call(svc, "GET", base(svc) + "/release" + qs(query), null, cb, RELEASE_TIMEOUT)
+    api.call(svc, "GET", base(svc) + "/release" + qs(query), null, function(ok, st, d, err) {
+        if (ok && d && !Array.isArray(d) && Array.isArray(d.releases)) d = d.releases
+        cb(ok, st, d, err)
+    }, RELEASE_TIMEOUT)
 }
 
 function grab(api, svc, release, cb) {
@@ -334,6 +404,7 @@ function queue(api, svc, cb) {
 function includes(svc, p) {
     if (isSonarr(svc)) { p.includeSeries = true; p.includeEpisode = true }
     else if (isLidarr(svc)) { p.includeArtist = true; p.includeAlbum = true }
+    else if (isChaptarr(svc)) { p.includeAuthor = true; p.includeBook = true }
     else p.includeMovie = true
     return p
 }
@@ -344,21 +415,23 @@ function removeFromQueue(api, svc, id, blocklist, cb) {
 
 // Latest imports for the cover: cb([{key, title, date, poster}]), one per series/movie, newest first.
 function recentImports(api, svc, count, cb) {
-    var son = isSonarr(svc), lid = isLidarr(svc)
-    // eventType 3: downloadFolderImported (Sonarr/Radarr), trackFileImported (Lidarr: one per track)
-    var p = includes(svc, { page: 1, pageSize: lid ? 100 : 30, eventType: 3, sortKey: "date", sortDirection: "descending" })
+    var son = isSonarr(svc), lid = isLidarr(svc), cha = isChaptarr(svc)
+    // eventType 3: downloadFolderImported (Sonarr/Radarr), trackFileImported (Lidarr: one per track),
+    // bookFileImported (Chaptarr: one per file)
+    var imported = lid ? "trackFileImported" : cha ? "bookFileImported" : "downloadFolderImported"
+    var p = includes(svc, { page: 1, pageSize: lid || cha ? 100 : 30, eventType: 3, sortKey: "date", sortDirection: "descending" })
     api.call(svc, "GET", base(svc) + "/history" + qs(p), null, function(ok, st, d) {
         if (!ok || !d) return cb([])
         var seen = {}, out = []
         var recs = d.records || []
         for (var i = 0; i < recs.length && out.length < count; i++) {
-            var item = son ? recs[i].series : lid ? recs[i].album : recs[i].movie
-            if (!item || recs[i].eventType !== (lid ? "trackFileImported" : "downloadFolderImported")) continue
+            var item = son ? recs[i].series : lid ? recs[i].album : cha ? recs[i].book : recs[i].movie
+            if (!item || recs[i].eventType !== imported) continue
             var key = svc.id + ":" + item.id
             if (seen[key]) continue
             seen[key] = true
             out.push({ key: key, title: item.title, date: recs[i].date,
-                       poster: lid ? poster(api, svc, item, true, "cover") : poster(api, svc, item, true) })
+                       poster: lid || cha ? poster(api, svc, item, true, "cover") : poster(api, svc, item, true) })
         }
         cb(out)
     })
@@ -370,8 +443,10 @@ var PAGE_SIZE = 50
 // Radarr before /wanted/missing existed: filtered library, one page.
 function wanted(api, svc, page, cb) {
     var p = { page: page, pageSize: PAGE_SIZE, monitored: true }
-    if (isSonarr(svc)) { p.sortKey = "airDateUtc"; p.sortDirection = "descending"; p.includeSeries = true }
+    if (isWhisparr(svc)) { p.sortKey = "episodes.releaseDate"; p.sortDirection = "descending"; p.includeSeries = true }
+    else if (isSonarr(svc)) { p.sortKey = "airDateUtc"; p.sortDirection = "descending"; p.includeSeries = true }
     else if (isLidarr(svc)) { p.sortKey = "releaseDate"; p.sortDirection = "descending"; p.includeArtist = true }
+    else if (isChaptarr(svc)) { p.sortKey = "releaseDate"; p.sortDirection = "descending"; p.includeAuthor = true }
     else { p.sortKey = "movieMetadata.sortTitle"; p.sortDirection = "ascending" }
     api.call(svc, "GET", base(svc) + "/wanted/missing" + qs(p), null, function(ok, st, d, err) {
         if (ok) return cb(true, d.records || [], d.totalRecords || 0, "")
@@ -401,13 +476,80 @@ function hasMore(loaded, total, lastPageCount) {
 // ---- add ----
 
 function lookup(api, svc, term, cb) {
+    if (isWhisparr3(svc)) return lookupScenes(api, svc, term, cb)
     api.call(svc, "GET", base(svc) + "/" + noun(svc) + "/lookup" + qs({ term: term }), null, titled(svc, cb), 60000)
+}
+
+// Whisparr v3: movies (/movie/lookup) and scenes (/lookup/scene: [{id, isExisting, movie}]) in one list,
+// movies first. One of the two failing still shows the other.
+function lookupScenes(api, svc, term, cb) {
+    var movies = null, scenes = null, left = 2, error = "", status = 0
+    var odd = qsTr("Unexpected answer (is this address the service's own?)")
+    function done() {
+        if (--left > 0) return
+        var all = (movies || []).concat(scenes || [])
+        // nothing found while one of the two failed: say why rather than "Nothing found"
+        if (movies === null && scenes === null || (!all.length && error)) return cb(false, status, null, error)
+        cb(true, 200, all, "")
+    }
+    api.call(svc, "GET", base(svc) + "/movie/lookup" + qs({ term: term }), null, function(ok, st, d, err) {
+        if (ok && Array.isArray(d)) movies = d; else { error = error || err || odd; status = st }
+        done()
+    }, 60000)
+    api.call(svc, "GET", base(svc) + "/lookup/scene" + qs({ term: term }), null, function(ok, st, d, err) {
+        if (ok && Array.isArray(d)) scenes = d.map(function(r) {
+            var m = (r && r.movie) || {}
+            if (!(m.id > 0) && r && r.isExisting && r.id > 0) m.id = r.id
+            if (!m.foreignId && r && r.foreignId) m.foreignId = r.foreignId
+            if (!m.itemType) m.itemType = "scene"
+            return m
+        }).filter(function(m) { return !!m.title })
+        else { error = error || err || odd; status = st }
+        done()
+    }, 60000)
+}
+
+// Chaptarr: its author lookup gives no library id, and other ids (Goodreads "gr:1654") than the library keeps
+// (Hardcover "hc:227859"); library authors do carry their Goodreads link (…/author/show/1654.Name). Authors already
+// in the library are found by id, else by name: only when the library author has no Goodreads id to tell them
+// apart and the name is unique there. Returns the results with those replaced by the library author
+// (id > 0: "In library", opens its page).
+function markKnownAuthors(results, library) {
+    function norm(n) { return String(n || "").toLowerCase().replace(/[\s.,'’"_\-]+/g, " ").trim() }   // keeps any script
+    function goodreads(a) {
+        var l = (a.links || []).filter(function(x) { return /goodreads\.com\/author\/show\/\d+/.test(x.url || "") })[0]
+        return l ? "gr:" + /author\/show\/(\d+)/.exec(l.url)[1] : ""
+    }
+    var byId = {}, byName = {}, names = {}
+    ;(library || []).forEach(function(a) {
+        if (a.foreignAuthorId) byId[a.foreignAuthorId] = a
+        var g = goodreads(a)
+        if (g) byId[g] = a
+        var n = norm(a.authorName || a.title)
+        if (!n) return
+        names[n] = (names[n] || 0) + 1
+        if (!g) byName[n] = a
+    })
+    var found = {}                       // how many results share a name: more than one, never matched by name
+    ;(results || []).forEach(function(r) { var n = norm(r.authorName || r.title); if (n) found[n] = (found[n] || 0) + 1 })
+    return (results || []).map(function(r) {
+        if (r.id > 0) return r
+        if (r.foreignAuthorId && byId[r.foreignAuthorId]) return byId[r.foreignAuthorId]
+        var n = norm(r.authorName || r.title)
+        return n && names[n] === 1 && found[n] === 1 && byName[n] ? byName[n] : r
+    })
+}
+
+// What marks the same title in a lookup and in an add answer
+function lookupKey(svc) {
+    return isSonarr(svc) ? "tvdbId" : isLidarr(svc) ? "foreignArtistId" : isChaptarr(svc) ? "foreignAuthorId"
+         : isWhisparr3(svc) ? "foreignId" : "tmdbId"
 }
 
 // cb(ok, {profiles, folders, languageProfiles, metadataProfiles}, error)
 function addOptions(api, svc, cb) {
     var out = { profiles: null, folders: null, languageProfiles: [], metadataProfiles: [] }
-    var pending = isSonarr(svc) || isLidarr(svc) ? 3 : 2
+    var pending = isSonarr(svc) || isLidarr(svc) || isChaptarr(svc) ? 3 : 2
     var failed = ""
     function done() {
         if (--pending > 0) return
@@ -426,6 +568,14 @@ function addOptions(api, svc, cb) {
         // Sonarr v3 needs a languageProfileId; v4 has no language profiles (error is fine).
         api.call(svc, "GET", base(svc) + "/languageprofile", null, function(ok, st, d) {
             if (ok && d && d.length) out.languageProfiles = d
+            done()
+        })
+    }
+    if (isChaptarr(svc)) {
+        // Chaptarr: a metadata profile per kind (profileType 1 audiobook, 2 ebook, 0 "None")
+        api.call(svc, "GET", base(svc) + "/metadataprofile", null, function(ok, st, d, err) {
+            if (ok && Array.isArray(d)) out.metadataProfiles = d
+            else failed = failed || err || qsTr("No metadata profiles")
             done()
         })
     }
@@ -473,7 +623,93 @@ function addPayload(svc, item, opts) {
 }
 
 function add(api, svc, payload, cb) {
+    if (isChaptarr(svc)) return importAuthor(api, svc, payload, cb)
     api.call(svc, "POST", base(svc) + "/" + noun(svc), payload, titled(svc, cb), 60000)
+}
+
+// --- Chaptarr: adding an author, as its web interface does (POST /author/import).
+// What a root folder holds (folderType 0 both, 1 audiobooks, 2 ebooks): ["ebook", "audiobook"]
+function folderKinds(f) {
+    var t = f ? f.folderType : 0
+    if (t === 1 || t === "audiobook") return ["audiobook"]
+    if (t === 2 || t === "ebook") return ["ebook"]
+    return ["ebook", "audiobook"]
+}
+
+// The kinds a Chaptarr author is kept as: ["ebook", "audiobook"] (a null flag and folder: not that kind)
+function authorKinds(a) {
+    if (!a) return []
+    function has(k) {
+        return (a[k + "Monitored"] !== null && a[k + "Monitored"] !== undefined) || !!a[k + "RootFolderPath"]
+    }
+    return ["ebook", "audiobook"].filter(has)
+}
+
+// Edit a Chaptarr author: e = {ebook: {qualityProfileId, metadataProfileId, monitored}, audiobook: {…}} for the
+// kinds it is kept as. monitored stays true while any kind is.
+function authorEditPayload(a, e) {
+    var p = copy(a)
+    var any = false
+    authorKinds(a).forEach(function(k) {
+        var c = e[k]
+        if (!c) { any = any || !!a[k + "Monitored"]; return }
+        if (c.qualityProfileId) p[k + "QualityProfileId"] = c.qualityProfileId
+        if (c.metadataProfileId) p[k + "MetadataProfileId"] = c.metadataProfileId
+        p[k + "Monitored"] = !!c.monitored
+        any = any || !!c.monitored
+    })
+    p.monitored = any
+    return p
+}
+
+// Quality profiles (profileType "ebook"/"audiobook") or metadata profiles (1 audiobook, 2 ebook, 0 none) for a kind
+function profilesFor(list, kind) {
+    return (list || []).filter(function(p) {
+        var t = p.profileType
+        if (t === undefined || t === null || t === 0 || t === "") return true
+        return t === kind || (kind === "audiobook" && t === 1) || (kind === "ebook" && t === 2)
+    })
+}
+
+var chaptarrMonitorOptions = ["all", "missing", "existing", "none"]
+var chaptarrKinds = ["ebook", "audiobook", "both"]
+
+// o: {kind: "ebook"|"audiobook"|"both", monitor, search,
+//     ebook: {rootFolderPath, qualityProfileId, metadataProfileId}, audiobook: {…}}
+function importPayload(item, o) {
+    var kinds = o.kind === "both" ? ["audiobook", "ebook"] : [o.kind]
+    var v = { foreignAuthorId: item.foreignAuthorId, authorName: item.authorName || item.title, mediaType: o.kind,
+              manualFlag: true, searchForMissingBooks: !!o.search }
+    kinds.forEach(function(k) {
+        var c = o[k] || {}
+        v[k + "MonitorExistingMode"] = o.monitor || "all"
+        v[k + "Monitored"] = o.monitor !== "none"
+        v[k + "MonitorNewItems"] = o.monitor === "none" ? "none" : "all"
+        if (o.kind === "both") {
+            v[k + "RootFolderPath"] = c.rootFolderPath || ""
+            v[k + "QualityProfileId"] = c.qualityProfileId || 0
+            v[k + "MetadataProfileId"] = c.metadataProfileId || 0
+            v[k + "Tags"] = []
+        } else {
+            v.rootFolder = c.rootFolderPath || ""
+            v.qualityProfileId = c.qualityProfileId || 0
+            v.metadataProfileId = c.metadataProfileId || 0
+            v.monitor = o.monitor || "all"
+            v.tags = []
+        }
+    })
+    return v
+}
+
+// cb(ok, status, author | {queued: true, message}, error): 201 the author, 202 queued for import
+function importAuthor(api, svc, payload, cb) {
+    api.call(svc, "POST", base(svc) + "/author/import", payload, function(ok, st, d, err) {
+        if (!ok) return cb(ok, st, d, err)
+        if (st === 202 || !d || !(d.id > 0))
+            return cb(true, st, { queued: true, title: payload.authorName,
+                                  message: (d && d.message) || qsTr("Author queued for import") }, "")
+        cb(true, st, withTitles(svc, d), "")
+    }, 60000)
 }
 
 // ---- presentation ----
@@ -485,22 +721,45 @@ function add(api, svc, payload, cb) {
 function poster(api, svc, item, small, coverType) {
     var type = coverType || "poster"
     var imgs = (item && item.images) || []
+    // Whisparr v3 scenes have a screenshot rather than a poster
+    if (!coverType && isWhisparr3(svc) && !imgs.some(function(x) { return x.coverType === "poster" })) type = "screenshot"
     for (var i = 0; i < imgs.length; i++) {
         if (imgs[i].coverType !== type) continue
         if (imgs[i].url && imgs[i].url.indexOf("/MediaCover/") >= 0) {
             // The API route, not /MediaCover/: with "authentication required" the
             // static path redirects to the login page and ignores apikey=.
+            // Whisparr v3 (3.6): its API route looks in the wrong folder (404), so the static path, which
+            // works where the server doesn't ask local addresses to log in
             var u = isLidarr(svc)
                     ? imgs[i].url.replace("/MediaCover/Albums/", base(svc) + "/mediacover/album/")
                                  .replace("/MediaCover/", base(svc) + "/mediacover/artist/")
+                    : isChaptarr(svc)
+                    ? imgs[i].url.replace("/MediaCover/Books/", base(svc) + "/mediacover/book/")
+                                 .replace("/MediaCover/", base(svc) + "/mediacover/author/")
+                    : isWhisparr3(svc) ? imgs[i].url
                     : imgs[i].url.replace("/MediaCover/", base(svc) + "/mediacover/")
             // small: true → 250 px wide, 500 → 500 px; falsy → original (can be 1 MB+)
-            if (small) u = u.replace(new RegExp(type + "\\.jpg"), type + (small === 500 ? "-500.jpg" : "-250.jpg"))
+            if (small && type === "screenshot") u = u.replace("screenshot.jpg", "screenshot-360.jpg")
+            else if (small) u = u.replace(new RegExp(type + "(-\\d+)?\\.jpg"), type + (small === 500 ? "-500.jpg" : "-250.jpg"))
+            // Chaptarr authors only have the sized pictures ("poster-250.jpg"): the largest for the detail page
+            else if (isChaptarr(svc)) u = u.replace(new RegExp(type + "-\\d+\\.jpg"), type + "-500.jpg")
             return api.imageUrl(svc, u)
         }
-        if (imgs[i].remoteUrl) return imgs[i].remoteUrl
+        // Whisparr / Chaptarr: the server's own picture proxy rather than outside hosts (adult sites, Hardcover,
+        // Goodreads: not approved); a remote picture only from TMDB / TVDB (allowed in docs/DEVELOPMENT.md)
+        if (newerArr(svc) && imgs[i].url && imgs[i].url.indexOf("/MediaCoverProxy/") >= 0) return api.imageUrl(svc, imgs[i].url)
+        if (imgs[i].remoteUrl) return remoteOk(svc, imgs[i].remoteUrl) ? imgs[i].remoteUrl : ""
     }
-    return (item && item.remotePoster) || ""
+    var rp = (item && item.remotePoster) || ""
+    return remoteOk(svc, rp) ? rp : ""
+}
+
+function newerArr(svc) { return isWhisparr(svc) || isWhisparr3(svc) || isChaptarr(svc) }
+
+// Outside picture hosts a lookup result may point at: for the newer types only TMDB and TVDB
+function remoteOk(svc, url) {
+    if (!url || !newerArr(svc)) return !!url
+    return /^https?:\/\/([a-z0-9-]+\.)*(tmdb\.org|themoviedb\.org|thetvdb\.com)(:\d+)?\//i.test(url)
 }
 
 function qualityName(q) {
@@ -512,23 +771,84 @@ function episodeCode(season, episode) {
     return "S" + p(season || 0) + "E" + p(episode || 0)
 }
 
+// "S01E02"; Whisparr v2 scenes have no numbers: their release date "2005-09-04"
+function episodeLabel(svc, ep) {
+    if (!ep) return ""
+    if (isWhisparr(svc)) return ep.releaseDate ? String(ep.releaseDate).substring(0, 10) : ""
+    return episodeCode(ep.seasonNumber, ep.episodeNumber)
+}
+
+// When an episode airs: airDateUtc (Sonarr), releaseDate (Whisparr v2: a calendar date)
+function episodeDate(ep) { return (ep && (ep.airDateUtc || ep.releaseDate)) || "" }
+
 // downloaded | unaired | missing | unmonitored
 function episodeState(ep, now) {
     if (ep.hasFile) return "downloaded"
-    if (!ep.airDateUtc || new Date(ep.airDateUtc) > (now || new Date())) return "unaired"
+    var d = episodeDate(ep)
+    if (!d) return "unaired"
+    if (!ep.airDateUtc) {                // Whisparr v2 releaseDate: a calendar date, compared as the local day
+        if (String(d).substring(0, 10) > dayKey(now || new Date())) return "unaired"
+    } else if (new Date(d) > (now || new Date())) return "unaired"
     return ep.monitored ? "missing" : "unmonitored"
 }
 
-function seasonLabel(n) {
+// Episodes of a season in order: by number; Whisparr v2 scenes (no numbers) by release date, then title
+function sortEpisodes(list) {
+    return list.slice(0).sort(function(a, b) {
+        if (a.episodeNumber || b.episodeNumber) return (a.episodeNumber || 0) - (b.episodeNumber || 0)
+        return String(a.releaseDate || "").localeCompare(String(b.releaseDate || ""))
+               || String(a.title || "").localeCompare(String(b.title || ""))
+    })
+}
+
+// "Season 2", "Specials"; Whisparr v2 seasons are years
+function seasonLabel(n, svc) {
+    if (isWhisparr(svc)) return n === 0 ? qsTr("Other") : String(n)
     return n === 0 ? qsTr("Specials") : qsTr("Season %1").arg(n)
+}
+
+// Words that differ per kind of server: {add, items, searchMissing, searchOnAdd, monitorItem, unmonitorItem,
+// searchMonitored, parts ("%1 of %2 episodes"), seasonFolders, monitor: {all…none} (Sonarr add options)}
+function words(svc) {
+    if (isWhisparr(svc)) return {
+        add: qsTr("Add site"), items: qsTr("Sites"), searchMissing: qsTr("Search all missing scenes"),
+        searchOnAdd: qsTr("Search for missing scenes"), monitorItem: qsTr("Monitor site"), unmonitorItem: qsTr("Unmonitor site"),
+        searchMonitored: qsTr("Search monitored scenes"), parts: qsTr("%1 of %2 scenes"), seasonFolders: qsTr("Year folders"),
+        monitor: { all: qsTr("All scenes"), future: qsTr("Future scenes"), missing: qsTr("Missing scenes"),
+                   existing: qsTr("Existing scenes"), firstSeason: qsTr("First year only"), none: qsTr("None") } }
+    if (isWhisparr3(svc)) return {
+        add: qsTr("Add movie or scene"), items: qsTr("Movies and scenes"), searchMissing: qsTr("Search all missing"),
+        searchOnAdd: qsTr("Search for it"), monitorItem: qsTr("Monitor"), unmonitorItem: qsTr("Unmonitor") }
+    if (isLidarr(svc)) return { add: qsTr("Add artist"), items: qsTr("Artists"), searchMissing: qsTr("Search all missing albums"),
+                                searchOnAdd: qsTr("Search for missing albums") }
+    if (isChaptarr(svc)) return { add: qsTr("Add author"), items: qsTr("Authors"), searchMissing: qsTr("Search all missing books"),
+                                  searchOnAdd: qsTr("Search for missing books"), monitorItem: qsTr("Monitor author"),
+                                  unmonitorItem: qsTr("Unmonitor author"), searchMonitored: qsTr("Search monitored books"),
+                                  parts: qsTr("%1 of %2 books") }
+    if (isSonarr(svc)) return {
+        add: qsTr("Add series"), items: qsTr("Series"), searchMissing: qsTr("Search all missing episodes"),
+        searchOnAdd: qsTr("Search for missing episodes"), monitorItem: qsTr("Monitor series"), unmonitorItem: qsTr("Unmonitor series"),
+        searchMonitored: qsTr("Search monitored episodes"), parts: qsTr("%1 of %2 episodes"), seasonFolders: qsTr("Season folders"),
+        monitor: { all: qsTr("All episodes"), future: qsTr("Future episodes"), missing: qsTr("Missing episodes"),
+                   existing: qsTr("Existing episodes"), firstSeason: qsTr("First season only"), none: qsTr("None") } }
+    return { add: qsTr("Add movie"), items: qsTr("Movies"), searchMissing: qsTr("Search all missing movies"),
+             searchOnAdd: qsTr("Search for the movie"), monitorItem: qsTr("Monitor"), unmonitorItem: qsTr("Unmonitor") }
+}
+
+// Whisparr v3: "Scene · Studio" / "Movie · Studio"; "" elsewhere
+function kindLine(svc, item) {
+    if (!isWhisparr3(svc) || !item) return ""
+    return [item.itemType === "scene" ? qsTr("Scene") : qsTr("Movie"), item.studioTitle || ""]
+           .filter(function(x) { return x }).join(" · ")
 }
 
 // Episode counts for a series or season ({episodeFileCount, episodeCount, totalEpisodeCount}),
 // track counts for a Lidarr artist or album ({trackFileCount, trackCount, totalTrackCount}).
 function stats(o) {
     var s = (o && o.statistics) || {}
-    return { have: s.episodeFileCount || s.trackFileCount || 0, want: s.episodeCount || s.trackCount || 0,
-             total: s.totalEpisodeCount || s.totalTrackCount || 0, size: s.sizeOnDisk || 0 }
+    return { have: s.episodeFileCount || s.trackFileCount || s.bookFileCount || 0,
+             want: s.episodeCount || s.trackCount || s.bookCount || 0,
+             total: s.totalEpisodeCount || s.totalTrackCount || s.totalBookCount || 0, size: s.sizeOnDisk || 0 }
 }
 
 // Lidarr album: "Album", "EP", "Single"… plus the year
@@ -593,8 +913,16 @@ function sortList(svc, list, sort) {
 function nextDate(svc, item, now) {
     if (isSonarr(svc)) return item.nextAiring || ""
     if (isLidarr(svc)) return (item.nextAlbum && item.nextAlbum.releaseDate) || ""
+    // Chaptarr: a calendar date (UTC midnight): its date part, read as the local day by Format
+    if (isChaptarr(svc)) return (item.nextBook && item.nextBook.releaseDate) ? String(item.nextBook.releaseDate).substring(0, 10) : ""
+    // Whisparr v3: one release date, a calendar date: its date part, compared with the local day
+    if (isWhisparr3(svc)) {
+        var r = item.releaseDate ? String(item.releaseDate).substring(0, 10) : ""
+        return r && r >= dayKey(now || new Date()) ? r : ""
+    }
     var n = (now || new Date()).toISOString()
-    var dates = [item.inCinemas, item.digitalRelease, item.physicalRelease].filter(function(d) { return d && d > n })
+    var dates = [item.inCinemas, item.digitalRelease, item.physicalRelease]
+                .filter(function(d) { return d && d > n })
     dates.sort()
     return dates.length ? dates[0] : ""
 }
@@ -603,7 +931,10 @@ function nextDate(svc, item, now) {
 function itemSummary(svc, item) {
     if (counted(svc)) {
         var s = stats(item)
-        return isLidarr(svc) ? qsTr("%1/%2 tracks").arg(s.have).arg(s.want) : qsTr("%1/%2 episodes").arg(s.have).arg(s.want)
+        return isLidarr(svc) ? qsTr("%1/%2 tracks").arg(s.have).arg(s.want)
+             : isChaptarr(svc) ? qsTr("%1/%2 books").arg(s.have).arg(s.want)
+             : isWhisparr(svc) ? qsTr("%1/%2 scenes").arg(s.have).arg(s.want)
+                               : qsTr("%1/%2 episodes").arg(s.have).arg(s.want)
     }
     if (item.hasFile) return qualityName(item.movieFile && item.movieFile.quality) || qsTr("Downloaded")
     if (!item.isAvailable) return qsTr("Not available yet")
@@ -638,9 +969,11 @@ function itemOk(svc, item) {
 // Queue record title: "Series S01E02" / movie title / release title.
 function queueTitle(svc, r) {
     if (isSonarr(svc) && r.series)
-        return r.series.title + (r.episode ? " " + episodeCode(r.episode.seasonNumber, r.episode.episodeNumber) : "")
+        return r.series.title + (r.episode ? " " + (isWhisparr(svc) ? r.episode.title || episodeLabel(svc, r.episode)
+                                                                   : episodeLabel(svc, r.episode)) : "")
     if (r.movie) return r.movie.title
     if (r.artist) return r.artist.artistName + (r.album ? " – " + r.album.title : "")
+    if (r.author) return r.author.authorName + (r.book ? " – " + r.book.title : "")
     return r.title || ""
 }
 
@@ -662,11 +995,20 @@ var historyLabels = {
     trackFileDeleted: qsTr("File deleted"),
     trackFileRenamed: qsTr("Renamed"),
     trackFileRetagged: qsTr("Retagged"),
-    albumImportIncomplete: qsTr("Import incomplete")
+    albumImportIncomplete: qsTr("Import incomplete"),
+    // Chaptarr
+    authorFolderImported: qsTr("Imported"),
+    bookFileImported: qsTr("Imported"),
+    bookFileDeleted: qsTr("File deleted"),
+    bookFileRenamed: qsTr("Renamed"),
+    bookFileRetagged: qsTr("Retagged"),
+    bookImportIncomplete: qsTr("Import incomplete")
 }
 
 function historyLabel(eventType) { return historyLabels[eventType] || eventType || "" }
-function historyFailed(eventType) { return eventType === "downloadFailed" || eventType === "albumImportIncomplete" }
+function historyFailed(eventType) {
+    return eventType === "downloadFailed" || eventType === "albumImportIncomplete" || eventType === "bookImportIncomplete"
+}
 
 // --- Calendar (in-app only; nothing is written to the device calendar)
 // Local "yyyy-MM-dd" of a Date: the day a row is listed under.
@@ -685,13 +1027,28 @@ function calendarRows(svc, list, startKey, endKey, now) {
     now = now || new Date()
     ;(list || []).forEach(function(x) {
         if (isSonarr(svc)) {
-            if (!x.airDateUtc) return
-            var d = new Date(x.airDateUtc), day = dayKey(d)
+            // Whisparr v2: releaseDate, a calendar date (no time)
+            if (!x.airDateUtc && !x.releaseDate) return
+            var d = x.airDateUtc ? new Date(x.airDateUtc) : null
+            var day = d ? dayKey(d) : String(x.releaseDate).substring(0, 10)
             if (day < startKey || day >= endKey) return
-            rows.push({ key: "e" + x.id, day: day, time: d.getTime(), sid: svc.id, kind: "episode", id: x.id,
+            rows.push({ key: "e" + x.id, day: day, time: d ? d.getTime() : -1, sid: svc.id, kind: "episode", id: x.id,
                         itemId: x.seriesId, title: x.series ? x.series.title : "",
-                        subtitle: episodeCode(x.seasonNumber, x.episodeNumber) + (x.title ? " · " + x.title : ""),
+                        subtitle: isWhisparr(svc) ? (x.title || "")
+                                  : episodeCode(x.seasonNumber, x.episodeNumber) + (x.title ? " · " + x.title : ""),
                         state: episodeState(x, now), item: x.series || { id: x.seriesId } })
+            return
+        }
+        if (isChaptarr(svc)) {
+            if (!x.releaseDate) return
+            var bday = String(x.releaseDate).substring(0, 10)
+            if (bday < startKey || bday >= endKey) return
+            var bs = bookState(x, now)
+            rows.push({ key: "b" + x.id, day: bday, time: -1, sid: svc.id, kind: "book", id: x.id,
+                        itemId: x.authorId, title: x.author ? x.author.authorName : "",
+                        subtitle: x.title + (x.mediaType ? " · " + mediaTypeLabel(x.mediaType) : ""),
+                        state: bs,
+                        item: withTitles(svc, x.author || { id: x.authorId }) })
             return
         }
         if (isLidarr(svc)) {
@@ -707,7 +1064,8 @@ function calendarRows(svc, list, startKey, endKey, now) {
                         item: withTitles(svc, x.artist || { id: x.artistId }) })
             return
         }
-        var dates = [["inCinemas", qsTr("In cinemas")], ["digitalRelease", qsTr("Digital release")],
+        var dates = isWhisparr3(svc) ? [["releaseDate", x.itemType === "scene" ? qsTr("Scene") : qsTr("Release")]]
+                  : [["inCinemas", qsTr("In cinemas")], ["digitalRelease", qsTr("Digital release")],
                      ["physicalRelease", qsTr("Disc release")]]
         dates.forEach(function(p) {
             var v = x[p[0]]
@@ -743,6 +1101,7 @@ function calendar(api, svc, start, end, cb) {
     var p = { start: new Date(start.getTime() - day).toISOString(), end: new Date(end.getTime() + day).toISOString() }
     if (isSonarr(svc)) p.includeSeries = "true"
     if (isLidarr(svc)) p.includeArtist = "true"
+    if (isChaptarr(svc)) p.includeAuthor = "true"
     api.call(svc, "GET", base(svc) + "/calendar" + qs(p), null, function(ok, st, d, err) {
         cb(ok, ok ? calendarRows(svc, d, dayKey(start), dayKey(end)) : [], err)
     }, LIBRARY_TIMEOUT)

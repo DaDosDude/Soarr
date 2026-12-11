@@ -1,5 +1,5 @@
 import json, http.server, urllib.parse, socket, struct, threading
-import mock_arr, mock_dl, mock_lidarr
+import mock_arr, mock_dl, mock_lidarr, mock_whisparr, mock_chaptarr
 from email.parser import BytesParser
 from email.policy import HTTP
 class H(http.server.BaseHTTPRequestHandler):
@@ -34,6 +34,9 @@ class H(http.server.BaseHTTPRequestHandler):
             return self.send(200, {})
         if u.path.startswith("/tmdb3/"): return self.tmdb(u, q)
         if u.path.startswith("/lb/"): return mock_lidarr.listenbrainz(self, u, q)
+        if u.path.startswith("/ol/"): return mock_chaptarr.openlibrary(self, u, q)
+        if u.path.startswith("/ch/"): return mock_chaptarr.handle(self, "GET", u, q, None)
+        if u.path[:4] in ("/w2/", "/w3/"): return mock_whisparr.handle(self, "GET", u, q, None)
         if u.path.startswith("/api/v3/"): return mock_arr.handle(self, "GET", u, q, None)
         if u.path.startswith("/api/v1/"): return mock_lidarr.handle(self, "GET", u, q, None)
         if u.path == "/api": 
@@ -44,7 +47,7 @@ class H(http.server.BaseHTTPRequestHandler):
         if u.path.startswith("/api/v2/"):
             if not self.qbit_authed(): return self.send(403,"Forbidden","text/plain")
             return mock_dl.qbit(self, "GET", u.path, q, {})
-        if u.path == "/__reset": mock_dl.reset(); mock_dl.sab_reset(); mock_lidarr.reset(); return self.send(200, {})
+        if u.path == "/__reset": mock_dl.reset(); mock_dl.sab_reset(); mock_lidarr.reset(); mock_chaptarr.reset(); return self.send(200, {})
         self.send(404,{"message":"NotFound"})
     # TMDB (SOARR_TMDB_URL=http://127.0.0.1:8765/tmdb3): v3 key "tk" in the query, or a v4 token as Bearer
     def tmdb(self, u, q):
@@ -128,6 +131,8 @@ class H(http.server.BaseHTTPRequestHandler):
             if q.get("apikey") != ["sab"]: return self.send(200, {"status": False, "error": "API Key Incorrect"})
             self.server.log.append({"method": "POST", "path": "/api", "query": u.query, "body": body})
             return self.send(200, mock_dl.sab(q, [v for v in self.form(raw).get("name", []) if isinstance(v, tuple)]))
+        if u.path.startswith("/ch/"): return mock_chaptarr.handle(self, "POST", u, urllib.parse.parse_qs(u.query), body)
+        if u.path[:4] in ("/w2/", "/w3/"): return mock_whisparr.handle(self, "POST", u, urllib.parse.parse_qs(u.query), body)
         if u.path.startswith("/api/v3/"): return mock_arr.handle(self, "POST", u, urllib.parse.parse_qs(u.query), body)
         if u.path.startswith("/api/v1/"): return mock_lidarr.handle(self, "POST", u, urllib.parse.parse_qs(u.query), body)
         if u.path.startswith("/api/v2/"):
@@ -153,11 +158,15 @@ class H(http.server.BaseHTTPRequestHandler):
         n=int(self.headers.get("Content-Length",0)); return self.rfile.read(n).decode()
     def do_PUT(self):
         u = urllib.parse.urlparse(self.path)
+        if u.path.startswith("/ch/"): return mock_chaptarr.handle(self, "PUT", u, urllib.parse.parse_qs(u.query), self.body())
+        if u.path[:4] in ("/w2/", "/w3/"): return mock_whisparr.handle(self, "PUT", u, urllib.parse.parse_qs(u.query), self.body())
         if u.path.startswith("/api/v3/"): return mock_arr.handle(self, "PUT", u, urllib.parse.parse_qs(u.query), self.body())
         if u.path.startswith("/api/v1/"): return mock_lidarr.handle(self, "PUT", u, urllib.parse.parse_qs(u.query), self.body())
         self.send(404,"")
     def do_DELETE(self):
         u = urllib.parse.urlparse(self.path); b = self.body()
+        if u.path.startswith("/ch/"): return mock_chaptarr.handle(self, "DELETE", u, urllib.parse.parse_qs(u.query), b)
+        if u.path[:4] in ("/w2/", "/w3/"): return mock_whisparr.handle(self, "DELETE", u, urllib.parse.parse_qs(u.query), b)
         if u.path.startswith("/api/v3/"): return mock_arr.handle(self, "DELETE", u, urllib.parse.parse_qs(u.query), b)
         if u.path.startswith("/api/v1/"): return mock_lidarr.handle(self, "DELETE", u, urllib.parse.parse_qs(u.query), b)
         self.send(404,"")

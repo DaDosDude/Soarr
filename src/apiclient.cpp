@@ -368,6 +368,10 @@ void ApiClient::sendListenBrainz(const QString &method, const QString &path, con
     // "labs:/similar-artists/…" goes to ListenBrainz's labs host (similar artists), the rest to its API
     const bool labs = path.startsWith(QLatin1String("labs:"));
     const QString rest = labs ? path.mid(5) : path;
+    if (!rest.startsWith(QLatin1Char('/'))) {               // "@other.host/…" would leave the approved host
+        deliver(callback, false, 0, QVariant(), tr("Invalid ListenBrainz path"));
+        return;
+    }
     QString base = QString::fromLocal8Bit(qgetenv("SOARR_LB_URL"));       // tests: the mock server
     if (!base.isEmpty())
         base += labs ? QStringLiteral("/labs") : QStringLiteral("/1");
@@ -383,6 +387,48 @@ void ApiClient::sendListenBrainz(const QString &method, const QString &path, con
     connect(reply, &QNetworkReply::finished, this, [=]() {
         handleFinished(reply, svc, method, path, QVariant(), callback, timeoutMs, retried | Rerouted | LoggedIn);
     });
+}
+
+// Open Library (openlibrary.org) for the book lists on Discover: only when the user switched that on (Settings);
+// no key, no account, reading only. Approved by Dos (2026-12-11) for exactly this, covers included (coverBase).
+void ApiClient::sendOpenLibrary(const QString &method, const QString &path, const QJSValue &callback, int timeoutMs,
+                                int retried)
+{
+    followNetwork();
+    if (!ServiceManager::booksAllowed()) {
+        deliver(callback, false, 0, QVariant(), tr("Book discovery is off (Settings)"));
+        return;
+    }
+    if (method.toUpper() != QLatin1String("GET")) {
+        deliver(callback, false, 0, QVariant(), tr("Only reading from Open Library"));
+        return;
+    }
+    if (!path.startsWith(QLatin1Char('/'))) {               // "@other.host/…" would leave the approved host
+        deliver(callback, false, 0, QVariant(), tr("Invalid Open Library path"));
+        return;
+    }
+    QString base = QString::fromLocal8Bit(qgetenv("SOARR_OL_URL"));       // tests: the mock server
+    if (base.isEmpty())
+        base = QStringLiteral("https://openlibrary.org");
+    QNetworkRequest req(QUrl(base + path));
+    req.setRawHeader("Accept", "application/json");          // redirects: handleFinished (same host only)
+    req.setRawHeader("User-Agent", "Soarr (Sailfish OS app)");  // Open Library asks clients to name themselves
+    QVariantMap svc;
+    svc.insert(QStringLiteral("type"), QStringLiteral("openlibrary"));
+    QNetworkReply *reply = m_nam->get(req);
+    prepare(reply, svc, timeoutMs);
+    connect(reply, &QNetworkReply::finished, this, [=]() {
+        handleFinished(reply, svc, method, path, QVariant(), callback, timeoutMs, retried | Rerouted | LoggedIn);
+    });
+}
+
+// Where book covers come from: Open Library's cover host, only while book discovery is on (else "")
+QString ApiClient::coverBase() const
+{
+    if (!ServiceManager::booksAllowed())
+        return QString();
+    const QString test = QString::fromLocal8Bit(qgetenv("SOARR_OL_COVERS"));   // tests: the mock server
+    return test.isEmpty() ? QStringLiteral("https://covers.openlibrary.org") : test;
 }
 
 void ApiClient::send(const QVariantMap &service, const QString &methodIn, const QString &path,
@@ -407,6 +453,10 @@ void ApiClient::send(const QVariantMap &service, const QString &methodIn, const 
     }
     if (type == QLatin1String("listenbrainz")) {
         sendListenBrainz(methodIn, path, callback, timeoutMs, retried);
+        return;
+    }
+    if (type == QLatin1String("openlibrary")) {
+        sendOpenLibrary(methodIn, path, callback, timeoutMs, retried);
         return;
     }
     const QString base = baseUrl(service);

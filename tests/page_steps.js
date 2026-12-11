@@ -343,7 +343,7 @@ T.add = top()
 T.add.search("severance")
 ---
 expect(T.add.results.length === 2, "lookup results")
-T.add.open(T.add.results[1])
+T.add.open(T.add.results[1], 1)
 ---
 T.dlg = top()
 expect(T.dlg.canAccept, "add dialog ready")
@@ -408,7 +408,7 @@ T.rhome.open("AddMediaPage.qml")
 ---
 top().search("blade")
 ---
-top().open(top().results[1])
+top().open(top().results[1], 1)
 ---
 T.rp = top().payload()
 expect(T.rp.minimumAvailability === "released" && T.rp.addOptions.searchForMovie === true && T.rp.monitored === true, "radarr add payload")
@@ -957,7 +957,7 @@ T.ladd = pageStack.push("$P/arr/AddMediaPage.qml", { service: T.lid })
 T.ladd.search("portishead")
 ---
 expect(T.ladd.results.length === 2 && T.ladd.results[1].title === "Portishead" && T.ladd.results[0].id === 1, "lidarr lookup: titles")
-T.ladd.open(T.ladd.results[1])
+T.ladd.open(T.ladd.results[1], 1)
 ---
 T.lopt = top()
 expect(T.lopt.lidarr && T.lopt.metaProfileId === "1" && T.lopt.canAccept, "add artist dialog: metadata profile picked")
@@ -1031,3 +1031,268 @@ Services.setSetting("discoverKind", "movies")
 Services.setSetting("musicGenres", "[]")
 pageStack.pop()
 Services.remove(T.lidId)
+---
+// --- Whisparr v2 (Sonarr-based: sites, years, scenes) on /w2 of the mock
+T.w2Id = Services.save({ type: "whisparr", name: "Whisparr", url: "http://127.0.0.1:8765/w2", apiKey: "k1" })
+T.w2 = Services.get(T.w2Id)
+T.w2list = pageStack.push("$P/arr/MediaListPage.qml", { service: T.w2 })
+T.w2list.status = 2
+---
+expect(T.w2list.sonarr && T.w2list.all.length === 1 && T.w2list.subtitle(T.w2list.all[0]).length >= 0,
+       "whisparr v2 library: sites")
+T.w2list.openItem(T.w2list.all[0])
+---
+T.site = top()
+expect(T.site.seasons.length === 2 && T.site.seasons[0].seasonNumber === 2006, "site page: years, newest first")
+pageStack.push("$P/arr/SeasonPage.qml", { service: T.w2, series: T.site.item, seasonNumber: 2005, detailPage: T.site })
+---
+T.yr = top()
+expect(T.yr.episodes.map(function(e) { return e.title }).join(",") === "Early Scene,Late Scene,Unwatched",
+       "year page: scenes by release date: " + T.yr.episodes.map(function(e) { return e.title }).join(","))
+T.yr.interactive({ episodeId: 11 }, T.site.item.title + " " + T.yr.episodeName(T.yr.episodes[1]))
+---
+expect(top().query && top().query.episodeId === 11 && top().title === "Test Site Late Scene", "scene: interactive search by its title")
+pageStack.pop(); pageStack.pop(); pageStack.pop(); pageStack.pop()
+---
+T.w2w = pageStack.push("$P/arr/WantedPage.qml", { service: T.w2 })
+---
+expect(T.w2w.records.length === 1 && T.w2w.subtitle(T.w2w.records[0]).indexOf("Late Scene") === 0, "whisparr v2 wanted: scenes")
+pageStack.pop()
+T.w2h = pageStack.push("$P/arr/HistoryPage.qml", { service: T.w2 })
+---
+expect(T.w2h.records.length === 1 && T.w2h.title(T.w2h.records[0]) === "Test Site Early Scene", "whisparr v2 history")
+pageStack.pop()
+T.w2add = pageStack.push("$P/arr/AddMediaPage.qml", { service: T.w2 })
+---
+T.w2add.search("site")
+---
+expect(T.w2add.results.length === 2 && T.w2add.results[0].id === 1, "whisparr v2 lookup: sites")
+T.w2add.open(T.w2add.results[1], 1)
+---
+T.w2opt = top()
+expect(T.w2opt.sonarr && T.w2opt.monitorLabels.firstSeason === "First year only" && T.w2opt.canAccept, "add site dialog")
+T.w2opt.accept(); pageStack.pop()
+---
+expect(T.w2add.results[1].id === 98, "site added")
+pageStack.pop(); pageStack.pop()
+---
+// --- Whisparr v3 (Radarr-based: movies and scenes) on /w3
+T.w3Id = Services.save({ type: "whisparr3", name: "Whisparr 3", url: "http://127.0.0.1:8765/w3", apiKey: "k1" })
+T.w3 = Services.get(T.w3Id)
+T.w3list = pageStack.push("$P/arr/MediaListPage.qml", { service: T.w3 })
+T.w3list.status = 2
+---
+expect(!T.w3list.sonarr && T.w3list.all.length === 2, "whisparr v3 library: movies and scenes")
+T.w3list.openItem(T.w3list.all.filter(function(m) { return m.itemType === "scene" })[0])
+---
+expect(top().item && top().item.itemType === "scene", "scene opens the movie page")
+pageStack.pop()
+---
+T.w3add = pageStack.push("$P/arr/AddMediaPage.qml", { service: T.w3 })
+---
+T.w3add.search("test")
+---
+expect(T.w3add.results.length === 4 && T.w3add.results[3].title === "New Scene" && T.w3add.results[2].id === 2,
+       "whisparr v3 lookup: movies and scenes")
+T.w3add.open(T.w3add.results[3], 3)
+---
+T.w3opt = top()
+expect(T.w3opt.canAccept, "add scene dialog")
+T.w3opt.accept(); pageStack.pop()
+---
+expect(T.w3add.results[3].id === 98, "scene added (matched by foreignId)")
+pageStack.pop(); pageStack.pop()
+---
+T.cover2 = Qt.createComponent("$P/../cover/CoverPage.qml").createObject(app)
+T.cover2.refreshPosters(true)
+---
+expect(T.cover2.posters.every(function(p) { return p.key.indexOf(T.w2Id) !== 0 && p.key.indexOf(T.w3Id) !== 0 }),
+       "cover: no Whisparr posters")
+T.cover2.destroy()
+Services.remove(T.w2Id)
+Services.remove(T.w3Id)
+---
+// --- Chaptarr (authors → books, ebook / audiobook) on /ch of the mock
+T.chId = Services.save({ type: "chaptarr", name: "Chaptarr", url: "http://127.0.0.1:8765/ch", apiKey: "k1" })
+T.ch = Services.get(T.chId)
+T.chlist = pageStack.push("$P/arr/MediaListPage.qml", { service: T.ch })
+T.chlist.status = 2
+---
+expect(T.chlist.chaptarr && T.chlist.counted && T.chlist.all.length === 2 && T.chlist.shown[0].title === "Ursula K. Le Guin"
+       && T.chlist.sorts.indexOf("year") < 0, "chaptarr library: authors by sort name: " + T.chlist.shown.map(function(a) { return a.title }).join(","))
+T.chlist.openItem(T.chlist.all[0])
+---
+T.au = top()
+expect(T.au.books.length === 4 && T.au.books[0].title === "New Book" && T.au.kindsText() === "Ebooks · Audiobooks",
+       "author page: books newest first, kinds: " + T.au.kindsText())
+T.au.filter = "audiobook"
+---
+expect(T.au.shown.length === 1 && T.au.shown[0].mediaType === "audiobook", "author page: audiobooks only")
+T.au.filter = "missing"
+---
+expect(T.au.shown.length === 1 && T.au.shown[0].id === 12, "author page: missing books")
+T.au.filter = "all"
+T.au.setBookMonitored(13, true)
+---
+expect(T.au.books.filter(function(b) { return b.id === 13 })[0].monitored === true, "author page: book monitored")
+T.au.interactive(T.au.books[2])
+---
+expect(top().query && top().query.bookId === 11 && top().title.indexOf("(Ebook)") > 0, "book: interactive search by bookId")
+---
+expect(top().releases ? top().releases.length === 1 : true, "chaptarr releases: the list inside the answer")
+pageStack.pop()
+T.au.toggleMonitored()
+---
+expect(T.au.item.monitored === false && T.au.item.ebookMonitored === false && T.au.item.audiobookMonitored === false,
+       "author unmonitored: both kinds")
+T.au.askEdit()
+---
+T.aed = top()
+expect(T.aed.kinds.join(",") === "ebook,audiobook" && T.aed.ebook.profile === "1" && T.aed.audiobook.profile === "2"
+       && T.aed.idKeys(T.aed.metaFor("audiobook")).join(",") === "1,3", "edit author: both kinds, audiobook metadata profiles only: " + T.aed.kinds + " " + JSON.stringify(T.aed.ebook) + JSON.stringify(T.aed.audiobook) + " " + T.aed.idKeys(T.aed.metaFor("audiobook")))
+T.aed.set("audiobook", "monitored", true)
+T.aed.set("ebook", "meta", "3")
+T.aedItem = T.aed.item()
+expect(T.aedItem.audiobookMonitored === true && T.aedItem.ebookMonitored === false && T.aedItem.monitored === true
+       && T.aedItem.ebookMetadataProfileId === 3, "edit author payload")
+T.aed.accept(); pageStack.pop()
+---
+expect(T.au.item.audiobookMonitored === true && T.au.item.monitored === true, "author saved")
+T.au.askDelete()
+---
+T.adel = top()
+expect(T.adel.kinds.join(",") === "ebook,audiobook" && T.adel.kind === "both", "delete author: asks which kind")
+T.adel.kind = "ebook"
+expect(T.adel.exclude === false, "one kind deleted: no exclusion (it would cover the whole author)")
+T.adel.accept(); pageStack.pop()
+---
+void 0
+---
+expect(top() === T.au && T.au.kindsText() === "Audiobooks" && T.au.books.every(function(b) { return b.mediaType === "audiobook" }),
+       "ebooks deleted: the author stays with the audiobooks: " + T.au.kindsText())
+pageStack.pop()
+---
+T.chw = pageStack.push("$P/arr/WantedPage.qml", { service: T.ch })
+---
+expect(T.chw.records.length === 1 && T.chw.title(T.chw.records[0]) === "Terry Pratchett"
+       && T.chw.subtitle(T.chw.records[0]).indexOf("Audiobook") > 0, "chaptarr wanted: books with author")
+pageStack.pop()
+T.chh = pageStack.push("$P/arr/HistoryPage.qml", { service: T.ch })
+---
+expect(T.chh.records.length === 1 && T.chh.title(T.chh.records[0]) === "Terry Pratchett – The Colour of Magic", "chaptarr history")
+pageStack.pop()
+T.chadd = pageStack.push("$P/arr/AddMediaPage.qml", { service: T.ch })
+---
+T.chadd.search("gaiman")
+---
+expect(T.chadd.results.length === 2 && T.chadd.results[1].title === "Neil Gaiman", "chaptarr lookup: authors")
+expect(T.chadd.shownResults[0].id === 1 && T.chadd.shownResults[1].id === undefined,
+       "chaptarr lookup: an author in the library found by name: " + T.chadd.shownResults.map(function(r) { return r.title + "#" + r.id }).join(","))
+T.chadd.open(T.chadd.results[1], 1)
+---
+T.chopt = top()
+expect(T.chopt.kindKeys.join(",") === "ebook,audiobook,both" && T.chopt.kind === "ebook" && T.chopt.canAccept
+       && T.chopt.ebook.profile === "1" && T.chopt.ebook.meta === "2", "add author dialog: ebook defaults from the root folder")
+T.chopt.kind = "both"
+T.chopt.set("audiobook", "path", "/audio")
+T.chpay = T.chopt.payload()
+expect(T.chpay.mediaType === "both" && T.chpay.audiobookRootFolderPath === "/audio" && T.chpay.audiobookQualityProfileId === 2
+       && T.chpay.ebookRootFolderPath === "/books" && T.chpay.audiobookMetadataProfileId === 1, "add author payload: both kinds")
+T.chopt.accept(); pageStack.pop()
+---
+expect(T.chadd.results[1].id === 97, "author added")
+T.chadd.search("queued")
+---
+T.chadd.open(T.chadd.results[0], 0)
+---
+top().accept(); pageStack.pop()
+---
+expect(T.chadd.results[0].queued === true && T.chadd.results[0].title === "Queued Author", "queued author: row marked, can't be added twice")
+pageStack.pop(); pageStack.pop()
+---
+T.cover3 = Qt.createComponent("$P/../cover/CoverPage.qml").createObject(app)
+T.cover3.refreshPosters(true)
+---
+expect(T.cover3.posters.some(function(p) { return p.key.indexOf(T.chId + ":") === 0 && p.poster.indexOf("/mediacover/book/11/") > 0 }),
+       "cover: Chaptarr book covers")
+T.cover3.destroy()
+Services.remove(T.chId)
+---
+// --- Discover → Books (Open Library mock), adding through Chaptarr as ebook or audiobook
+T.bch = Services.save({ type: "chaptarr", name: "Chaptarr", url: "http://127.0.0.1:8765/ch", apiKey: "k1" })
+T.wel3 = pageStack.push("$P/WelcomeDialog.qml")
+---
+T.wel3.books = true
+T.wel3.accept()
+expect(Services.onlineBooks && !Services.onlineMusic && app.goDiscover && app.discoverKinds.join(",") === "books",
+       "welcome: books on with a Chaptarr: Discover next, Books tab: " + app.discoverKinds.join(","))
+app.goDiscover = false
+pageStack.pop()
+Services.setSetting("bookGenres", JSON.stringify(["fantasy"]))
+Services.setSetting("discoverKind", "books")
+T.bd = pageStack.push("$P/arr/DiscoverPage.qml")
+---
+void 0
+---
+T.bt = function(i) { return T.bd.bookRow(i).items.map(function(x) { return x.title + (x.inLibrary ? "*" : "") }).join(",") }
+expect(T.bd.books && T.bd.bookRows.join(",") === "week,year,genre:fantasy", "books tab: rows " + T.bd.bookRows.join(","))
+expect(T.bt(0) === "The Hobbit,Atomic Habits,Mort*" && T.bt(1) === "Atomic Habits,Mort*" && T.bt(2) === "Alice's Adventures in Wonderland"
+       && T.bd.bookRow(0).items[2].badge === "Author in library" && T.bd.bookRow(0).items[0].poster.indexOf("/olc/b/id/14627509-M.jpg") > 0,
+       "book rows: " + T.bt(0) + " | " + T.bt(1) + " | " + T.bt(2))
+T.bd.open(T.bd.bookRow(0).items[0])
+---
+void 0
+---
+T.bk = top()
+T.bkst = T.bk.states[T.bch] || {}
+expect(T.bk.info.description === "A hobbit goes on an adventure." && T.bkst.book && T.bkst.folders.ebook && T.bkst.folders.audiobook,
+       "book page: details from Open Library, the book found in Chaptarr by ISBN: " + JSON.stringify(T.bkst.error || ""))
+expect(T.bk.buttonText(Services.get(T.bch), "ebook") === "Add as ebook"
+       && T.bk.buttonText(Services.get(T.bch), "audiobook") === "Audiobook wanted: open author", "book page: a button per kind, with what Chaptarr has")
+T.bk.pressed(Services.get(T.bch), "ebook")
+---
+T.bdlg = top()
+expect(T.bdlg.fixedKind === "ebook" && T.bdlg.kind === "ebook" && T.bdlg.canAccept && T.bdlg.bookOptions().rootFolderPath === "/books",
+       "add book dialog: ebook only, folder for ebooks")
+T.bdlg.accept(); pageStack.pop()
+---
+expect(T.bk.buttonText(Services.get(T.bch), "ebook") === "Ebook wanted: open author", "book added as ebook: its button says so")
+pageStack.pop()
+---
+T.bd.open(T.bd.bookRow(0).items[2])
+---
+void 0
+---
+T.bk3 = top()
+expect(T.bk3.seed.title === "Mort" && T.bk3.buttonText(Services.get(T.bch), "ebook") === "Ebook wanted: open author",
+       "Mort: Chaptarr already wants the ebook: " + T.bk3.buttonText(Services.get(T.bch), "ebook"))
+T.bk3.pressed(Services.get(T.bch), "ebook")
+---
+void 0
+---
+expect(top().item && top().item.authorName === "Terry Pratchett",
+       "open author from the book page (Chaptarr says \"Sir Terry Pratchett\"): " + (top().item ? top().item.authorName : "not opened"))
+pageStack.pop()
+pageStack.pop()
+T.bd.searchText = "habits"
+T.bd.search()
+---
+expect(T.bd.results.length === 1 && T.bd.results[0].title === "Atomic Habits" && !!T.bd.results[0].arrBook, "book search: through Chaptarr")
+T.bd.open(T.bd.results[0])
+---
+T.bk2 = top()
+expect(T.bk2.searchServiceId === T.bch && (T.bk2.states[T.bch] || {}).book && T.bk2.states[T.bch].book.title === "Atomic Habits",
+       "search result: the book page uses the Chaptarr book")
+T.bk2.add(Services.get(T.bch), "audiobook", { rootFolderPath: "/audio", qualityProfileId: 2, metadataProfileId: 1, search: false })
+---
+expect(T.bk2.buttonText(Services.get(T.bch), "audiobook") === "Audiobook queued for import", "queued book: no second add")
+pageStack.pop()
+T.bd.searchText = ""
+T.bd.search()
+Services.remove(T.bch)
+---
+expect(T.bd.kinds.length === 0 && !app.discoverOn && T.bd.bookRows.length === 0, "books on, Chaptarr removed: no Books tab")
+Services.onlineBooks = false
+Services.setSetting("bookGenres", "[]")
+Services.setSetting("discoverKind", "movies")
+pageStack.pop()

@@ -2,14 +2,17 @@ import QtQuick 2.0
 import Sailfish.Silica 1.0
 import "../js/Logic.js" as Logic
 import "../js/Music.js" as Music
+import "../js/Books.js" as Books
 import "../components"
 
-// App-wide settings: start page, online discovery (TMDB) and its key, music discovery (ListenBrainz) and its genres.
+// App-wide settings: start page, online discovery (TMDB) and its key, music discovery (ListenBrainz) and its genres,
+// book discovery (Open Library) and its genres.
 Page {
     id: page
     allowedOrientations: Orientation.All
 
     property string genresText: Services.setting("musicGenres", "[]")
+    property string bookGenresText: Services.setting("bookGenres", "[]")
 
     // "dashboard", "calendar", "discover", "service:<id>"
     readonly property var startKeys: ["dashboard", "calendar"].concat(app.discoverOn ? ["discover"] : []).concat(
@@ -133,6 +136,32 @@ Page {
                 onClicked: {
                     var p = pageStack.push(Qt.resolvedUrl("arr/MusicGenresPage.qml"), { picked: Music.parseGenres(page.genresText) })
                     p.changed.connect(function(list) { page.genresText = JSON.stringify(list) })
+                }
+            }
+
+            TextSwitch {
+                id: booksSwitch
+                text: qsTr("Discover books online (Open Library)")
+                description: qsTr("Soarr then also talks to Open Library (openlibrary.org, no account needed) for lists "
+                                  + "of trending books and popular books in the genres you pick, their covers "
+                                  + "(covers.openlibrary.org) and descriptions. Shows when you have a Chaptarr; adding "
+                                  + "goes through it, as ebook or audiobook.")
+                automaticCheck: false
+                checked: Services.onlineBooks
+                onClicked: Services.onlineBooks = !Services.onlineBooks
+            }
+            ValueButton {
+                visible: Services.onlineBooks
+                label: qsTr("Book genres")
+                value: {
+                    var g = Books.parseGenres(page.bookGenresText)
+                    return g.length ? g.map(Books.genreLabel).join(", ") : qsTr("none")
+                }
+                onClicked: {
+                    var p = pageStack.push(Qt.resolvedUrl("arr/MusicGenresPage.qml"), {
+                        picked: Books.parseGenres(page.bookGenresText), genreList: Books.genres(), settingKey: "bookGenres",
+                        hint: qsTr("Each genre you pick adds a row of popular books to Discover → Books.") })
+                    p.changed.connect(function(list) { page.bookGenresText = JSON.stringify(list) })
                 }
             }
 

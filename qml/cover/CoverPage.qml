@@ -64,7 +64,8 @@ CoverBackground {
         if (!force && Date.now() - postersAt < 300000) return
         postersAt = Date.now()
         var gen = ++postersGen
-        var arrs = Services.services.filter(function(s) { return s.type === "sonarr" || s.type === "radarr" || s.type === "lidarr" })
+        // Not Whisparr: the cover shows on the home screen, adult posters don't belong there
+        var arrs = Services.services.filter(function(s) { return Arr.isArr(s) && !Arr.isWhisparr(s) && !Arr.isWhisparr3(s) })
         var got = [], left = arrs.length
         if (!left) { posters = []; return }
         arrs.forEach(function(svc) {

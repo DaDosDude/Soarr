@@ -10,9 +10,9 @@ Page {
     id: page
     allowedOrientations: Orientation.All
 
-    property var services: []           // Sonarr/Radarr service maps; empty: all configured ones
+    property var services: []           // *arr service maps; empty: all configured ones
     readonly property var servers: services.length ? services : Services.services.filter(function(s) {
-        return s.type === "sonarr" || s.type === "radarr" || s.type === "lidarr"
+        return Arr.isArr(s)
     })
     property var rows: []               // merged Arr.calendarRows of every server
     property var errors: []             // "Name: error" per server that failed
@@ -108,6 +108,7 @@ Page {
         var done = app.reportFor(svc, qsTr("Search started"))
         if (r.kind === "episode") Arr.searchEpisodes(Api, svc, [r.id], done)
         else if (r.kind === "album") Arr.searchAlbums(Api, svc, [r.id], done)
+        else if (r.kind === "book") Arr.searchBooks(Api, svc, [r.id], done)
         else Arr.searchItem(Api, svc, r.id, done)
     }
 
@@ -176,7 +177,7 @@ Page {
 
         ViewPlaceholder {
             enabled: !page.loading && page.rows.length === 0
-            text: page.servers.length === 0 ? qsTr("No Sonarr or Radarr")
+            text: page.servers.length === 0 ? qsTr("No Sonarr, Radarr, Lidarr or Whisparr")
                   : page.errors.length ? qsTr("Can't load the calendar") : qsTr("Nothing coming up")
             hintText: page.servers.length === 0 ? qsTr("Add one on the start page")
                       : page.errors.length ? page.errors.join("\n")
@@ -191,7 +192,8 @@ Page {
             menu: Component {
                 ContextMenu {
                     MenuItem {
-                        text: row.r.kind === "episode" ? qsTr("Open series") : row.r.kind === "album" ? qsTr("Open artist") : qsTr("Open movie")
+                        text: row.r.kind === "episode" ? qsTr("Open series") : row.r.kind === "album" ? qsTr("Open artist")
+                              : row.r.kind === "book" ? qsTr("Open author") : qsTr("Open movie")
                         onClicked: page.detail(row.r)
                     }
                     MenuItem {

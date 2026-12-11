@@ -7,6 +7,7 @@ import "../qml/js/Sab.js" as Sab
 import "../qml/js/Qbit.js" as Qbit
 import "../qml/js/Discover.js" as Discover
 import "../qml/js/Music.js" as Music
+import "../qml/js/Books.js" as Books
 import "../qml/js/Downloads.js" as Downloads
 Item {
   property int pending: 0
@@ -680,6 +681,254 @@ Item {
         })
       })
     })
+    run("whisparr v2", function(f) {
+      var w = {id: "W2", type: "whisparr", url: base + "/w2", apiKey: "k1"}
+      var out = []
+      Logic.test(Api, w, function(okT, msgT) {
+        out.push("test=" + okT + ":" + msgT)
+        Logic.test(Api, {type: "whisparr3", url: base + "/w2", apiKey: "k1"}, function(okW, msgW) {
+          out.push("wrong=" + okW + ":" + msgW)
+          Arr.loadLibrary(Api, w, function(ok, st, sites) {
+            out.push("sum=" + Arr.itemSummary(w, sites[0]) + " season=" + Arr.seasonLabel(2005, w) + " add=" + Arr.words(w).add)
+            Arr.loadEpisodes(Api, w, 1, function(ok2, st2, eps) {
+              var y = Arr.sortEpisodes(eps.filter(function(e) { return e.seasonNumber === 2005 }))
+              out.push("scenes=" + y.map(function(e) { return e.title + "@" + Arr.episodeLabel(w, e) + ":" + Arr.episodeState(e) }).join(","))
+              Arr.queue(Api, w, function(ok3, st3, q) {
+                out.push("queue=" + Arr.queueTitle(w, q.records[0]))
+                var start = new Date(); start.setHours(0, 0, 0, 0)
+                Arr.calendar(Api, w, start, new Date(start.getTime() + 28 * 86400000), function(ok4, rows) {
+                  out.push("cal=" + rows.map(function(r) { return r.kind + ":" + r.title + ":" + r.subtitle + ":" + r.state + ":" + r.time }).join(","))
+                  Arr.wanted(Api, w, 1, function(ok5, recs) {
+                    out.push("wanted=" + recs.map(function(r) { return r.title }).join(","))
+                    var tom = new Date(); tom.setDate(tom.getDate() + 1)
+                    out.push("days=" + Arr.episodeState({ releaseDate: Arr.dayKey(tom), monitored: true }) + ","
+                             + Arr.episodeState({ releaseDate: Arr.dayKey(new Date()), monitored: true }) + ","
+                             + Arr.bookState({ releaseDate: Arr.dayKey(tom) + "T00:00:00Z", monitored: true }) + ","
+                             + Arr.bookState({ releaseDate: Arr.dayKey(new Date()) + "T00:00:00Z", monitored: true }))
+                    var got = out.join(" | ")
+                    f(got.indexOf("test=true:Whisparr 2.3.0.455") >= 0
+                      && got.indexOf("wrong=false:This is Whisparr 2.3.0.455: add it as Whisparr v2") >= 0
+                      && got.indexOf("sum=1/2 scenes season=2005 add=Add site") >= 0
+                      && got.indexOf("scenes=Early Scene@2005-09-04:downloaded,Late Scene@2005-10-20:missing,Unwatched@2005-12-01:unmonitored") >= 0
+                      && got.indexOf("queue=Test Site Late Scene") >= 0
+                      && got.indexOf("cal=episode:Test Site:Coming Scene:unaired:-1") >= 0
+                      && got.indexOf("wanted=Late Scene") >= 0
+                      && got.indexOf("days=unaired,missing,unaired,missing") >= 0, got)
+                  })
+                })
+              })
+            })
+          })
+        })
+      })
+    })
+    run("whisparr v3", function(f) {
+      var w = {id: "W3", type: "whisparr3", url: base + "/w3", apiKey: "k1"}
+      var out = []
+      Logic.test(Api, w, function(okT, msgT) {
+        out.push("test=" + okT + ":" + msgT)
+        Logic.summary(Api, w, function(okS, msgS) {
+          out.push("summary=" + okS + ":" + msgS)
+          Arr.loadLibrary(Api, w, function(ok, st, items) {
+            out.push("kinds=" + items.map(function(m) { return Arr.kindLine(w, m) }).join(","))
+            out.push("posters=" + items.map(function(m) { return Arr.poster(Api, w, m, true).replace(base, "").replace(/[?&]apikey=k1/, "") }).join(","))
+            Arr.lookup(Api, w, "test", function(ok2, st2, found) {
+              out.push("lookup=" + found.map(function(m) { return m.title + "/" + m.itemType + "/" + (m.id > 0 ? "in" : "new") }).join(","))
+              var tom = new Date(); tom.setDate(tom.getDate() + 1)
+              out.push("next=" + Arr.nextDate(w, { releaseDate: Arr.dayKey(tom) + "T00:00:00Z" }) + "|" + Arr.nextDate(w, { releaseDate: "2001-01-01T00:00:00Z" }))
+              out.push("pics=" + Arr.poster(Api, w, found[3], true).replace(base, "").replace(/[?&]apikey=k1/, "") + "|" + found[3].foreignId
+                       + "|" + Arr.poster(Api, w, { remotePoster: "https://image.tmdb.org/t/p/x.jpg" }, true)
+                       + "|" + Arr.poster(Api, w, { images: [{ coverType: "poster", remoteUrl: "https://cdn.theporndb.net/x.jpg" }] }, true)
+                       + "|" + Arr.poster(Api, {type: "radarr"}, { remotePoster: "https://other.example/x.jpg" }, true))
+              var p = Arr.addPayload(w, found[3], { qualityProfileId: 1, rootFolderPath: "/media", monitor: true, search: true })
+              out.push("add=" + p.title + ":" + p.addOptions.searchForMovie + ":" + Arr.lookupKey(w))
+              var start = new Date(); start.setHours(0, 0, 0, 0)
+              Arr.calendar(Api, w, start, new Date(start.getTime() + 28 * 86400000), function(ok3, rows) {
+                out.push("cal=" + rows.map(function(r) { return r.kind + ":" + r.title + ":" + r.subtitle.split(" · ")[0] }).join(","))
+                Arr.lookup(Api, w, "odd", function(okO, stO, dO, errO) {
+                out.push("odd=" + okO + ":" + errO)
+                var got = out.join(" | ")
+                f(got.indexOf("test=true:Whisparr 3.6.5.1886") >= 0
+                  && got.indexOf("summary=true:1 in queue") >= 0
+                  && got.indexOf("kinds=Movie · Studio A,Scene · Studio B") >= 0
+                  && got.indexOf("posters=/w3/MediaCover/movie/1/poster-250.jpg?h=1,/w3/MediaCover/movie/2/screenshot-360.jpg?h=2") >= 0
+                  && got.indexOf("lookup=Test Movie/movie/in,New Movie/movie/new,Test Scene/scene/in,New Scene/scene/new") >= 0
+                  && got.indexOf("add=New Scene:true:foreignId") >= 0
+                  && got.indexOf("pics=/w3/MediaCoverProxy/abc123/s.jpg|abc|https://image.tmdb.org/t/p/x.jpg||https://other.example/x.jpg") >= 0
+                  && got.indexOf("cal=movie:Coming Scene:Scene") >= 0
+                  && got.indexOf("odd=false:Unexpected answer") >= 0
+                  && got.indexOf("next=" + Arr.dayKey(new Date(Date.now() + 86400000)) + "|") >= 0, got)
+                })
+              })
+            })
+          })
+        })
+      })
+    })
+    run("chaptarr", function(f) {
+      var c = {id: "CH", type: "chaptarr", url: base + "/ch", apiKey: "k1"}
+      var out = []
+      Logic.test(Api, c, function(okT, msgT) {
+        out.push("test=" + okT + ":" + msgT)
+        Arr.loadLibrary(Api, c, function(ok, st, authors) {
+          out.push("lib=" + authors.map(function(a) { return a.title + "/" + a.sortTitle }).join(",")
+                   + " sum=" + Arr.itemSummary(c, authors[0]) + " sort=" + Arr.sortList(c, authors, "title").map(function(a) { return a.title }).join(","))
+          out.push("poster=" + Arr.poster(Api, c, authors[0], true).replace(base, "").replace(/[?&]apikey=k1/, "")
+                   + "|" + Arr.poster(Api, c, authors[0], false).replace(base, "").replace(/[?&]apikey=k1/, ""))
+          Arr.loadBooks(Api, c, 1, function(ok2, st2, books) {
+            out.push("books=" + books.map(function(b) { return b.title + "@" + Arr.bookLine(b) + ":" + Arr.bookState(b) }).join(","))
+            out.push("cover=" + Arr.poster(Api, c, books[1], true, "cover").replace(base, "").replace(/[?&]apikey=k1/, ""))
+            Arr.releases(Api, c, { bookId: 13 }, function(ok3, st3, rel) {
+              out.push("releases=" + (Array.isArray(rel) ? rel.length + ":" + rel[0].title : "x"))
+              Arr.wanted(Api, c, 1, function(ok4, recs) {
+                out.push("wanted=" + recs.map(function(r) { return r.author.authorName + ":" + r.title + ":" + r.mediaType }).join(","))
+                Arr.queue(Api, c, function(ok5, st5, q) {
+                  out.push("queue=" + Arr.queueTitle(c, q.records[0]))
+                  var start = new Date(); start.setHours(0, 0, 0, 0)
+                  Arr.calendar(Api, c, start, new Date(start.getTime() + 28 * 86400000), function(ok6, rows) {
+                    out.push("cal=" + rows.map(function(r) { return r.kind + ":" + r.title + ":" + r.subtitle + ":" + r.state }).join(","))
+                    var p = Arr.importPayload({ authorName: "Neil Gaiman", foreignAuthorId: "gr:1221698", title: "Neil Gaiman" },
+                        { kind: "both", monitor: "missing", search: true,
+                          ebook: { rootFolderPath: "/books", qualityProfileId: 1, metadataProfileId: 2 },
+                          audiobook: { rootFolderPath: "/audio", qualityProfileId: 2, metadataProfileId: 1 } })
+                    out.push("both=" + p.mediaType + ":" + p.ebookRootFolderPath + ":" + p.audiobookRootFolderPath + ":"
+                             + p.audiobookQualityProfileId + ":" + p.ebookMonitorExistingMode + ":" + p.searchForMissingBooks + ":" + (p.rootFolder === undefined))
+                    var one = Arr.importPayload({ authorName: "Neil Gaiman", foreignAuthorId: "gr:1221698" },
+                        { kind: "audiobook", monitor: "none", audiobook: { rootFolderPath: "/audio", qualityProfileId: 2, metadataProfileId: 1 } })
+                    out.push("one=" + one.mediaType + ":" + one.rootFolder + ":" + one.qualityProfileId + ":" + one.monitor + ":"
+                             + one.audiobookMonitored + ":" + (one.ebookMonitored === undefined))
+                    out.push("kinds=" + [{folderType: 0}, {folderType: 1}, {folderType: 2}].map(function(x) { return Arr.folderKinds(x).join("+") }).join(",")
+                             + " q=" + Arr.profilesFor([{id: 1, profileType: "ebook"}, {id: 2, profileType: "audiobook"}], "audiobook").map(function(x) { return x.id }).join("")
+                             + " m=" + Arr.profilesFor([{id: 1, profileType: 1}, {id: 2, profileType: 2}, {id: 3, profileType: 0}], "ebook").map(function(x) { return x.id }).join(""))
+                    Arr.add(Api, c, one, function(ok7, st7, d7) {
+                      out.push("added=" + ok7 + ":" + d7.title + ":" + d7.id)
+                      Arr.add(Api, c, Arr.importPayload({ authorName: "Queued Author" }, { kind: "ebook", ebook: {} }), function(ok8, st8, d8) {
+                        out.push("queued=" + ok8 + ":" + d8.queued + ":" + d8.message)
+                        Arr.deleteItem(Api, c, 1, false, false, function(ok9, st9, d9, err9) {
+                          out.push("delete=" + ok9 + (err9 ? ":" + err9 : ""))
+                          var ed = Arr.authorEditPayload({ id: 5, title: "X", ebookMonitored: true, audiobookMonitored: null,
+                                                           ebookQualityProfileId: 1, ebookMetadataProfileId: 2 },
+                                                         { ebook: { qualityProfileId: 1, metadataProfileId: 3, monitored: false } })
+                          out.push("edit=" + Arr.authorKinds(ed).join("+") + ":" + ed.ebookMetadataProfileId + ":" + ed.ebookMonitored + ":"
+                                   + ed.monitored + ":" + (ed.audiobookMonitored === null))
+                          var lib = [{ id: 1, authorName: "Terry Pratchett", foreignAuthorId: "hc:227859",
+                                       links: [{ url: "https://www.goodreads.com/author/show/1654.Terry_Pratchett" }] },
+                                     { id: 2, authorName: "村上春樹", foreignAuthorId: "hc:5" },
+                                     { id: 3, authorName: "John Smith", foreignAuthorId: "hc:6" },
+                                     { id: 4, authorName: "John Smith", foreignAuthorId: "hc:7" }]
+                          var mk = Arr.markKnownAuthors([{ authorName: "Terry Pratchett", foreignAuthorId: "gr:1654" },
+                                                         { authorName: "Terry Pratchett", foreignAuthorId: "gr:999" },
+                                                         { authorName: "東野圭吾", foreignAuthorId: "gr:8" },
+                                                         { authorName: "村上 春樹", foreignAuthorId: "gr:9" },
+                                                         { authorName: "村上春樹", foreignAuthorId: "gr:10" },
+                                                         { authorName: "John Smith", foreignAuthorId: "gr:11" },
+                                                         { authorName: "Ursula Le Guin", foreignAuthorId: "gr:12" },
+                                                         { authorName: "Ursula Le Guin", foreignAuthorId: "gr:13" }],
+                                                       lib.concat([{ id: 5, authorName: "Ursula Le Guin", foreignAuthorId: "hc:8" }]))
+                          out.push("known=" + mk.map(function(r) { return r.id || 0 }).join(","))
+                          Arr.deleteItem(Api, c, 1, false, false, function(ok10) {
+                          out.push("deletekind=" + ok10)
+                          Arr.loadItem(Api, c, 1, function(ok11, st11, a11) {
+                          out.push("left=" + Arr.authorKinds(a11).join("+"))
+                          var got = out.join(" | ")
+                          f(got.indexOf("test=true:Chaptarr 0.9.1000.0") >= 0
+                            && got.indexOf("lib=Terry Pratchett/pratchett, terry,Ursula K. Le Guin/le guin, ursula k. sum=1/3 books sort=Ursula K. Le Guin,Terry Pratchett") >= 0
+                            && got.indexOf("poster=/ch/api/v1/mediacover/author/1/poster-250.jpg?v=1|/ch/api/v1/mediacover/author/1/poster-500.jpg?v=1") >= 0
+                            && got.indexOf("books=New Book@") >= 0 && got.indexOf("The Colour of Magic@2006 · Audiobook · Discworld #1:missing") >= 0
+                            && got.indexOf("The Colour of Magic@1983 · Ebook · Discworld #1:downloaded,Mort@Ebook · Discworld #4:unmonitored") >= 0
+                            && got.indexOf("cover=/ch/api/v1/mediacover/book/12/cover-250.jpg?v=1") >= 0
+                            && got.indexOf("releases=1:Terry.Pratchett.Mort.epub") >= 0
+                            && got.indexOf("wanted=Terry Pratchett:The Colour of Magic:audiobook") >= 0
+                            && got.indexOf("queue=Terry Pratchett – The Colour of Magic") >= 0
+                            && got.indexOf("cal=book:Terry Pratchett:New Book · Ebook:unaired") >= 0
+                            && got.indexOf("both=both:/books:/audio:2:missing:true:true") >= 0
+                            && got.indexOf("one=audiobook:/audio:2:none:false:true") >= 0
+                            && got.indexOf("kinds=ebook+audiobook,audiobook,ebook q=2 m=23") >= 0
+                            && got.indexOf("added=true:Neil Gaiman:97") >= 0
+                            && got.indexOf("queued=true:true:Author queued for import") >= 0
+                            && got.indexOf("delete=true") >= 0
+                            && got.indexOf("edit=ebook:3:false:false:true") >= 0
+                            && got.indexOf("known=1,0,0,0,2,0,0,0") >= 0
+                            && got.indexOf("deletekind=true") >= 0 && got.indexOf("left=audiobook") >= 0, got)
+                          })
+                          }, "ebook")
+                        })
+                      })
+                    })
+                  })
+                })
+              })
+            })
+          })
+        })
+      })
+    })
+    run("books", function(f) {
+      var c = {id: "CB", type: "chaptarr", url: base + "/ch", apiKey: "k1"}
+      var lib = [{ id: 1, authorName: "Terry Pratchett", title: "Terry Pratchett" }]
+      var out = []
+      Services.onlineBooks = false
+      Books.items(Api, "week", 1, lib, function(ok0, i0, m0, err0) {
+        out.push("off=" + ok0 + ":" + err0 + ":" + Books.cover(Api, 5))
+        Services.onlineBooks = true
+        Api.call({type: "openlibrary"}, "POST", "/x", {}, function(okP, stP, dP, errP) {
+          out.push("post=" + okP + ":" + errP)
+          Books.items(Api, "week", 1, lib, function(ok1, i1, m1) {
+            out.push("week=" + i1.map(function(x) { return x.title + "/" + x.author + "/" + x.year + "/" + (x.inLibrary ? "lib" : "-") }).join(",")
+                     + " more=" + m1 + " cover=" + i1[0].poster.replace(base, "") + " nocover=" + (i1[2].poster === ""))
+            Books.items(Api, "genre:fantasy", 1, lib, function(ok2, i2) {
+              out.push("genre=" + i2.map(function(x) { return x.title + "/" + x.author }).join(",") + " rows=" + Books.rows(["fantasy"]).join(",")
+                       + " label=" + Books.rowLabel("genre:fantasy"))
+              Books.details(Api, "OL27482W", function(ok3, d3) {
+                out.push("details=" + ok3 + ":" + d3.description + ":" + d3.subjects.join("+") + ":" + d3.published + ":" + d3.isbns.join("+"))
+                Books.chaptarrBook(Api, c, d3.isbns, "The Hobbit", "J.R.R. Tolkien", function(ok4, b4, err4) {
+                  out.push("lookup=" + ok4 + ":" + (b4 ? b4.foreignBookId + ":" + Books.kindState(b4, "audiobook") + ":" + Books.kindState(b4, "ebook") : err4))
+                  Books.chaptarrBook(Api, c, [], "Atomic Habits", "James Clear", function(ok5, b5) {
+                    out.push("bytitle=" + ok5 + ":" + (b5 ? b5.title : ""))
+                    Books.chaptarrBook(Api, c, [], "Unknown", "Nobody", function(ok6, b6, err6) {
+                      out.push("unknown=" + ok6 + ":" + err6)
+                      Books.chaptarrBook(Api, c, ["1111111111111"], "It", "Stephen King", function(ok6b, b6b, err6b) {
+                      out.push("strict=" + ok6b + ":" + (b6b ? b6b.title : err6b))
+                      var p = Books.bookPayload(b4, "ebook", { rootFolderPath: "/books", qualityProfileId: 1, metadataProfileId: 2, search: true })
+                      out.push("payload=" + p.mediaType + ":" + p.ebookMonitored + ":" + p.audiobookMonitored + ":" + p.author.ebookRootFolderPath
+                               + ":" + p.author.addOptions.monitor + ":" + p.addOptions.searchForNewBook + ":" + p.editions[0].monitored
+                               + ":" + (b4.editions[0].monitored === false))
+                      Books.addBook(Api, c, p, function(ok7, st7, d7) {
+                        out.push("added=" + ok7 + ":" + d7.id)
+                        Books.addBook(Api, c, Books.bookPayload(b5, "audiobook", { rootFolderPath: "/audio", qualityProfileId: 2, metadataProfileId: 1 }),
+                                      function(ok8, st8, d8) {
+                          out.push("queued=" + ok8 + ":" + d8.queued)
+                          var k = Books.kindsOf([{ path: "/audio", folderType: 1 }, { path: "/e", folderType: 2 }])
+                          var k0 = Books.kindsOf([{ path: "/a", folderType: 1 }])
+                          out.push("kinds=" + k.ebook.path + ":" + k.audiobook.path + ":" + (k0.ebook === null))
+                          out.push("isbn=" + Books.isbnOrder(["0-547-92822-0", "978-0547928227", "x", "9780547928227"]).join("+"))
+                          Services.onlineBooks = false
+                          var got = out.join(" | ")
+                          f(got.indexOf("off=false:Book discovery is off (Settings):") >= 0
+                            && got.indexOf("post=false:Only reading from Open Library") >= 0
+                            && got.indexOf("week=The Hobbit/J.R.R. Tolkien/1937/-,Atomic Habits/James Clear/2016/-,Mort/Terry Pratchett/1987/lib more=false cover=/olc/b/id/14627509-M.jpg nocover=true") >= 0
+                            && got.indexOf("genre=Alice's Adventures in Wonderland/Lewis Carroll rows=week,year,genre:fantasy label=Popular in Fantasy") >= 0
+                            && got.indexOf("details=true:A hobbit goes on an adventure.:Fantasy+hobbits+dragons:January 1938:0000000000000+9780547928227+0547928220") >= 0
+                            && got.indexOf("lookup=true:gr:1540236:wanted:") >= 0
+                            && got.indexOf("bytitle=true:Atomic Habits") >= 0
+                            && got.indexOf("unknown=false:Chaptarr doesn't know this book") >= 0
+                            && got.indexOf("payload=ebook:true:false:/books:specificBook:true:true:true") >= 0
+                            && got.indexOf("added=true:301") >= 0 && got.indexOf("queued=true:true") >= 0
+                            && got.indexOf("kinds=/e:/audio:true") >= 0
+                            && got.indexOf("isbn=9780547928227+0547928220") >= 0
+                            && got.indexOf("strict=true:It: A Novel") >= 0, got)
+                        })
+                      })
+                      })
+                    })
+                  })
+                })
+              })
+            })
+          })
+        })
+      })
+    })
     run("logic server", function(f) {
       var u = ["nas.local", "192.168.1.250:81", "https://nas/x/", "http://[fe80::1]:5/", "  ", "a b"]
                 .map(function(a) { return Logic.serverUrl(a, 8989) }).join("|")
@@ -697,7 +946,9 @@ Item {
     })
     run("format", function(f) {
       var ok = Format.age(30.5) === "31 h" && Format.age(9000) === "375 d" && Format.runtime(155) === "2 h 35 min"
-               && Format.relativeDate(new Date().toISOString()) === "Today" && Arr.episodeCode(1, 3) === "S01E03"
+               && Format.relativeDate(new Date().toISOString()) === "Today"
+               && Format.relativeDate(Arr.dayKey(new Date())) === "Today"
+               && Format.date("2005-09-04") === new Date(2005, 8, 4).toLocaleDateString() && Arr.episodeCode(1, 3) === "S01E03"
       f(ok, Format.age(30.5) + " " + Format.age(9000) + " " + Format.runtime(155))
     })
   }

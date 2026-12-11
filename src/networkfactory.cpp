@@ -39,6 +39,16 @@ protected:
         if (networkAccessible() == NotAccessible)
             setNetworkAccessible(Accessible);
         QNetworkRequest req(original);
+        // Open Library's covers only while book discovery is on (approved for Discover books only). Many of them
+        // redirect to archive.org, where Open Library keeps them: approved with them (Dos, 2026-12-11), so under the
+        // same switch. (Lidarr's album pictures come from its own cache, images.lidarr.audio, without such a redirect.)
+        QString host = req.url().host().toLower();
+        while (host.endsWith(QLatin1Char('.')))                 // "archive.org." is archive.org too
+            host.chop(1);
+        if ((host == QLatin1String("openlibrary.org") || host.endsWith(QLatin1String(".openlibrary.org"))
+                || host == QLatin1String("archive.org") || host.endsWith(QLatin1String(".archive.org")))
+                && !ServiceManager::booksAllowed())
+            req.setUrl(QUrl());              // fails at once, never sent
         if (!MdnsResolver::rewrite(req)) {
             // Image loading runs in its own thread, so a short blocking lookup
             // is fine there; never on the GUI thread.

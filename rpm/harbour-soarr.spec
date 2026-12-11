@@ -1,6 +1,6 @@
 Name:       harbour-soarr
 Summary:    Native manager for your *arr stack
-Version:    0.3.1
+Version:    0.4.0
 Release:    1
 License:    GPLv3+
 URL:        https://github.com/DaDosDude/Soarr
@@ -15,8 +15,8 @@ BuildRequires:  pkgconfig(Qt5DBus)
 BuildRequires:  desktop-file-utils
 
 %description
-Soarr manages Sonarr, Radarr, Prowlarr, Bazarr, SABnzbd, NZBGet and
-qBittorrent from Sailfish OS. Talks only to your own servers.
+Soarr manages Sonarr, Radarr, Lidarr, Whisparr, Chaptarr, Prowlarr, Bazarr,
+SABnzbd, NZBGet and qBittorrent from Sailfish OS. Talks only to your own servers.
 
 %prep
 %setup -q -n %{name}-%{version}

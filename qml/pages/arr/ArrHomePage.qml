@@ -4,7 +4,7 @@ import "../../js/Arr.js" as Arr
 import "../../js/Logic.js" as Logic
 import "../../components"
 
-// Sonarr / Radarr / Lidarr overview, attached to the right of the library (MediaListPage):
+// *arr overview (Sonarr, Radarr, Lidarr, Whisparr, Chaptarr), attached to the right of the library (MediaListPage):
 // version, health, queue / wanted / history / add.
 Page {
     id: page
@@ -83,8 +83,7 @@ Page {
                 onClicked: app.openWebUi(page.service)
             }
             MenuItem {
-                text: page.sonarr ? qsTr("Search all missing episodes") : page.lidarr ? qsTr("Search all missing albums")
-                                                                     : qsTr("Search all missing movies")
+                text: Arr.words(page.service).searchMissing
                 onClicked: remorse.execute(qsTr("Searching all missing"), function() {
                     Arr.searchAllMissing(Api, page.service, app.reportFor(page.service, qsTr("Search started")))
                 })
@@ -158,7 +157,7 @@ Page {
             }
             NavItem {
                 width: parent.width
-                text: page.sonarr ? qsTr("Add series") : page.lidarr ? qsTr("Add artist") : qsTr("Add movie")
+                text: Arr.words(page.service).add
                 icon: "image://theme/icon-m-add"
                 onClicked: page.open("AddMediaPage.qml")
             }

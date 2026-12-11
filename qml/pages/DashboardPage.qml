@@ -2,6 +2,7 @@ import QtQuick 2.0
 import Sailfish.Silica 1.0
 import "../js/Logic.js" as Logic
 import "../js/Downloads.js" as Downloads
+import "../js/Arr.js" as Arr
 
 Page {
     id: page
@@ -53,7 +54,7 @@ Page {
         onServicesChanged: if (page.status === PageStatus.Active) page.syncDiscover()
     }
 
-    readonly property bool hasArr: Services.services.some(function(s) { return s.type === "sonarr" || s.type === "radarr" || s.type === "lidarr" })
+    readonly property bool hasArr: Services.services.some(function(s) { return Arr.isArr(s) })
 
     function rebuild() {
         generation++

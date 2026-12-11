@@ -2,33 +2,37 @@ import QtQuick 2.0
 import Sailfish.Silica 1.0
 import "../../js/Music.js" as Music
 
-// The genres for Discover → Music: one row of popular artists each, in the order they were picked.
+// The genres for Discover → Music (one row of popular artists each) or, with the book properties set,
+// Discover → Books (one row of popular books each), in the order they were picked.
 // Saved straight away; changed(list) tells the page underneath.
 Page {
     id: page
     allowedOrientations: Orientation.All
 
     property var picked: []
+    property var genreList: Music.genres()          // [[key, label]]
+    property string settingKey: "musicGenres"
+    property string hint: qsTr("Each genre you pick adds a row of popular artists to Discover → Music.")
     signal changed(var list)
 
     function toggle(tag) {
         var i = picked.indexOf(tag)
         picked = i >= 0 ? picked.filter(function(t) { return t !== tag }) : picked.concat([tag])
-        Services.setSetting("musicGenres", JSON.stringify(picked))
+        Services.setSetting(settingKey, JSON.stringify(picked))
         changed(picked)
     }
 
     SilicaListView {
         id: list
         anchors.fill: parent
-        model: Music.genres()
+        model: page.genreList
         header: Column {
             width: list.width
             PageHeader { title: qsTr("Genres") }
             Label {
                 x: Theme.horizontalPageMargin
                 width: parent.width - 2 * Theme.horizontalPageMargin
-                text: qsTr("Each genre you pick adds a row of popular artists to Discover → Music.")
+                text: page.hint
                 wrapMode: Text.Wrap
                 font.pixelSize: Theme.fontSizeSmall
                 color: Theme.secondaryHighlightColor

@@ -5,6 +5,7 @@ import "../../js/Discover.js" as Discover
 import "../../js/Logic.js" as Logic
 import "../../js/Downloads.js" as Downloads
 import "../../js/Music.js" as Music
+import "../../js/Books.js" as Books
 import "../../components"
 
 // Discover (TMDB, only with online discovery on): rows of what is trending, coming soon and top rated, for
@@ -13,7 +14,9 @@ import "../../components"
 // The search field finds any movie/series through the user's own Radarr/Sonarr lookup (not TMDB); while it
 // has text, its results replace the rows.
 // Music (ListenBrainz, only with "Discover music online" on): artists and albums; pictures, details and adding
-// through the user's Lidarr (Music.js). Each tab is there only while its switch in Settings is on.
+// through the user's Lidarr (Music.js). Books (Open Library, only with "Discover books online" on): covers and
+// details from Open Library, adding through the user's Chaptarr as ebook or audiobook (Books.js, BookDetailPage).
+// Each tab is there only while its switch in Settings is on and its service is there.
 Page {
     id: page
     allowedOrientations: Orientation.All
@@ -23,26 +26,41 @@ Page {
     readonly property var radarrs: Services.services.filter(function(s) { return s.type === "radarr" })
     readonly property var sonarrs: Services.services.filter(function(s) { return s.type === "sonarr" })
     readonly property var lidarrs: Services.services.filter(function(s) { return s.type === "lidarr" })
+    readonly property var chaptarrs: Services.services.filter(function(s) { return s.type === "chaptarr" })
     property string pickedKind: Services.setting("discoverKind", "movies")
     readonly property string kind: kinds.indexOf(pickedKind) >= 0 ? pickedKind : (kinds.length ? kinds[0] : "movies")
     property string radarrId: radarrs.length ? radarrs[0].id : ""
     property string sonarrId: sonarrs.length ? sonarrs[0].id : ""
     property string lidarrId: lidarrs.length ? lidarrs[0].id : ""
+    property string chaptarrId: chaptarrs.length ? chaptarrs[0].id : ""
     readonly property bool movies: kind === "movies"
     readonly property bool music: kind === "music"
-    readonly property var servers: music ? lidarrs : movies ? radarrs : sonarrs
+    readonly property bool books: kind === "books"
+    readonly property var servers: books ? chaptarrs : music ? lidarrs : movies ? radarrs : sonarrs
     // Where adding goes (may be empty: then the rows are browse-only)
     // Re-read when any service changes (Edit server keeps the id but changes the address)
-    readonly property var service: Services.services.length >= 0 ? Services.get(music ? lidarrId : movies ? radarrId : sonarrId) : ({})
+    readonly property var service: Services.services.length >= 0
+                                   ? Services.get(books ? chaptarrId : music ? lidarrId : movies ? radarrId : sonarrId) : ({})
     readonly property var library: service.id ? app.store.library(service.id).items : []
     // Music: the genre rows (picked on the Music tab or in Settings) and whether "similar" has artists to go by
     property var genres: Music.parseGenres(Services.setting("musicGenres", "[]"))
     // A bool: changes only when it flips, so saving some service doesn't rebuild (and reload) all music rows
     readonly property bool hasLidarr: !!service.id
     readonly property var musicRows: music ? Music.rows(genres, hasLidarr) : []
+    // Books: the genre rows (picked on the Books tab or in Settings)
+    property var bookGenres: Books.parseGenres(Services.setting("bookGenres", "[]"))
+    readonly property var bookRows: books ? Books.rows(bookGenres) : []
+    function pickBookGenres() {
+        var p = pageStack.push(Qt.resolvedUrl("MusicGenresPage.qml"), {
+            picked: bookGenres, genreList: Books.genres(), settingKey: "bookGenres",
+            hint: qsTr("Each genre you pick adds a row of popular books to Discover → Books.") })
+        p.changed.connect(function(list) { page.bookGenres = list })
+    }
     function rereadGenres() {
         var s = Services.setting("musicGenres", "[]")
         if (s !== JSON.stringify(genres)) genres = Music.parseGenres(s)
+        var b = Services.setting("bookGenres", "[]")
+        if (b !== JSON.stringify(bookGenres)) bookGenres = Books.parseGenres(b)
     }
     function pickGenres() {
         var p = pageStack.push(Qt.resolvedUrl("MusicGenresPage.qml"), { picked: genres })
@@ -62,6 +80,7 @@ Page {
 
     function row(i) { return rows.itemAt(i) }        // tests
     function musicRow(i) { return musicRepeater.itemAt(i) }
+    function bookRow(i) { return bookRepeater.itemAt(i) }
 
     // Downloads hangs off Discover (swipe right-to-left again), when there is a downloader
     readonly property bool hasDownloaders: Services.services.some(Downloads.isDownloader)
@@ -96,7 +115,8 @@ Page {
         if (key === searchedFor && !searchError) return
         searching = true
         searchError = ""
-        Discover.searchItems(Api, service, term, library, function(ok, items, err) {
+        var find = books ? function(a, s, t, l, cb) { Books.search(a, s, t, l, cb) } : Discover.searchItems
+        find(Api, service, term, library, function(ok, items, err) {
             if (typeof page === "undefined" || !page || gen !== page.searchGen) return
             searching = false
             searchError = ok ? "" : err
@@ -142,7 +162,7 @@ Page {
         })
     }
 
-    onLibraryChanged: if (results.length) results = Discover.markOwned(results, library)
+    onLibraryChanged: if (results.length) results = books ? Books.markOwned(results, library) : Discover.markOwned(results, library)
 
     function loadLibrary() { if (service.id) app.store.loadLibrary(service, 300000) }   // to mark what is there
 
@@ -150,6 +170,7 @@ Page {
         loadLibrary()
         for (var i = 0; i < rows.count; i++) rows.itemAt(i).reload()
         for (var j = 0; j < musicRepeater.count; j++) musicRepeater.itemAt(j).reload()
+        for (var b = 0; b < bookRepeater.count; b++) bookRepeater.itemAt(b).reload()
     }
 
     // Music: the artist's page in Lidarr, or the add dialog (an album adds its artist)
@@ -170,6 +191,7 @@ Page {
 
     // A title: its detail page (summary, trailers, cast; add or open the library copy from there)
     function open(x) {
+        if (books) return pageStack.push(Qt.resolvedUrl("BookDetailPage.qml"), { seed: x, searchServiceId: service.id || "" })
         if (music && !x.arrItem) return openMusic(x)     // a row tile; search results carry the Lidarr artist
         if (!x.tmdbId) return openArr(x)
         return pageStack.push(Qt.resolvedUrl("TmdbDetailPage.qml"),
@@ -187,7 +209,8 @@ Page {
         var p = pageStack.push(Qt.resolvedUrl("../../components/OptionPage.qml"),
                                { title: qsTr("Add to"), keys: keys, labels: labels, current: service.id })
         p.picked.connect(function(id) {
-            if (page.music) page.lidarrId = id
+            if (page.books) page.chaptarrId = id
+            else if (page.music) page.lidarrId = id
             else if (page.movies) page.radarrId = id
             else page.sonarrId = id
             page.loadLibrary()
@@ -214,7 +237,7 @@ Page {
             }
             MenuItem {
                 text: qsTr("Calendar")
-                visible: page.radarrs.length + page.sonarrs.length + page.lidarrs.length > 0
+                visible: page.radarrs.length + page.sonarrs.length + page.lidarrs.length + page.chaptarrs.length > 0
                 onClicked: app.openCalendar()
             }
             MenuItem {
@@ -228,7 +251,8 @@ Page {
                 onClicked: app.openDownloads()
             }
             MenuItem {
-                text: page.music ? qsTr("Go to Lidarr") : page.movies ? qsTr("Go to Radarr") : qsTr("Go to Sonarr")
+                text: page.books ? qsTr("Go to Chaptarr") : page.music ? qsTr("Go to Lidarr")
+                    : page.movies ? qsTr("Go to Radarr") : qsTr("Go to Sonarr")
                 visible: !!page.service.id
                 onClicked: page.openServer()
             }
@@ -248,7 +272,7 @@ Page {
                 visible: page.kinds.length > 1
                 Repeater {
                     model: page.kinds.map(function(k) {
-                        return [k, { movies: qsTr("Movies"), series: qsTr("Series"), music: qsTr("Music") }[k]]
+                        return [k, { movies: qsTr("Movies"), series: qsTr("Series"), music: qsTr("Music"), books: qsTr("Books") }[k]]
                     })
                     BackgroundItem {
                         id: kindButton
@@ -259,7 +283,8 @@ Page {
                         // Selected: filled in its colour (yellow movies, blue series, as on the actor page),
                         // bold white text. The other: no colour at all, grey text.
                         readonly property color kindColor: modelData[0] === "movies" ? "#f5c518"
-                                                         : modelData[0] === "music" ? "#e8743b" : "#3d8bfd"
+                                                         : modelData[0] === "music" ? "#e8743b"
+                                                         : modelData[0] === "books" ? "#4caf7d" : "#3d8bfd"
                         Rectangle {
                             anchors.fill: parent
                             visible: kindButton.current
@@ -288,7 +313,8 @@ Page {
                 id: searchField
                 width: parent.width
                 visible: page.discoverOn
-                placeholderText: page.music ? qsTr("Search artists") : page.movies ? qsTr("Search movies") : qsTr("Search series")
+                placeholderText: page.books ? qsTr("Search books") : page.music ? qsTr("Search artists")
+                                 : page.movies ? qsTr("Search movies") : qsTr("Search series")
                 inputMethodHints: Qt.ImhNoAutoUppercase
                 onTextChanged: { page.searchText = text; debounce.restart() }
                 EnterKey.iconSource: "image://theme/icon-m-search"
@@ -311,7 +337,8 @@ Page {
                 width: parent.width - 2 * Theme.horizontalPageMargin
                 visible: page.discoverOn && page.searchOn && !page.searching
                          && (!page.service.id || page.searchError.length > 0 || (page.results.length === 0 && page.searchedFor === page.kind + "|" + page.service.id + "|" + page.searchText.trim()))
-                text: !page.service.id ? (page.music ? qsTr("Add a Lidarr service to search artists")
+                text: !page.service.id ? (page.books ? qsTr("Add a Chaptarr service to search books")
+                                          : page.music ? qsTr("Add a Lidarr service to search artists")
                                           : page.movies ? qsTr("Add a Radarr service to search movies")
                                                         : qsTr("Add a Sonarr service to search series"))
                       : page.searchError ? page.searchError : qsTr("Nothing found")
@@ -358,7 +385,7 @@ Page {
                                     id: libText
                                     anchors.centerIn: parent
                                     width: Math.min(implicitWidth, parent.width - 2 * Theme.paddingSmall)
-                                    text: qsTr("In library")
+                                    text: modelData.badge || qsTr("In library")      // books: "Author in library"
                                     truncationMode: TruncationMode.Fade
                                     font.pixelSize: Theme.fontSizeTiny
                                     color: "white"
@@ -382,7 +409,7 @@ Page {
 
             Repeater {
                 id: rows
-                model: page.discoverOn && !page.music ? Discover.ROWS : []
+                model: page.discoverOn && !page.music && !page.books ? Discover.ROWS : []
                 DiscoverRow {
                     visible: !page.searchOn
                     title: Discover.listLabels()[modelData]
@@ -435,12 +462,36 @@ Page {
                 }
             }
 
+            // Books: the genres (one row each), then the rows
+            ValueButton {
+                visible: page.books && !page.searchOn
+                label: qsTr("Genres")
+                value: page.bookGenres.length ? page.bookGenres.map(Books.genreLabel).join(", ") : qsTr("none")
+                onClicked: page.pickBookGenres()
+            }
+            Repeater {
+                id: bookRepeater
+                model: page.bookRows
+                DiscoverRow {
+                    visible: !page.searchOn
+                    title: Books.rowLabel(modelData)
+                    kind: "books"
+                    list: modelData
+                    library: page.library
+                    posterWidth: page.posterWidth
+                    source: function(p, lib, cb) { Books.items(Api, modelData, p, lib, cb) }
+                    mark: Books.markOwned
+                    onPicked: page.open(item)
+                }
+            }
+
             Label {
                 x: Theme.horizontalPageMargin
                 width: parent.width - 2 * Theme.horizontalPageMargin
                 visible: !page.discoverOn
-                text: qsTr("Discover is off. Turn on \"Discover online (TMDB)\" or \"Discover music online (ListenBrainz)\" "
-                           + "in Settings; it shows what you can add to your Radarr, Sonarr or Lidarr.")
+                text: qsTr("Discover is off. Turn on \"Discover online (TMDB)\", \"Discover music online (ListenBrainz)\" or "
+                           + "\"Discover books online (Open Library)\" in Settings; it shows what you can add to your Radarr, "
+                           + "Sonarr, Lidarr or Chaptarr.")
                 wrapMode: Text.Wrap
                 color: Theme.secondaryHighlightColor
             }

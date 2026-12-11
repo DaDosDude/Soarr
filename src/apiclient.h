@@ -39,6 +39,8 @@ public:
     // The service's own web interface for the browser: outside address when away, a .local name replaced by
     // its known IP (the browser can't resolve .local on Sailfish). No credentials in it.
     Q_INVOKABLE QString webUrl(const QVariantMap &service) const;
+    // Open Library's cover host while book discovery is on, else "" (Discover → Books)
+    Q_INVOKABLE QString coverBase() const;
 
 private:
     // Home address or outside address for this request (only services with an outside address):
@@ -65,6 +67,8 @@ private:
     void send(const QVariantMap &service, const QString &method, const QString &path,
               const QVariant &body, const QJSValue &callback, int timeoutMs, int retried);
     void sendTmdb(const QString &method, const QString &path, const QJSValue &callback, int timeoutMs, int retried);
+    void sendOpenLibrary(const QString &method, const QString &path, const QJSValue &callback, int timeoutMs,
+                         int retried);
     void sendListenBrainz(const QString &method, const QString &path, const QJSValue &callback, int timeoutMs,
                           int retried);
     void handleFinished(QNetworkReply *reply, const QVariantMap &service, const QString &method,

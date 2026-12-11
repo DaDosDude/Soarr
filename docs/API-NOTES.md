@@ -76,6 +76,63 @@ Same patterns as Sonarr with `movie` instead of `series`:
   `/api/v1/mediacover/album/<id>/cover-250.jpg`; the `/MediaCover/<id>/…` and `/MediaCover/Albums/<id>/…`
   paths from `images[].url` don't map 1:1 like in Sonarr/Radarr (`/api/v1/mediacover/1/…` is a 404).
 
+## Whisparr (`/api/v3`), checked against 2.3.0 and 3.6.5
+
+Both versions answer `/api/v3/system/status` with `appName` "Whisparr"; the major `version` tells them apart
+(`Logic.test` says which type to add instead).
+
+- **v2** (Sonarr-based): `/series` are sites, seasons are years (2005…), `/episode?seriesId=` are scenes with
+  `releaseDate` ("2005-09-04", a calendar date) and **no** `episodeNumber` / `airDateUtc`. Hundreds of scenes per
+  year are normal. Wanted: `sortKey=episodes.releaseDate`. Calendar rows carry `releaseDate` only.
+  Lookup `/series/lookup?term=`, add like Sonarr (`languageProfileId` exists).
+- **v3** (Radarr-based): `/movie` holds movies **and** scenes (`itemType` "movie" / "scene", `studioTitle`,
+  `performerNames`, one `releaseDate`). Lookup: `/movie/lookup?term=` (movies) and `/lookup/scene?term=`
+  (`[{foreignId, id, isExisting, movie}]`); matched by `foreignId`. Add, commands (`MoviesSearch`, `RefreshMovie`)
+  and delete like Radarr.
+- **v3 pictures**: scenes have a `screenshot` (sizes `-360`, `-180`), not a poster. The API route
+  `/api/v3/mediacover/<id>/…` answers 404 in 3.6.5 (it looks in `MediaCover/<id>`, the files are in
+  `MediaCover/movie/<id>`), so Soarr uses the static `/MediaCover/movie/<id>/…` path with `apikey`. That works
+  when the server doesn't ask local addresses to log in (Authentication Required: "Disabled for local addresses");
+  otherwise it redirects to the login page and the picture stays empty (no remote fallback: not approved).
+- Root folders: `POST /rootfolder {path}` on both.
+- **Search-result pictures** (Whisparr and Chaptarr): `images[].url` `/MediaCoverProxy/…` is the server's own proxy
+  (same login rule as above); Soarr uses it instead of `remoteUrl`, which points at adult sites, StashDB,
+  Hardcover or Goodreads (not approved). A remote picture is only used from TMDB / TVDB (`Arr.remoteOk`).
+
+## Chaptarr (`/api/v1`, a Readarr fork), checked against 0.9.1000
+
+Readarr itself is not supported (retired upstream, its metadata server is gone; Dos, 2026-12-11).
+
+- `system/status` `appName` "Chaptarr". Library `/author` (title from `authorName`, `sortName` "pratchett, terry"),
+  `/author/{id}`, `/book?authorId=` (hundreds per author: editions, translations). Every book is **one kind**:
+  `mediaType` "ebook" or "audiobook" (plus `ebookMonitored` / `audiobookMonitored`); `seriesTitle` like
+  "Discworld #1; Rincewind #1"; `releaseDate` can be null.
+- Authors carry a flag per kind: `ebookMonitored` / `audiobookMonitored` (null: not kept as that kind), with
+  `ebookRootFolderPath`, `…QualityProfileId`, `…MetadataProfileId` and `ebookStatistics` / `audiobookStatistics`.
+  Setting only `monitored` in `PUT /author/{id}` changes nothing: set the per-kind flags.
+- Quality profiles have `profileType` "ebook" / "audiobook"; metadata profiles `profileType` 1 (audiobook),
+  2 (ebook), 0 ("None"). Root folders: `folderType` 0 (both), 1 (audiobooks), 2 (ebooks), with default profiles
+  per kind; creating one needs the per-kind profile ids.
+- **Add**: the web interface posts `/author/import` `{foreignAuthorId, authorName, mediaType: ebook|audiobook|both,
+  manualFlag, searchForMissingBooks, <kind>MonitorExistingMode, <kind>Monitored, <kind>MonitorNewItems}` plus,
+  for one kind, `rootFolder`, `qualityProfileId`, `metadataProfileId`, `monitor`, `tags`, for both
+  `<kind>RootFolderPath`, `<kind>QualityProfileId`, `<kind>MetadataProfileId`, `<kind>Tags`. Answer 201 (the
+  author; its `foreignAuthorId` can differ from the lookup's) or 202 `{pendingId, message}` (queued).
+  Lookup `/author/lookup?term=`: no library `id`, even for authors already added, and Goodreads ids ("gr:1654")
+  where the library keeps Hardcover ones ("hc:227859"). Library authors carry `links` with their Goodreads page
+  (`…/author/show/1654.Name`): Soarr matches on that, and by name only when there is no Goodreads id and the name is
+  unique (`Arr.markKnownAuthors`).
+- **Delete** an author kept as both kinds needs `applyToBothFormats=true` (all of it) or `mediaType=ebook|audiobook`
+  (only that kind: the author stays with the other, the removed kind's flag, folder and profiles turn null), else 409.
+- **Edit** `PUT /author/{id}` with the per-kind fields; a profile of the other kind is refused (400 "incompatible
+  with Audiobook").
+- Monitor books `PUT /book/monitor {bookIds, monitored}`; commands `BookSearch {bookIds}`, `AuthorSearch {authorId}`,
+  `RefreshAuthor {authorId}`, `MissingBookSearch`. Wanted `sortKey=releaseDate&includeAuthor=true` (books without a
+  date are never wanted). Queue/history `includeAuthor`, `includeBook`; history `bookFileImported` = eventType 3.
+- **Interactive search** `GET /release?bookId=` answers an **object** `{releases: […], hiddenReleases, indexersQueried…}`.
+- Pictures like Lidarr: `/api/v1/mediacover/author/<id>/poster-250.jpg` (authors only have the `-250` / `-500` files;
+  their image `url` already names `poster-250.jpg`), `/api/v1/mediacover/book/<id>/cover(-250|-500).jpg`.
+
 ## Prowlarr (`/api/v1`)
 
 - `GET /api/v1/system/status`, `GET /api/v1/indexer`, `GET /api/v1/indexerstatus` (`disabledTill`)
@@ -172,6 +229,39 @@ Same patterns as Sonarr with `movie` instead of `series`:
     Maximum Size; Dos: Sonarr 5000, Radarr 8000). Rejection: "6.7 GB is too big, maximum size is 4.9 GB".
   The release line shows "server max X" only with the switch on or when the release is over it.
 - Edit: `PUT /series/{id}` / `PUT /movie/{id}` with the full object; `?moveFiles=true` when `path` changed.
+
+## Open Library (Discover → Books, opt-in only; no key)
+
+Approved by Dos (2026-12-11) for the book lists, covers included, through `ApiClient::sendOpenLibrary` (GET only,
+refused while "Discover books online" is off; `User-Agent: Soarr (Sailfish OS app)`, Open Library asks clients to
+name themselves). Base `https://openlibrary.org` (tests: `SOARR_OL_URL`); covers `https://covers.openlibrary.org`
+via `Api.coverBase()` ("" while off; tests: `SOARR_OL_COVERS`), and the image loader refuses its hosts while off.
+
+- Trending: `/trending/weekly.json?limit=20&page=N` and `/trending/yearly.json` → `{works: [{key: "/works/OL…W",
+  title, author_name[], first_publish_year, cover_i}]}`.
+- Genres: `/subjects/<key>.json?limit=20&offset=N` → `{works: [{key, title, authors: [{name}], first_publish_year,
+  cover_id}]}` (note `cover_id` here, `cover_i` above).
+- Work: `/works/OL…W.json` → `description` (a string or `{type, value}`), `subjects[]`, `first_publish_date`.
+  Old work ids answer a redirect stub (`{location}` only).
+- ISBNs of all editions: `/search.json?q=key:/works/OL…W&fields=key,isbn,author_name&limit=1` (hundreds; Soarr tries
+  ISBN-13s first, at most 4).
+- Covers: `/b/id/<cover id>-M.jpg` (rows), `-L.jpg` (book page). About half of them answer 302 to archive.org
+  (`/download/m_covers_…zip/…`), where Open Library keeps them. archive.org is approved with the covers (Dos,
+  2026-12-11): the image loader lets it through only while book discovery is on, like Open Library itself.
+
+### Adding a book in Chaptarr
+
+- `GET /api/v1/book/lookup?term=isbn:<isbn>` finds the edition's book exactly (Open Library work ids are not
+  accepted: `ol:`, `olid:` find nothing). Results carry `localEbookBooks` / `localAudiobookBooks`: what the library
+  already has of it per kind (`monitored`, `hasFiles`). The title can be from a foreign edition ("Der Hobbit");
+  `foreignBookId` is the work.
+- `POST /api/v1/book` with the lookup result, as the web interface sends it: `id: 0`, `mediaType` and only that
+  kind's `<kind>Monitored`, `monitored: true`, an edition monitored, `addOptions.searchForNewBook`, and `author` with
+  that kind's root folder and profiles, `<kind>Monitored`, `<kind>MonitorNewItems: "none"`,
+  `addOptions: {monitor: "specificBook", booksToMonitor: [foreignBookId]}` (a new author gets only this book
+  monitored). Answer 201 (the book; an existing one is monitored) or 202 `{pendingId, message}` (queued).
+  For an author already in the library the posted author settings are ignored (checked: new-items, profiles and
+  folder stayed as they were).
 
 ## ListenBrainz (Discover → Music, opt-in only; no key)
 

@@ -87,7 +87,7 @@ and switches access back on. Tests: `SOARR_NET_FAKE` (a file stands for the phon
 
 ## First start, Add server and Edit server
 
-- First start (`Services.setupDone` false): `WelcomeDialog` with both Discover switches (TMDB; ListenBrainz),
+- First start (`Services.setupDone` false): `WelcomeDialog` with the three Discover switches (TMDB; ListenBrainz; Open Library),
   off unless switched on. Without services it goes on to Add server (`app.goAddServer` → `DashboardPage.goOn`).
 - Add server (`ServerDialog`, pull-down on the overview): one address (and an outside address behind a tick),
   tick the services on it with their usual ports (`Logic.serverServices`); the overview saves them and opens each
@@ -113,9 +113,10 @@ and switches access back on. Tests: `SOARR_NET_FAKE` (a file stands for the phon
   pushes it on top of the overview; "discover" goes forward to the attached page (`app.goDiscover` /
   `app.showDiscover()`, also after the welcome dialog). Switching Discover on makes it the start page if the
   start page was the overview; off moves it back.
-- `DiscoverPage`: Movies | Series | Music (only the tabs in `app.discoverKinds`), one
+- `DiscoverPage`: Movies | Series | Music | Books (only the tabs in `app.discoverKinds`), one
   `components/DiscoverRow.qml` per list (`Discover.ROWS`; music: `Music.rows`, ListenBrainz lists, pictures and
-  adding through Lidarr, `Music.lookup` shared and at most 3 at a time). A row
+  adding through Lidarr, `Music.lookup` shared and at most 3 at a time; books: `Books.rows`, Open Library lists
+  and covers, marked by author name against the Chaptarr library). A row
   keeps its items in a JS array and appends `{idx}` rows to its own ListModel (a new model would jump the
   sideways row back to the start); it loads the next TMDB page near the end. Marking: `Discover.markOwned` against
   `app.store.library(...)`; an add goes through `app.store.putItem`, which marks it in every row.
@@ -123,18 +124,38 @@ and switches access back on. Tests: `SOARR_NET_FAKE` (a file stands for the phon
   it owns the add flow (lookup → `MediaOptionsDialog` → `Arr.add` → `app.store.putItem`). Cast →
   `arr/TmdbPersonPage.qml` (`Discover.tmdbPerson`, marked against the first Radarr and Sonarr library) →
   `TmdbDetailPage` again.
+- Books: a tap opens `arr/BookDetailPage.qml` (`Books.details`: description, subjects, ISBNs). Per Chaptarr it
+  loads the add options and the book as Chaptarr knows it (`Books.chaptarrBook`: by ISBN, else title and author),
+  then shows a button per kind that Chaptarr has a root folder for (`Books.kindsOf`): "Add as ebook" / "Add as
+  audiobook", or what Chaptarr already has ("Ebook wanted: open author"). No Chaptarr, or no folder for a kind:
+  no button. Adding: `AuthorOptionsDialog` in book mode (`fixedKind`) → `Books.bookPayload` → `POST /book`.
+  The search on the Books tab goes through Chaptarr (`Books.search`), like the other tabs through their service.
 - Discover tabs: `app.discoverKinds` (Discover.kinds: a switch on and a service to add to); none: no Discover.
-- TMDB requests only via `ApiClient::sendTmdb`, ListenBrainz only via `ApiClient::sendListenBrainz` (see
-  API-NOTES, DEVELOPMENT.md: no outside connections unless approved).
+- TMDB requests only via `ApiClient::sendTmdb`, ListenBrainz only via `ApiClient::sendListenBrainz`, Open Library
+  only via `ApiClient::sendOpenLibrary`; covers only from `Api.coverBase()`, and the image loader refuses
+  openlibrary.org hosts while book discovery is off (see API-NOTES, DEVELOPMENT.md: no outside connections unless
+  approved).
 
 ## Adding a service type
 
-1. `ServiceManager::serviceTypes()`: add entry
-2. `Logic.js types`: add entry; implement `test()` and `summary()` cases
-3. New auth pattern → branch in `ApiClient::send()`
-4. Mock endpoints in `tests/mock_server.py`, cases in `tests/api_test.qml`
+A new type ripples through more than its own pages (Dos, 2026-12-11: "the waterfall effect"). All of these:
+
+1. `ServiceManager::serviceTypes()`: add entry (label, category, auth, example URL; Add server and the service
+   dialog list it from here, with its usual port from `Logic.defaultPort`)
+2. `Logic.js types`: add entry (API prefix, page, default port, key page); implement `test()` and `summary()`
+   (with shape checks: it must always answer)
+3. New auth pattern → branch in `ApiClient::send()`; `safeToRepeat()` if its reads aren't plain GETs
+4. Mock endpoints in `tests/mock_server.py`, cases in `tests/api_test.qml` **and** their names in the expected
+   list of `tests/run_api_tests.sh`; page steps in `tests/page_steps.js`
 5. Pages in `qml/pages/<type>/`; point `Logic.js types[type].page` at the entry page
    (relative to `qml/pages/`, e.g. `"arr/ArrHomePage.qml"`)
+6. First start: both texts in `WelcomeDialog.qml` that name the services ("Soarr talks to…", "Next: your server…")
+7. About page: general on purpose ("your own media servers and downloaders"); only check it still fits
+8. `rpm/harbour-soarr.spec` `%description`; README (intro, feature list, status table)
+9. An *arr type: `Arr.js` branches (`isSonarr`/`isLidarr`/`counted`), the cover's recent imports
+   (`CoverPage.qml`), the calendar, `app.store`. A downloader: `Downloads.js` (the Downloads page), the cover's
+   speed, link hand-over (`app.handOver`). Adds to Discover: `Discover.kinds` and the Settings/welcome switch text
+10. Docs: API-NOTES section, ROADMAP item, this file
 
 ## Adding a page
 
@@ -147,10 +168,18 @@ and switches access back on. Tests: `SOARR_NET_FAKE` (a file stands for the phon
   it. `needsReload` on a parent page (reload in `onStatusChanged` when it becomes active again) is only
   left for SeasonPage → SeriesDetailPage
 
-## Sonarr / Radarr / Lidarr pages (`qml/pages/arr/`)
+## Sonarr / Radarr / Lidarr / Whisparr pages (`qml/pages/arr/`)
 
-One set of pages for all three, branching on `Arr.isSonarr(service)` / `Arr.isLidarr(service)`; endpoints and
+One set of pages for all of them, branching on `Arr.isSonarr(service)` / `Arr.isLidarr(service)`; endpoints and
 payloads live in `Arr.js`. Lidarr's detail pages are `ArtistDetailPage` → `AlbumPage` (`Arr.detailPage`).
+Whisparr v2 (`whisparr`) counts as Sonarr (`isSonarr` is true: sites, years as seasons, scenes), Whisparr v3
+(`whisparr3`) as Radarr (movies and scenes); `isWhisparr` / `isWhisparr3` only change labels (`Arr.words`,
+`seasonLabel`, `episodeLabel`, `kindLine`), the v3 lookup (movies + scenes) and pictures. Whisparr stays off the
+cover and out of Discover.
+Chaptarr (`isChaptarr`) is shaped like Lidarr (`/api/v1`, `counted`, title from `authorName`): `AuthorDetailPage`
+(books, each an ebook or an audiobook), its own add dialog `AuthorOptionsDialog` (kind, then folder and
+profiles per kind; `Arr.importPayload` → `POST /author/import`) and `AuthorEditDialog` (profiles and monitored per
+kind, `Arr.authorEditPayload`). `DeleteMediaDialog` asks which kind (`kinds`) for an author kept as both.
 
 ```
 Dashboard ─► MediaListPage (gallery/list) ─► SeriesDetailPage ─► SeasonPage ─► ReleasesPage
@@ -232,9 +261,10 @@ private (a magnet link has no private flag, so qBittorrent would use DHT).
 
 ```
 qml/pages/arr/        ArrHomePage, MediaListPage, SeriesDetailPage, SeasonPage, MovieDetailPage,
-                      ArtistDetailPage, AlbumPage (Lidarr), ReleasesPage, QueuePage, CalendarPage,
-                      WantedPage, HistoryPage, AddMediaPage, MediaOptionsDialog
-                      (shared by Sonarr, Radarr and Lidarr via `Arr.isSonarr` / `isLidarr` / `counted`;
+                      ArtistDetailPage, AlbumPage (Lidarr), AuthorDetailPage, AuthorOptionsDialog, AuthorEditDialog (Chaptarr), BookDetailPage (Discover → Books),
+                      ReleasesPage, QueuePage, CalendarPage, WantedPage, HistoryPage, AddMediaPage, MediaOptionsDialog
+                      (shared by Sonarr, Radarr, Lidarr, Whisparr and Chaptarr via `Arr.isSonarr` / `isLidarr` /
+                      `isChaptarr` / `counted`;
                       the detail page per type: `Arr.detailPage`)
 qml/pages/download/   NzbgetPage, NzbgetHistoryPage, SabnzbdPage, SabnzbdHistoryPage, QbittorrentPage,
                       AddTorrentDialog, AddNzbDialog, DownloadsPage (done)
