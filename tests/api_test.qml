@@ -969,14 +969,14 @@ Item {
         out.push("disks=" + info.disks.map(function(d) { return Math.round(d.free / 1073741824) + "/" + Math.round(d.total / 1073741824)
                                                                    + ":" + d.places.length }).join(","))
         out.push("places=" + info.disks.filter(function(d) { return d.places.length === 4 })[0].places.join("+"))
-        out.push("issues=" + info.issues.length + ":" + (info.issues[0] ? info.issues[0].service : ""))
+        out.push("issues=" + info.issues.length + ":" + info.issues.map(function(i) { return i.service }).sort().join("+"))
         out.push("hist=" + info.history.clients.map(function(c) { return c.name + ":" + Math.round(c.bytes.reduce(function(a, b) { return a + b }, 0) / 1048576) }).join(",")
                  + " days=" + info.history.days.length + " last=" + (info.history.days[13] === Arr.dayKey(new Date())))
         out.push("failed=" + info.failed.join(","))
         out.push("sum=" + ServerInfo.summary(info))
         var got = out.join(" | ")
         f(got.indexOf("disks=121/1000:1,200/500:4,4096/10240:2,488/977:1,300/0:1") >= 0 && got.indexOf("places=Sonarr: /+Sonarr: /tv+Radarr: /+Radarr: /tv") >= 0
-          && got.indexOf("issues=2:Sonarr") >= 0
+          && got.indexOf("issues=2:Radarr+Sonarr") >= 0
           && got.indexOf("hist=NZBGet:8000,SAB:8192,qBit:650 days=14 last=true") >= 0
           && got.indexOf("failed=Gone") >= 0 && got.indexOf("sum=120.5 GB free · 2 warnings") >= 0, got)
       })
