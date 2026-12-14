@@ -3,6 +3,8 @@ import Sailfish.Silica 1.0
 import "../js/Logic.js" as Logic
 import "../js/Downloads.js" as Downloads
 import "../js/Arr.js" as Arr
+import "../js/ServerInfo.js" as ServerInfo
+import "../components"
 
 Page {
     id: page
@@ -45,6 +47,7 @@ Page {
     onStatusChanged: {
         if (status !== PageStatus.Active) return
         syncDiscover()
+        loadServer(60000)
         if (setupQueue.length) return setupNext.restart()       // Add server: the next service's dialog
         goOn()
     }
@@ -101,6 +104,11 @@ Page {
     }
 
     function svcSummary(i) { return svcModel.get(i).summary }   // tests
+    function serverBar() { return serverPanel }                  // tests
+    function svcRow(sid) {                                       // tests
+        for (var i = 0; i < svcModel.count; i++) if (svcModel.get(i).sid === sid) return svcModel.get(i)
+        return null
+    }
 
     // Add server: the dialog picks the address and services; saving and the follow-up happen here
     // (a dialog that closes on accept must not own the work)
@@ -196,10 +204,40 @@ Page {
         onTriggered: page.refresh()
     }
 
+    // Server information (the bar at the bottom): disk space, issues, download history. Loaded when the overview
+    // becomes active (at most once a minute) and every 5 minutes while it is open.
+    readonly property bool hasServerInfo: Services.services.some(function(s) {
+        return ServerInfo.hasDisks(s.type) || ServerInfo.hasHealth(s.type) || ServerInfo.isDownloader(s.type)
+    })
+    property var serverInfo: null
+    property double serverAt: 0
+    property int serverGen: 0
+    function loadServer(maxAgeMs) {
+        if (!hasServerInfo || serverPanel.loading) return
+        if (maxAgeMs > 0 && Date.now() - serverAt < maxAgeMs) return
+        var gen = ++serverGen
+        serverPanel.loading = true
+        ServerInfo.load(Api, Services.services, function(info) {
+            if (typeof page === "undefined" || !page || gen !== page.serverGen) return
+            serverPanel.loading = false
+            serverAt = Date.now()
+            serverInfo = info
+        })
+    }
+    onHasServerInfoChanged: { serverGen++; serverPanel.loading = false; serverInfo = null; serverAt = 0; loadServer(0) }
+    Timer {
+        interval: 300000
+        repeat: true
+        running: page.status === PageStatus.Active && Qt.application.active
+        onTriggered: page.loadServer(0)
+    }
+
     SilicaListView {
         id: view
         anchors.fill: parent
         model: ListModel { id: svcModel }
+        // room for the server bar, so the last service isn't under it
+        footer: Item { width: 1; height: page.hasServerInfo ? serverPanel.barHeight + Theme.paddingLarge : 0 }
 
         header: PageHeader { title: "Soarr" }
 
@@ -237,7 +275,7 @@ Page {
             MenuItem {
                 text: qsTr("Refresh")
                 visible: svcModel.count > 0
-                onClicked: page.refresh()
+                onClicked: { page.refresh(); page.loadServer(0) }
             }
         }
 
@@ -276,9 +314,16 @@ Page {
                 }
             } }
 
+            ServiceIcon {
+                id: rowIcon
+                type: stype
+                size: Theme.iconSizeMedium
+                x: Theme.horizontalPageMargin
+                anchors.verticalCenter: parent.verticalCenter
+            }
             Column {
                 anchors {
-                    left: parent.left; leftMargin: Theme.horizontalPageMargin
+                    left: rowIcon.right; leftMargin: Theme.paddingLarge
                     right: parent.right; rightMargin: Theme.horizontalPageMargin
                     verticalCenter: parent.verticalCenter
                 }
@@ -298,7 +343,9 @@ Page {
                 }
             }
 
-            onClicked: pageStack.push(Qt.resolvedUrl(Logic.pageFor(stype)), { service: Services.get(sid) })
+            // Other services open their web page (browser or inside Soarr); the rest their own pages
+            onClicked: Logic.isOther(stype) ? app.openOther(Services.get(sid))
+                                            : pageStack.push(Qt.resolvedUrl(Logic.pageFor(stype)), { service: Services.get(sid) })
         }
 
         VerticalScrollDecorator { }
@@ -307,5 +354,14 @@ Page {
     RemorsePopup {
         id: serverRemorse
         onCanceled: page.finishServer(page.pendingServer, false)
+    }
+
+    ServerPanel {
+        id: serverPanel
+        anchors { left: parent.left; right: parent.right; bottom: parent.bottom }
+        visible: page.hasServerInfo
+        info: page.serverInfo
+        expandedHeight: page.height * 0.7
+        onOpened: page.loadServer(0)            // opening it: always fresh (an issue fixed meanwhile is gone)
     }
 }

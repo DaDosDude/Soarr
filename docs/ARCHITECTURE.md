@@ -124,6 +124,10 @@ and switches access back on. Tests: `SOARR_NET_FAKE` (a file stands for the phon
   it owns the add flow (lookup → `MediaOptionsDialog` → `Arr.add` → `app.store.putItem`). Cast →
   `arr/TmdbPersonPage.qml` (`Discover.tmdbPerson`, marked against the first Radarr and Sonarr library) →
   `TmdbDetailPage` again.
+- "Recently downloaded": the first row of every tab (`recentRepeater`, rebuilt per tab and server):
+  `Discover.recentItems` → `Arr.recentImports` (the server's history, as the cover uses it). Items carry `recent` and
+  `libraryItem` (an album's artist, a book's author); `open()` sends them to the library page (`openArr`). Its own
+  `mark` (none) and `source` (one page). Hidden while empty.
 - Books: a tap opens `arr/BookDetailPage.qml` (`Books.details`: description, subjects, ISBNs). Per Chaptarr it
   loads the add options and the book as Chaptarr knows it (`Books.chaptarrBook`: by ISBN, else title and author),
   then shows a button per kind that Chaptarr has a root folder for (`Books.kindsOf`): "Add as ebook" / "Add as
@@ -152,10 +156,41 @@ A new type ripples through more than its own pages (Dos, 2026-12-11: "the waterf
 6. First start: both texts in `WelcomeDialog.qml` that name the services ("Soarr talks to…", "Next: your server…")
 7. About page: general on purpose ("your own media servers and downloaders"); only check it still fits
 8. `rpm/harbour-soarr.spec` `%description`; README (intro, feature list, status table)
-9. An *arr type: `Arr.js` branches (`isSonarr`/`isLidarr`/`counted`), the cover's recent imports
+9. Its icon in `qml/images/services/` (see "Service icons"); the page test checks it loads
+10. An *arr type: `Arr.js` branches (`isSonarr`/`isLidarr`/`counted`), the cover's recent imports
    (`CoverPage.qml`), the calendar, `app.store`. A downloader: `Downloads.js` (the Downloads page), the cover's
    speed, link hand-over (`app.handOver`). Adds to Discover: `Discover.kinds` and the Settings/welcome switch text
-10. Docs: API-NOTES section, ROADMAP item, this file
+11. Docs: API-NOTES section, ROADMAP item, this file
+
+## Other services (opened, not managed)
+
+- Types with category `"other"` and auth `"none"` (`ServiceManager::serviceTypes`, `Logic.types`: Plex, Jellyfin,
+  Emby, Overseerr, Jellyseerr, Tautulli, Home Assistant, Portainer, Unraid, Synology, UGREEN, "Other web page").
+  `Logic.isOther`, `Logic.webPath` (Plex starts at `web/`), Portainer defaults to `https://` (`info.https`).
+- Stored per service: `openIn` ("browser" | "app") and `keepLogins`. `ServiceDialog` shows those instead of key
+  and login fields. The overview shows no status for them (Dos), only where they open (`Logic.openLabel`,
+  `Logic.summary` without a request); `Logic.test` only checks that something answers.
+- A tap: `app.openOther` → the browser (`Api.webUrl` + `webPath`) or `pages/web/WebServicePage.qml`. A `.local`
+  name or an outside address is tried first (`Logic.test`), so `webUrl` knows the route.
+- `WebServicePage`: `Sailfish.WebView` (`WebViewPage` + `WebViewFlickable`), `privateMode` = not `keepLogins`
+  (private: history, cookies, logins gone when it closes). The only use of WebView (exception in docs/DEVELOPMENT.md);
+  package `Requires:` the WebView and its popups/pickers, Sailjail permission `WebView`.
+
+## Server information (bottom of the overview)
+
+`js/ServerInfo.js` `load(api, services, cb)` answers once with `{disks, issues, history, failed}`: the *arrs'
+`/diskspace` (folders with the same free/total space merged into one disk), NZBGet `status` / SABnzbd queue / qBittorrent
+`sync/maindata` download disks, the *arrs' and Prowlarr's `/health`, and per-day bytes (`DAYS` = 14) from NZBGet's
+history, SABnzbd's history and qBittorrent's completed torrents. `components/ServerPanel.qml` shows it: a bar
+(`ServerInfo.summary`), opening upwards to 70 % of the page. `DashboardPage.loadServer` (when active, max once a minute;
+every 5 minutes while open); the list's footer leaves room for the bar.
+
+## Service icons
+
+`components/ServiceIcon.qml` (`type`, `size`): bundled PNGs in `qml/images/services/<type>.png` (dashboard-icons,
+Apache-2.0, `LICENSE` next to them). Whisparr v3 uses Whisparr's, "Other web page" the theme's website icon, and a type
+listed in `onLight` has an `-onlight` file for light ambiences (Portainer). A new service type needs its icon there;
+the page test checks every type's icon loads.
 
 ## Adding a page
 
@@ -201,6 +236,15 @@ Dashboard ─► MediaListPage (gallery/list) ─► SeriesDetailPage ─► Sea
   Data of removed or re-pointed services is dropped (`prune`).
 - Delete and add use a Dialog for the options only; the page underneath sends the request.
 - Interactive search (`ReleasesPage`) uses a 180 s timeout: the server asks every indexer.
+
+## Prowlarr and Bazarr pages (`qml/pages/prowlarr/`, `qml/pages/bazarr/`)
+
+- `ProwlarrPage`: indexers (`Prowlarr.indexers` merges `/indexerstatus`: `failing` while `disabledTill` is ahead),
+  row menu enable/disable (PUT the whole indexer) and test; pull-down search (`ProwlarrSearchPage`, grab through
+  Prowlarr), statistics, history, test all, web UI.
+- `BazarrPage`: counts from `/badges`, its `/system/health` issues; `BazarrWantedPage` (kind episodes|movies, paged,
+  search per series/movie), `BazarrHistoryPage`, `BazarrProvidersPage` (only providers with trouble; reset). Pull-down
+  "Search all wanted" (series and movies) behind a RemorsePopup.
 
 ## Magnet links, torrent and NZB files from other apps
 

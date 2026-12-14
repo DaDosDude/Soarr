@@ -1,5 +1,6 @@
 import QtQuick 2.0
 import Sailfish.Silica 1.0
+import "../components"
 import "../js/Logic.js" as Logic
 
 // Phase-1 placeholder per service: connection status + version.
@@ -77,6 +78,12 @@ Page {
 
             PageHeader {
                 title: page.service.name
+                ServiceIcon {      // the service's icon, left of the title
+                    type: page.service.type
+                    size: Theme.iconSizeMedium
+                    x: Theme.horizontalPageMargin
+                    anchors.verticalCenter: parent.verticalCenter
+                }
                 description: Logic.typeLabel(page.service.type)
             }
             DetailItem { label: qsTr("URL"); value: page.service.url }

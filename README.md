@@ -1,7 +1,7 @@
 # Soarr
 
 Native Sailfish OS app to manage your self-hosted media stack: Sonarr, Radarr, Lidarr, Whisparr, Chaptarr, NZBGet,
-SABnzbd and qBittorrent (Prowlarr and Bazarr: status only). Talks only to your own servers (Discover's online lists only
+SABnzbd and qBittorrent, Prowlarr and Bazarr. Talks only to your own servers (Discover's online lists only
 when you switch them on).
 
 - Library, details, monitoring, interactive search, add, queue, wanted, history
@@ -18,12 +18,18 @@ when you switch them on).
 - Discover books (optional, off by default): trending books and popular books in the genres you pick, with covers
   and descriptions, from Open Library; add a book to your Chaptarr as ebook or audiobook (a button for each kind
   your Chaptarr keeps)
+- Discover starts with "Recently downloaded": what your Radarr, Sonarr, Lidarr or Chaptarr imported lately
 - Downloads: one swipe from the overview, everything downloading on all your downloaders
+- Server information at the bottom of the overview: free disk space and issues at a glance; a tap shows disk space per
+  disk, the issues your *arr services report, and what was downloaded per day over the last two weeks
 - First start: pick the Discover options, then add your server: one address, tick the services running on it,
   then each one's API key or login (with a button that opens its web interface on the key page)
 - Edit server: change a whole server at once (address, outside address, add or remove services)
 - NZBGet, SABnzbd and qBittorrent: queue, history, speed limits, add magnet links, `.torrent` and `.nzb` files
 - Open each service's own web interface from the app
+- Other services Soarr doesn't manage (Plex, Jellyfin, Emby, Overseerr, Jellyseerr, Tautulli, Home Assistant,
+  Portainer, Unraid, Synology, UGREEN or any web page) on the overview: a tap opens them in the browser or inside
+  Soarr, with or without remembering logins (private: nothing kept after closing)
 - `.local` names over mDNS, and an outside address per server for when you are away (VPN); switching between
   Wi-Fi, mobile data and VPN is picked up by itself
 - API keys and passwords stored encrypted
@@ -41,9 +47,11 @@ Version 0.4.0. Built for Sailfish OS 5.1 and later (aarch64); tested on a Jolla 
 | Chaptarr | Authors, books (ebook / audiobook), search, add, queue, wanted, history, calendar, Discover books |
 | NZBGet, SABnzbd | Queue, history (retry), speed limit, add `.nzb` |
 | qBittorrent | List, start/stop, delete, speed limits, add magnet links and `.torrent` |
-| Prowlarr, Bazarr | Connection test and status on the overview only |
+| Prowlarr | Indexers (status, enable/disable, test), search across all indexers and grab, statistics, history |
+| Bazarr | Wanted subtitles (episodes, movies) and search, history, providers, health |
+| Other services | Opened from the overview, in the browser or inside Soarr |
 
-Planned: service icons, shortcuts to services Soarr doesn't support, Unraid, Tautulli,
+Planned: Tautulli,
 Overseerr/Jellyseerr, Jackett/NZBHydra2, Transmission/Deluge/rTorrent, notifications. See `docs/ROADMAP.md`.
 
 ## Install
@@ -82,3 +90,7 @@ See `docs/DEVELOPMENT.md` (rules, commands, tests) and the other files in `docs/
 GPLv3 or later, see [LICENSE](LICENSE). Copyright (C) 2026 DosDude.
 
 This product uses the TMDB API but is not endorsed or certified by TMDB.
+
+Service icons: [dashboard-icons](https://github.com/homarr-labs/dashboard-icons) by Homarr Labs, Apache License 2.0
+(see `qml/images/services/LICENSE`), resized to 128 px; Portainer also in its dark-background variant. All product
+names and logos belong to their owners and only identify the services.

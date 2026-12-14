@@ -82,7 +82,8 @@ Dialog {
                 font.pixelSize: Theme.fontSizeSmall
                 color: Theme.secondaryHighlightColor
                 text: qsTr("Next: your server. Its address once, then tick what runs on it (Sonarr, Radarr, Lidarr, Whisparr, Chaptarr, "
-                           + "NZBGet, SABnzbd, qBittorrent, Prowlarr, Bazarr); after that each one's API key or login. "
+                           + "NZBGet, SABnzbd, qBittorrent, Prowlarr, Bazarr, and others to open such as Plex or Home Assistant); "
+                           + "after that each one's API key or login. "
                            + "Has it got an address for outside your home too (VPN, reverse proxy)? Tick that and enter it as well.")
             }
         }

@@ -17,6 +17,10 @@ same stack: read it before changing code, and add to it when a new one turns up)
   `ViewPlaceholder`, `SearchField`, `Dialog` + `DialogHeader`).
 - **Harbour-compatible**: only allowed QML imports/libraries (Silica, Nemo.Notifications, QtQuick, QtNetwork).
   No Sailfish Secrets, no private APIs, no extra `Requires:` in the spec.
+  Exception (the maintainer, 2026-12-14): `Sailfish.WebView` (import, plus `Sailfish.WebEngine` only for its settings: no password saving, the
+  browser's user agent; `Requires: sailfish-components-webview-qt5` with its
+  `-popups` and `-pickers`, Sailjail permission `WebView`), only to open an "other service" inside Soarr when the user chose that for the service;
+  Harbour allows it.
 - **No outside connections unless manually approved by the maintainer.** Soarr connects only to the servers the user
   configured. Any other host needs the maintainer's explicit approval first, for exactly the use approved; this is about
   not connecting to things the maintainer doesn't want. No analytics, no push services. (Lookup results may show
@@ -113,7 +117,11 @@ qml/js/Discover.js     Discover: TMDB lists, details, people (online, opt-in); l
 qml/js/Music.js        Discover music: ListenBrainz lists (online, opt-in), genres, pictures and lookups through Lidarr
 qml/js/Books.js        Discover books: Open Library lists, details and covers (online, opt-in), genres; adding through Chaptarr
 qml/js/Downloads.js    The Downloads page: everything downloading on all downloaders
+qml/js/ServerInfo.js   The overview's server bar: disk space, *arr issues, download history per day
+qml/js/Prowlarr.js, Bazarr.js  Prowlarr (indexers, search, stats, history) and Bazarr (wanted subtitles, history, providers)
+qml/pages/prowlarr/, bazarr/   Their pages
 qml/pages/             DashboardPage, ServerDialog (Add/Edit server), ServiceDialog, ServicePage (placeholder),
+                       web/WebServicePage (an other service inside Soarr: Sailfish.WebView, private or keeping logins),
                        SettingsPage, AboutPage, WelcomeDialog (first start: Discover options, then Add server)
 qml/pages/arr/         Sonarr, Radarr, Lidarr, Whisparr and Chaptarr pages (shared, branch on Arr.isSonarr / isLidarr /
                        isChaptarr), Discover, Calendar

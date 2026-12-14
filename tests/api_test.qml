@@ -8,6 +8,9 @@ import "../qml/js/Qbit.js" as Qbit
 import "../qml/js/Discover.js" as Discover
 import "../qml/js/Music.js" as Music
 import "../qml/js/Books.js" as Books
+import "../qml/js/ServerInfo.js" as ServerInfo
+import "../qml/js/Prowlarr.js" as Prowlarr
+import "../qml/js/Bazarr.js" as Bazarr
 import "../qml/js/Downloads.js" as Downloads
 Item {
   property int pending: 0
@@ -925,6 +928,163 @@ Item {
                 })
               })
             })
+          })
+        })
+      })
+    })
+    run("other services", function(f) {
+      var out = []
+      var ha = {type: "homeassistant", url: base}, gone = {type: "plex", url: "http://127.0.0.1:1"}
+      Logic.test(Api, ha, function(ok1, m1) {
+        out.push("ha=" + ok1 + ":" + m1)
+        Logic.test(Api, gone, function(ok2, m2) {
+          out.push("gone=" + ok2)
+          Logic.summary(Api, {type: "jellyfin", url: "http://127.0.0.1:1", openIn: "app", keepLogins: true}, function(ok3, t3) {
+            out.push("sum=" + ok3 + ":" + t3 + "|" + Logic.openLabel({openIn: "app"}) + "|" + Logic.openLabel({}))
+            out.push("ports=" + Logic.withDefaultPort("nas", "portainer") + "," + Logic.withDefaultPort("http://nas", "portainer") + ","
+                     + Logic.withDefaultPort("nas", "plex") + " path=" + Logic.webPath("plex") + Logic.webPath("ugreen"))
+            out.push("server=" + Logic.serverServices("nas.local", "", false, [{type: "portainer", port: 9443}, {type: "ugreen", port: 9999}], [])
+                                    .map(function(s) { return s.url }).join(","))
+            out.push("cat=" + Logic.isOther("plex") + Logic.isOther("sonarr") + ":" + Logic.categoryLabel("plex") + ":" + Logic.categoryIndex("web"))
+            var got = out.join(" | ")
+            f(got.indexOf("ha=true:Reachable") >= 0 && got.indexOf("gone=false") >= 0
+              && got.indexOf("sum=true:Opens in Soarr, logins kept|Opens in Soarr, private|Opens in the browser") >= 0
+              && got.indexOf("ports=https://nas:9443,http://nas:9443,http://nas:32400 path=web/") >= 0
+              && got.indexOf("server=https://nas.local:9443,http://nas.local:9999") >= 0
+              && got.indexOf("cat=truefalse:Other services:4") >= 0, got)
+          })
+        })
+      })
+    })
+    run("server info", function(f) {
+      var svcs = [{id: "s1", name: "Sonarr", type: "sonarr", url: base, apiKey: "k1"},
+                  {id: "s2", name: "Radarr", type: "radarr", url: base, apiKey: "k1"},
+                  {id: "n1", name: "NZBGet", type: "nzbget", url: base, username: "u", password: "p"},
+                  {id: "a1", name: "SAB", type: "sabnzbd", url: base, apiKey: "sab"},
+                  {id: "q1", name: "qBit", type: "qbittorrent", url: base, username: "admin", password: "p+ss w&rd"},
+                  {id: "g1", name: "Gone", type: "sonarr", url: "http://127.0.0.1:1", apiKey: "k1"},
+                  {id: "p1", name: "Plex", type: "plex", url: base}]
+      ServerInfo.load(Api, svcs, function(info) {
+        var out = []
+        out.push("disks=" + info.disks.map(function(d) { return Math.round(d.free / 1073741824) + "/" + Math.round(d.total / 1073741824)
+                                                                   + ":" + d.places.length }).join(","))
+        out.push("places=" + info.disks.filter(function(d) { return d.places.length === 4 })[0].places.join("+"))
+        out.push("issues=" + info.issues.length + ":" + (info.issues[0] ? info.issues[0].service : ""))
+        out.push("hist=" + info.history.clients.map(function(c) { return c.name + ":" + Math.round(c.bytes.reduce(function(a, b) { return a + b }, 0) / 1048576) }).join(",")
+                 + " days=" + info.history.days.length + " last=" + (info.history.days[13] === Arr.dayKey(new Date())))
+        out.push("failed=" + info.failed.join(","))
+        out.push("sum=" + ServerInfo.summary(info))
+        var got = out.join(" | ")
+        f(got.indexOf("disks=121/1000:1,200/500:4,4096/10240:2,488/977:1,300/0:1") >= 0 && got.indexOf("places=Sonarr: /+Sonarr: /tv+Radarr: /+Radarr: /tv") >= 0
+          && got.indexOf("issues=2:Sonarr") >= 0
+          && got.indexOf("hist=NZBGet:8000,SAB:8192,qBit:650 days=14 last=true") >= 0
+          && got.indexOf("failed=Gone") >= 0 && got.indexOf("sum=120.5 GB free · 2 warnings") >= 0, got)
+      })
+    })
+    run("prowlarr", function(f) {
+      var p = {id: "P", type: "prowlarr", url: base + "/pr", apiKey: "k1"}
+      var out = []
+      Prowlarr.indexers(Api, p, function(ok, st, list) {
+        out.push("idx=" + list.map(function(x) { return x.name + (x.enable ? "" : "-off") + (x.failing ? "!" : "") }).join(",")
+                 + " line=" + Prowlarr.indexerLine(list[1]))
+        Prowlarr.setEnabled(Api, p, list[2], true, function(ok2, st2, d2) {
+          out.push("enable=" + ok2 + ":" + d2.enable + ":" + (d2.failing === undefined))
+          Prowlarr.test(Api, p, list[2], function(ok3, st3, d3, err3) {
+            out.push("test=" + ok3 + ":" + err3)
+            Prowlarr.testAll(Api, p, function(ok4, st4, d4) {
+              out.push("all=" + ok4 + ":" + (Array.isArray(d4) ? d4.filter(function(r) { return !r.isValid }).length : "x"))
+              Prowlarr.search(Api, p, "ubuntu", function(ok5, st5, rel) {
+                out.push("search=" + rel.length + ":" + rel[1].seeders)
+                Prowlarr.grab(Api, p, rel[0], function(ok6) {
+                  Prowlarr.grab(Api, p, rel[1], function(ok7, st7, d7, err7) {
+                    out.push("grab=" + ok6 + ":" + ok7 + ":" + err7)
+                    Prowlarr.stats(Api, p, function(ok8, st8, s8) {
+                      out.push("stats=" + s8.map(function(x) { return x.indexerName }).join(","))
+                      Prowlarr.history(Api, p, 1, function(ok9, recs, tot) {
+                        out.push("hist=" + tot + ":" + recs.map(function(r) { return Prowlarr.historyLabel(r) + "/" + Prowlarr.historyText(r) }).join(","))
+                        var dls = [{type: "nzbget", name: "N"}, {type: "sabnzbd", name: "S"}, {type: "qbittorrent", name: "Q"}, {type: "sonarr"}]
+                        out.push("for=" + Prowlarr.downloadersFor(dls, rel[0]).map(function(x) { return x.name }).join("") + "/"
+                                 + Prowlarr.downloadersFor(dls, rel[1]).map(function(x) { return x.name }).join(""))
+                        out.push("link=" + Prowlarr.linkFor("http://192.168.1.250:9696/", rel[0]) + " | " + Prowlarr.linkFor("http://192.168.1.250:9696/", rel[1]).substring(0, 20))
+                        var got = out.join(" | ")
+                        f(got.indexOf("idx=1337x!,NZBgeek,OldTracker-off line=Usenet · private · priority 25") >= 0
+                          && got.indexOf("enable=true:true:true") >= 0
+                          && got.indexOf("test=false:Unable to connect to indexer") >= 0
+                          && got.indexOf("all=false:1") >= 0 && got.indexOf("search=2:120") >= 0
+                          && got.indexOf("grab=true:false:No download client available") >= 0
+                          && got.indexOf("stats=1337x,NZBgeek") >= 0
+                          && got.indexOf("hist=2:Grabbed/Ubuntu.24.04.Desktop.amd64,Search/ubuntu (0 results)") >= 0
+                          && got.indexOf("for=NS/Q") >= 0
+                          && got.indexOf("link=http://192.168.1.250:9696/1/download?apikey=x&link=abc&file=Ubuntu | magnet:?xt=urn:btih:") >= 0, got)
+                      })
+                    })
+                  })
+                })
+              })
+            })
+          })
+        })
+      })
+    })
+    run("add by link", function(f) {
+      var nz = {type: "nzbget", url: base, username: "u", password: "p"}, sb = {type: "sabnzbd", url: base, apiKey: "sab"}
+      Nzbget.appendUrl(Api, nz, "http://192.168.1.250:9696/1/download?x=1", "Ubuntu.24.04", "", function(ok1, st1, d1) {
+        Sab.addUrl(Api, sb, "http://192.168.1.250:9696/1/download?x=1", "Ubuntu.24.04", "", function(ok2) {
+          Sab.addUrl(Api, sb, "notaurl", "x", "", function(ok3, st3, d3, err3) {
+            f(ok1 && Number(d1) > 0 && ok2 && !ok3 && err3 === "bad url", ok1 + ":" + d1 + " " + ok2 + " " + ok3 + ":" + err3)
+          })
+        })
+      })
+    })
+    run("bazarr", function(f) {
+      var b = {id: "B", type: "bazarr", url: base + "/bz", apiKey: "k1"}
+      var out = []
+      Bazarr.wanted(Api, b, "episodes", 1, function(ok, recs, tot) {
+        out.push("wanted=" + tot + ":" + recs.map(function(r) { return r.seriesTitle + " " + r.episode_number + " " + Bazarr.languages(r.missing_subtitles) }).join(","))
+        Bazarr.wanted(Api, b, "movies", 1, function(ok2, m) {
+          out.push("movies=" + m.map(function(r) { return r.title }).join(","))
+          Bazarr.searchItem(Api, b, "episodes", recs[0], function(ok3) {
+            Bazarr.searchItem(Api, b, "movies", m[0], function(ok4) {
+              Bazarr.searchAllWanted(Api, b, function(ok5) {
+                out.push("search=" + ok3 + ok4 + ok5)
+                Bazarr.history(Api, b, "episodes", 1, function(ok6, h) {
+                  out.push("hist=" + h.map(function(r) { return Bazarr.actionLabel(r.action) + "/" + r.provider + "/" + r.score }).join(","))
+                  Bazarr.providers(Api, b, function(ok7, st7, pr) {
+                    Bazarr.resetProviders(Api, b, function(ok8) {
+                      out.push("prov=" + pr.map(function(x) { return x.name + ":" + x.status }).join(",") + ":" + ok8)
+                      Bazarr.health(Api, b, function(ok9, st9, hl) {
+                        out.push("health=" + hl.length)
+                        ServerInfo.load(Api, [b, {id: "P", name: "Prowlarr", type: "prowlarr", url: base + "/pr", apiKey: "k1"}], function(info) {
+                          out.push("server=" + info.issues.map(function(i) { return i.service + ":" + i.type }).join(","))
+                          var got = out.join(" | ")
+                          f(got.indexOf("wanted=2:The Expanse 1x03 English, Dutch (forced),Andor 1x01 Dutch") >= 0
+                            && got.indexOf("movies=Arrival") >= 0 && got.indexOf("search=truetruetrue") >= 0
+                            && got.indexOf("hist=Downloaded/opensubtitlescom/93.3%") >= 0
+                            && got.indexOf("prov=opensubtitlescom:TooManyRequests:true") >= 0
+                            && got.indexOf("health=1") >= 0
+                            && got.indexOf("server=") >= 0 && got.indexOf("bazarr") < 0, got)
+                        })
+                      })
+                    })
+                  })
+                })
+              })
+            })
+          })
+        })
+      })
+    })
+    run("recently downloaded", function(f) {
+      var out = []
+      Discover.recentItems(Api, {id: "r", type: "radarr", url: base, apiKey: "k1"}, function(ok1, m) {
+        out.push("movies=" + m.map(function(x) { return x.title + "/" + (x.libraryItem && x.libraryItem.id) + "/" + x.recent + "/" + (x.badge !== "") }).join(","))
+        Discover.recentItems(Api, {id: "s", type: "sonarr", url: base, apiKey: "k1"}, function(ok2, s2) {
+          out.push("series=" + s2.map(function(x) { return x.title }).join(","))
+          Discover.recentItems(Api, {id: "c", type: "chaptarr", url: base + "/ch", apiKey: "k1"}, function(ok3, b) {
+            out.push("books=" + b.map(function(x) { return x.title + "/" + x.subtitle + "/" + x.libraryItem.title }).join(","))
+            var got = out.join(" | ")
+            f(got.indexOf("movies=Dune/1/true/true") >= 0 && got.indexOf("series=The Expanse,Andor") >= 0
+              && got.indexOf("books=The Colour of Magic/Terry Pratchett/Terry Pratchett") >= 0, got)
           })
         })
       })

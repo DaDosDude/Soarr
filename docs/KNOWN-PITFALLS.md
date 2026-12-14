@@ -662,3 +662,25 @@ Threadfish history reviewed: all 37 commits up to `a48e766` (2026-12-03). Lemmy/
   (is this address the service's own?)"); a non-JSON answer is an error before any field is read. Test: "odd
   answers".
 - Where: Logic.js, Downloads.js (fixed 2026-12-10). Any callback that reads fields of a server answer.
+
+## Embedded WebView: the "Save this password?" prompt crashes the app
+
+- Symptom: logging in to a site in Soarr's WebView (Home Assistant) crashes Soarr (exit 139, segfault) as soon as the
+  engine's "Save this password?" prompt is answered, whatever the button. Same inside and outside the sandbox; the
+  Sailfish browser itself is fine.
+- Cause: Gecko's login manager offers to save the password; an embedded `Sailfish.WebView` has no password storage set
+  up, and answering the prompt crashes it.
+- Fix: `WebEngineSettings.setPreference("signon.rememberSignons", false)` (and `signon.autofillForms`) before the
+  WebView loads (`pages/web/WebServicePage.qml`). Logins are kept through cookies ("Remember logins"), not passwords.
+- Found with: Soarr started outside the sandbox over SSH with `EMBED_CONSOLE=1` (needs `devel-su -p` for the display
+  and `QT_IM_MODULE=Maliit` for the keyboard); the engine console showed `promptToSavePassword` right before the crash.
+- Applies to: every use of the WebView in Soarr.
+
+## `padding` properties need a newer QtQuick import than 2.0
+
+- Symptom: a page or component doesn't load at all ("Type … unavailable … "Column.bottomPadding" is not available in
+  QtQuick 2.0"); on the device that means a blank page or a missing overview.
+- Cause: `topPadding`/`bottomPadding`/`padding` on Column/Row/Text came with QtQuick 2.6; Soarr imports QtQuick 2.0.
+  `qmllint` (syntax only) doesn't notice; the page test does.
+- Fix: spacer `Item`s, or `height: implicitHeight + …` on a Label.
+- Applies to: all QML in Soarr (found in `components/ServerPanel.qml`).

@@ -17,7 +17,7 @@ X-Maemo-Object-Path=/harbour_soarr/harbour_soarr
 X-Maemo-Method=harbour.soarr.openUrl
 
 [X-Sailjail]
-Permissions=Internet;Downloads
+Permissions=Internet;Downloads;WebView
 OrganizationName=harbour-soarr
 ApplicationName=harbour-soarr
 ExecDBus=harbour-soarr

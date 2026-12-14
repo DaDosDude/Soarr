@@ -143,6 +143,10 @@ def handle(h, method, u, q, body):
         if path == "/calendar":
             return h.send(200, [m for m in calendar_movies()
                                 if in_range([m.get("inCinemas"), m.get("digitalRelease"), m.get("physicalRelease")], q)])
+        if path == "/diskspace":
+            return h.send(200, [{"path": "/", "label": "", "freeSpace": 200 * 2**30, "totalSpace": 500 * 2**30},
+                                {"path": "/tv", "label": "", "freeSpace": 200 * 2**30, "totalSpace": 500 * 2**30},
+                                {"path": "/movies", "label": "", "freeSpace": 4 * 2**40, "totalSpace": 10 * 2**40}])
         if path == "/health":
             return h.send(200, [{"type": "warning", "message": "Indexers unavailable due to failures: Foo",
                                  "source": "IndexerStatusCheck"}])

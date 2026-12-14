@@ -66,6 +66,15 @@ function append(api, svc, file, category, paused, cb) {
         }, 120000)
 }
 
+// An NZB by link (NZBGet downloads it itself): name is shown in the queue
+function appendUrl(api, svc, url, name, category, cb) {
+    rpc(api, svc, "append", [String(name || "download") + ".nzb", url, category || "", 0, false, false, "", 0, "SCORE", []],
+        function(ok, st, d, err) {
+            if (ok && !(Number(d) > 0)) return cb(false, st, d, qsTr("NZBGet could not add %1").arg(name))
+            cb(ok, st, d, err)
+        }, 60000)
+}
+
 // Category names from the server config (Category1.Name, Category2.Name, … in that order)
 function categories(api, svc, cb) {
     rpc(api, svc, "config", [], function(ok, st, d, err) {

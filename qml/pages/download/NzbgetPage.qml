@@ -156,6 +156,12 @@ Page {
 
         header: PageHeader {
             title: page.service.name
+            ServiceIcon {      // the service's icon, left of the title
+                type: page.service.type
+                size: Theme.iconSizeMedium
+                x: Theme.horizontalPageMargin
+                anchors.verticalCenter: parent.verticalCenter
+            }
             description: page.srv ? Nzbget.statusLine(page.srv) : ""
         }
 

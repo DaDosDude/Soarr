@@ -8,13 +8,14 @@ BackgroundItem {
     property var keys: []
     property var labels: ({})
     property string value
+    property bool serviceIcons: false        // keys are service types: icons in the list
     signal picked(string key)
 
     height: Theme.itemSizeMedium
 
     function open() {
         var p = pageStack.push(Qt.resolvedUrl("OptionPage.qml"),
-                               { title: label, keys: keys, labels: labels, current: value })
+                               { title: label, keys: keys, labels: labels, current: value, serviceIcons: serviceIcons })
         p.picked.connect(function(key) { root.picked(key) })
         return p
     }

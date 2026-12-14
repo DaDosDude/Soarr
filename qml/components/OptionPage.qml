@@ -11,6 +11,7 @@ Page {
     property var keys: []
     property var labels: ({})
     property string current
+    property bool serviceIcons: false        // keys are service types: their icon in front
     signal picked(string key)
 
     SilicaListView {
@@ -22,9 +23,16 @@ Page {
         delegate: BackgroundItem {
             id: row
             readonly property bool selected: modelData === page.current
-            Label {
+            ServiceIcon {
+                id: optIcon
+                type: page.serviceIcons ? modelData : ""
+                size: Theme.iconSizeSmallPlus
                 x: Theme.horizontalPageMargin
-                width: parent.width - 2 * Theme.horizontalPageMargin
+                anchors.verticalCenter: parent.verticalCenter
+            }
+            Label {
+                x: page.serviceIcons ? optIcon.x + optIcon.width + Theme.paddingMedium : Theme.horizontalPageMargin
+                width: parent.width - x - Theme.horizontalPageMargin
                 anchors.verticalCenter: parent.verticalCenter
                 text: page.labels[modelData] || modelData
                 truncationMode: TruncationMode.Fade

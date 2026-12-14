@@ -81,6 +81,7 @@ Page {
     function row(i) { return rows.itemAt(i) }        // tests
     function musicRow(i) { return musicRepeater.itemAt(i) }
     function bookRow(i) { return bookRepeater.itemAt(i) }
+    function recentRow() { return recentRepeater.itemAt(0) }
 
     // Downloads hangs off Discover (swipe right-to-left again), when there is a downloader
     readonly property bool hasDownloaders: Services.services.some(Downloads.isDownloader)
@@ -191,6 +192,7 @@ Page {
 
     // A title: its detail page (summary, trailers, cast; add or open the library copy from there)
     function open(x) {
+        if (x.recent) return openArr(x)                  // "Recently downloaded": its library page
         if (books) return pageStack.push(Qt.resolvedUrl("BookDetailPage.qml"), { seed: x, searchServiceId: service.id || "" })
         if (music && !x.arrItem) return openMusic(x)     // a row tile; search results carry the Lidarr artist
         if (!x.tmdbId) return openArr(x)
@@ -404,6 +406,27 @@ Page {
                             color: cell.highlighted ? Theme.highlightColor : Theme.primaryColor
                         }
                     }
+                }
+            }
+
+            // What the tab's own server imported lately (rebuilt when the tab or server changes); hidden when empty
+            Repeater {
+                id: recentRepeater
+                model: page.discoverOn && page.service.id ? [page.kind + "|" + page.service.id] : []
+                DiscoverRow {
+                    visible: !page.searchOn && (items.length > 0 || loading)
+                    title: qsTr("Recently downloaded")
+                    kind: page.kind
+                    list: "recent"
+                    library: []
+                    posterWidth: page.posterWidth
+                    ratio: page.music ? 1 : 1.5
+                    source: function(p, lib, cb) {
+                        if (p > 1) return cb(true, [], false, "")
+                        Discover.recentItems(Api, page.service, cb)
+                    }
+                    mark: function(items) { return items }
+                    onPicked: page.open(item)
                 }
             }
 

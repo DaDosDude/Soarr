@@ -413,7 +413,9 @@ function removeFromQueue(api, svc, id, blocklist, cb) {
     api.call(svc, "DELETE", base(svc) + "/queue/" + id + qs({ removeFromClient: true, blocklist: !!blocklist }), null, cb)
 }
 
-// Latest imports for the cover: cb([{key, title, date, poster}]), one per series/movie, newest first.
+// Latest imports for the cover and Discover's "Recently downloaded": cb([{key, title, subtitle, date, poster,
+// library}]), one per series/movie/album/book, newest first. library: what opens its page (the series or movie; for an
+// album its artist, for a book its author).
 function recentImports(api, svc, count, cb) {
     var son = isSonarr(svc), lid = isLidarr(svc), cha = isChaptarr(svc)
     // eventType 3: downloadFolderImported (Sonarr/Radarr), trackFileImported (Lidarr: one per track),
@@ -430,8 +432,12 @@ function recentImports(api, svc, count, cb) {
             var key = svc.id + ":" + item.id
             if (seen[key]) continue
             seen[key] = true
+            var owner = lid ? recs[i].artist || { id: item.artistId, artistName: "" }
+                      : cha ? recs[i].author || { id: item.authorId, authorName: "" } : null
             out.push({ key: key, title: item.title, date: recs[i].date,
-                       poster: lid || cha ? poster(api, svc, item, true, "cover") : poster(api, svc, item, true) })
+                       subtitle: owner ? (owner.artistName || owner.authorName || "") : "",
+                       poster: lid || cha ? poster(api, svc, item, true, "cover") : poster(api, svc, item, true),
+                       library: owner ? withTitles(svc, owner) : item })
         }
         cb(out)
     })

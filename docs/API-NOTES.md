@@ -139,16 +139,31 @@ Readarr itself is not supported (retired upstream, its metadata server is gone; 
 - Test: `POST /api/v1/indexer/test` (full indexer object); `POST /api/v1/indexer/testall`
 - Enable/disable: `PUT /api/v1/indexer/{id}` with full object
 - Search: `GET /api/v1/search?query=…&type=search&limit=100` (slow, long timeout)
-- Grab: `POST /api/v1/search` `{guid, indexerId}` → sent to Prowlarr's download client
+- Grab: `POST /api/v1/search` `{guid, indexerId}` → sent to Prowlarr's download client (an error when Prowlarr has
+  none: "No download client available")
+- `testall` answers 400 with the per-indexer results `[{id, isValid, validationFailures}]` when one fails
+- Statistics `GET /api/v1/indexerstats` → `{indexers: [{indexerId, indexerName, numberOfQueries, numberOfGrabs,
+  numberOfFailedQueries, averageResponseTime}], userAgents, hosts}`; history `GET /api/v1/history?page=&pageSize=`
+  (`eventType` indexerQuery / indexerRss / releaseGrabbed / indexerAuth, `data.query`, `data.queryResults`,
+  `data.grabTitle`, `data.source`, `successful`); `/health` like the other *arrs
 
 ## Bazarr (`/api`, header `X-API-KEY`, case-insensitive)
 
 - `GET /api/system/status` → `data.bazarr_version`
 - `GET /api/badges` → `episodes`, `movies`, `providers`
 - Wanted: `GET /api/episodes/wanted?start=0&length=50`, `GET /api/movies/wanted?start=0&length=50` → `{data, total}`
-- Search all wanted: `PATCH /api/episodes/wanted`, `PATCH /api/movies/wanted`
-- Search one: `PATCH /api/episodes/subtitles?seriesid=&episodeid=&language=&hi=&forced=`,
-  `PATCH /api/movies/subtitles?radarrid=&language=&hi=&forced=`
+- Wanted records (1.6, from its API code): episodes `{seriesTitle, episode_number "1x03", episodeTitle,
+  missing_subtitles: [{name, code2, code3, forced, hi}], sonarrSeriesId, sonarrEpisodeId}`, movies `{title,
+  missing_subtitles, radarrId}`
+- Search: `PATCH /api/series?seriesid=…&action=search-missing`, `PATCH /api/movies?radarrid=…&action=search-missing`
+  (one series or movie); all wanted: `PATCH /api/series?action=search-wanted` and `PATCH /api/movies?action=search-wanted`
+  (there is no PATCH on `/…/wanted`)
+- History `GET /api/episodes/history|/api/movies/history?start=&length=` → `{data: [{…, timestamp (text), action,
+  language, provider, score}], total}`; `action` as Bazarr's web UI names it: 0 deleted, 1 downloaded, 2 manual,
+  3 upgraded, 4 uploaded, 5 synced, 6 translated, 7 extracted
+- Providers `GET /api/providers` → `{data: [{name, status, retry}]}`: only providers with trouble (throttled);
+  reset `POST /api/providers?action=reset`
+- Health `GET /api/system/health` → `{data: [{object, issue}]}`
 
 ## SABnzbd (`/api?mode=…`), checked against 5.1.3
 

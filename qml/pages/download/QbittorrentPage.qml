@@ -182,6 +182,12 @@ Page {
             width: view.width
             PageHeader {
                 title: page.service.name
+                ServiceIcon {      // the service's icon, left of the title
+                    type: page.service.type
+                    size: Theme.iconSizeMedium
+                    x: Theme.horizontalPageMargin
+                    anchors.verticalCenter: parent.verticalCenter
+                }
                 description: Qbit.transferLine(page.transfer, page.alt)
             }
             Row {

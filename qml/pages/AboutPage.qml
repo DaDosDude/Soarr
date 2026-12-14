@@ -1,7 +1,8 @@
 import QtQuick 2.0
 import Sailfish.Silica 1.0
 
-// About: version, author, project page, licence, privacy, and the credits third parties require (TMDB).
+// About: version, author, project page, licence, privacy, and the credits third parties require (TMDB, the service
+// icons' Apache-2.0 attribution).
 Page {
     id: page
     allowedOrientations: Orientation.All
@@ -75,7 +76,7 @@ Page {
                 color: Theme.secondaryHighlightColor
                 text: qsTr("Soarr talks to your own servers only. No analytics, no accounts, no tracking. "
                            + "The exceptions are Discover's lists, only when you switch them on in Settings: "
-                           + "movies and series from TMDB, music from ListenBrainz.")
+                           + "movies and series from TMDB, music from ListenBrainz, books from Open Library.")
             }
 
             SectionHeader { text: qsTr("License") }
@@ -111,7 +112,9 @@ Page {
                 wrapMode: Text.Wrap
                 font.pixelSize: Theme.fontSizeExtraSmall
                 color: Theme.secondaryColor
-                text: qsTr("The services Soarr works with are projects of their own; Soarr is not affiliated with them.")
+                text: qsTr("The services Soarr works with are projects of their own; Soarr is not affiliated with them. "
+                           + "Their icons come from dashboard-icons by Homarr Labs (Apache License 2.0) and only "
+                           + "identify the services.")
             }
         }
 

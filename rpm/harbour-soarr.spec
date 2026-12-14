@@ -6,6 +6,10 @@ License:    GPLv3+
 URL:        https://github.com/DaDosDude/Soarr
 Source0:    %{name}-%{version}.tar.bz2
 Requires:   sailfishsilica-qt5 >= 0.10.9
+# Other services opened inside Soarr (Sailfish.WebView, Harbour-allowed; exception in docs/DEVELOPMENT.md)
+Requires:   sailfish-components-webview-qt5
+Requires:   sailfish-components-webview-qt5-popups
+Requires:   sailfish-components-webview-qt5-pickers
 BuildRequires:  pkgconfig(sailfishapp) >= 1.0.2
 BuildRequires:  pkgconfig(Qt5Core)
 BuildRequires:  pkgconfig(Qt5Qml)
@@ -16,7 +20,8 @@ BuildRequires:  desktop-file-utils
 
 %description
 Soarr manages Sonarr, Radarr, Lidarr, Whisparr, Chaptarr, Prowlarr, Bazarr,
-SABnzbd, NZBGet and qBittorrent from Sailfish OS. Talks only to your own servers.
+SABnzbd, NZBGet and qBittorrent from Sailfish OS, and opens your other
+services (Plex, Home Assistant, ...). Talks only to your own servers.
 
 %prep
 %setup -q -n %{name}-%{version}

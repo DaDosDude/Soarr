@@ -23,7 +23,7 @@ QVariantMap typeEntry(const char *type, const char *label, const char *category,
     m.insert(QStringLiteral("type"), QString::fromLatin1(type));
     m.insert(QStringLiteral("label"), QString::fromLatin1(label));
     m.insert(QStringLiteral("category"), QString::fromLatin1(category));
-    m.insert(QStringLiteral("auth"), QString::fromLatin1(auth)); // apikey | userpass
+    m.insert(QStringLiteral("auth"), QString::fromLatin1(auth)); // apikey | userpass | none (other services)
     m.insert(QStringLiteral("example"), QString::fromLatin1(example));
     return m;
 }
@@ -78,7 +78,20 @@ QVariantList ServiceManager::serviceTypes() const
         << typeEntry("sabnzbd", "SABnzbd", "download", "apikey", "http://nas:8080")
         << typeEntry("qbittorrent", "qBittorrent", "download", "userpass", "http://nas:8080")
         << typeEntry("prowlarr", "Prowlarr", "indexer", "apikey", "http://nas:9696")
-        << typeEntry("bazarr", "Bazarr", "subtitles", "apikey", "http://nas:6767");
+        << typeEntry("bazarr", "Bazarr", "subtitles", "apikey", "http://nas:6767")
+        // Other services: only opened (in the browser or inside Soarr), nothing managed; no key
+        << typeEntry("plex", "Plex", "other", "none", "http://nas:32400")
+        << typeEntry("jellyfin", "Jellyfin", "other", "none", "http://nas:8096")
+        << typeEntry("emby", "Emby", "other", "none", "http://nas:8096")
+        << typeEntry("overseerr", "Overseerr", "other", "none", "http://nas:5055")
+        << typeEntry("jellyseerr", "Jellyseerr", "other", "none", "http://nas:5055")
+        << typeEntry("tautulli", "Tautulli", "other", "none", "http://nas:8181")
+        << typeEntry("homeassistant", "Home Assistant", "other", "none", "http://nas:8123")
+        << typeEntry("portainer", "Portainer", "other", "none", "https://nas:9443")
+        << typeEntry("unraid", "Unraid", "other", "none", "http://nas")
+        << typeEntry("synology", "Synology DSM", "other", "none", "http://nas:5000")
+        << typeEntry("ugreen", "UGREEN NAS", "other", "none", "http://nas:9999")
+        << typeEntry("web", "Other web page", "other", "none", "http://nas:8080");
     return list;
 }
 
@@ -124,6 +137,10 @@ QString ServiceManager::save(const QVariantMap &in)
     while (outside.endsWith(QLatin1Char('/')))
         outside.chop(1);
     m.insert(QStringLiteral("outside"), outside);
+    // Other services: where a tap opens them ("browser" or "app") and whether the in-app page keeps its logins
+    m.insert(QStringLiteral("openIn"), in.value(QStringLiteral("openIn")).toString() == QLatin1String("app")
+                                       ? QStringLiteral("app") : QStringLiteral("browser"));
+    m.insert(QStringLiteral("keepLogins"), in.value(QStringLiteral("keepLogins")).toBool());
     // A secret that couldn't be decrypted at load is kept as its cipher until a new one is entered; saving the
     // service for something else (e.g. Edit server changing its address) must not throw it away.
     if (!m.value(QStringLiteral("apiKey")).toString().isEmpty())
@@ -202,6 +219,8 @@ void ServiceManager::load()
         m.insert(QStringLiteral("username"), s.value(QStringLiteral("username")).toString());
         m.insert(QStringLiteral("insecure"), s.value(QStringLiteral("insecure")).toBool());
         m.insert(QStringLiteral("outside"), s.value(QStringLiteral("outside")).toString());
+        m.insert(QStringLiteral("openIn"), s.value(QStringLiteral("openIn"), QStringLiteral("browser")).toString());
+        m.insert(QStringLiteral("keepLogins"), s.value(QStringLiteral("keepLogins"), false).toBool());
         for (const char *field : {"apiKey", "password"}) {
             const QString key = QLatin1String(field);
             const QString cipher = s.value(key).toString();
@@ -238,6 +257,8 @@ void ServiceManager::persist() const
         s.setValue(QStringLiteral("username"), m.value(QStringLiteral("username")));
         s.setValue(QStringLiteral("insecure"), m.value(QStringLiteral("insecure")));
         s.setValue(QStringLiteral("outside"), m.value(QStringLiteral("outside")));
+        s.setValue(QStringLiteral("openIn"), m.value(QStringLiteral("openIn")));
+        s.setValue(QStringLiteral("keepLogins"), m.value(QStringLiteral("keepLogins")));
         for (const char *field : {"apiKey", "password"}) {
             const QString key = QLatin1String(field);
             const QString keep = m_keepCipher.value(id + QLatin1Char('/') + key);

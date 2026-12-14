@@ -53,6 +53,15 @@ function append(api, svc, file, category, paused, cb) {
         }, 120000)
 }
 
+// An NZB by link (SABnzbd downloads it itself)
+function addUrl(api, svc, url, name, category, cb) {
+    var q = "mode=addurl&name=" + enc(url) + (name ? "&nzbname=" + enc(name) : "") + (category ? "&cat=" + enc(category) : "")
+    get(api, svc, q, function(ok, st, d, err) {
+        if (ok && d && d.status === false) return cb(false, st, d, d.error || qsTr("SABnzbd could not add %1").arg(name))
+        cb(ok, st, d, err)
+    }, 60000)
+}
+
 // --- presentation
 var MB = 1048576
 

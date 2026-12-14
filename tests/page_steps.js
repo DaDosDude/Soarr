@@ -504,6 +504,13 @@ expect(T.disc.discoverOn && T.disc.row(0).title === "Trending" && T.disc.row(1).
 expect(T.titles(0) === "Dune*,Blade Runner" && T.titles(1) === "Soon Film" && T.titles(2) === "Blade Runner",
        "movie rows, owned marked: " + T.titles(0) + " | " + T.titles(1) + " | " + T.titles(2))
 expect(T.disc.row(1).soonText(T.disc.row(1).items[0]).indexOf("2099") >= 0, "coming soon shows its date")
+expect(T.disc.recentRow() && T.disc.recentRow().visible && T.disc.recentRow().items.length >= 1
+       && T.disc.recentRow().items[0].badge !== "", "recently downloaded row: " + (T.disc.recentRow() ? T.disc.recentRow().items.map(function(x) { return x.title }).join(",") : "none"))
+T.disc.open(T.disc.recentRow().items[0])
+---
+expect(top().item && top().item.id > 0 && top() !== T.disc, "recently downloaded opens the library page: " + (top().item ? top().item.title : ""))
+pageStack.pop()
+---
 T.disc.syncDownloads()
 expect(T.disc.hasDownloaders && T.disc.canNavigateForward, "Downloads attached after Discover")
 // A tap: the detail page (summary, trailers, cast), add from there
@@ -1296,3 +1303,131 @@ Services.onlineBooks = false
 Services.setSetting("bookGenres", "[]")
 Services.setSetting("discoverKind", "movies")
 pageStack.pop()
+---
+// --- Other services (only opened): service dialog, overview line, in-app page (private or kept logins)
+T.od = pageStack.push("$P/ServiceDialog.qml")
+---
+T.od.typeKey = "homeassistant"
+---
+expect(T.od.other && !T.od.usesApiKey && T.od.openIn === "browser" && T.od.fullUrl === "" , "other service dialog: no key, opens in the browser by default")
+T.od.urlText = "127.0.0.1"
+T.od.openIn = "app"
+T.od.keepLogins = false
+T.oc = T.od.collect()
+expect(T.oc.url === "http://127.0.0.1:8123" && T.oc.openIn === "app" && T.oc.keepLogins === false && T.oc.apiKey === "",
+       "other service: usual port, opens in Soarr, private: " + JSON.stringify(T.oc))
+pageStack.pop()
+T.haId = Services.save({ type: "homeassistant", name: "HA", url: "http://127.0.0.1:8765", openIn: "app", keepLogins: false })
+T.plexId = Services.save({ type: "plex", name: "Plex", url: "http://127.0.0.1:8765", openIn: "app", keepLogins: true })
+T.bId = Services.save({ type: "jellyfin", name: "Jelly", url: "http://127.0.0.1:8765" })
+expect(Services.get(T.haId).openIn === "app" && Services.get(T.haId).keepLogins === false && Services.get(T.plexId).keepLogins === true
+       && Services.get(T.bId).openIn === "browser", "other services saved with where they open")
+---
+T.dash.rebuild()
+---
+void 0
+---
+T.rowOf = function(id) { return T.dash.svcRow(id) }
+expect(T.rowOf(T.haId) && T.rowOf(T.haId).category === "Other services" && T.rowOf(T.haId).summary === "Opens in Soarr, private"
+       && T.rowOf(T.plexId).summary === "Opens in Soarr, logins kept" && T.rowOf(T.bId).summary === "Opens in the browser",
+       "overview: other services under their heading, with where they open")
+app.openOther(Services.get(T.haId))
+---
+T.wp = top()
+expect(T.wp.startUrl === "http://127.0.0.1:8765/" && T.wp.children.length > 0, "in-app page opens the service")
+expect(T.wp.passwordSavingOff(), "in-app page: the engine's password saving is off (its prompt crashed Soarr)")
+pageStack.pop()
+app.openOther(Services.get(T.plexId))
+---
+T.wp2 = top()
+expect(T.wp2.startUrl === "http://127.0.0.1:8765/web/", "Plex opens on its web page (web/)")
+pageStack.pop()
+Services.remove(T.haId)
+Services.remove(T.plexId)
+Services.remove(T.bId)
+---
+// --- Service icons: every type has one that loads (bundled PNG; "web" uses the theme's icon, not checked here)
+T.icons = Services.serviceTypes.filter(function(t) { return t.type !== "web" }).map(function(t) {
+    return Qt.createQmlObject('import "$P/../components"; ServiceIcon { type: "' + t.type + '"; asynchronous: false }', app)
+})
+---
+T.badIcons = T.icons.filter(function(i) { return i.status !== 1 }).map(function(i) { return i.type + "=" + i.status })
+expect(T.icons.length >= 20 && T.badIcons.length === 0, "service icons load for all " + T.icons.length + " types: " + T.badIcons.join(","))
+T.icons.forEach(function(i) { i.destroy() })
+---
+// --- Server information: the bar at the bottom of the overview
+T.dash.loadServer(0)
+---
+void 0
+---
+T.sb = T.dash.serverBar()
+expect(T.dash.hasServerInfo && T.dash.serverInfo && T.dash.serverInfo.disks.length > 0 && T.sb.visible && !T.sb.expanded
+       && T.sb.height === T.sb.barHeight, "server bar: loaded, collapsed: " + (T.dash.serverInfo ? JSON.stringify(T.dash.serverInfo.disks.length) : "none"))
+T.sb.expanded = true
+---
+void 0
+---
+expect(T.sb.height > T.sb.barHeight * 2, "server bar opens upwards: " + T.sb.height)
+T.sb.expanded = false
+---
+// --- Prowlarr: indexers, toggle, test, search + grab, statistics, history
+T.prId = Services.save({ type: "prowlarr", name: "Prowlarr", url: "http://127.0.0.1:8765/pr", apiKey: "k1" })
+T.pr = pageStack.push("$P/prowlarr/ProwlarrPage.qml", { service: Services.get(T.prId) })
+---
+expect(T.pr.list.length === 3 && T.pr.list[0].failing && T.pr.statusText(T.pr.list[0]).indexOf("Failing") === 0
+       && T.pr.statusText(T.pr.list[2]) === "Disabled", "prowlarr: indexers with status: " + T.pr.list.map(function(x) { return x.name }).join(","))
+T.pr.toggle(T.pr.list[2])
+---
+void 0
+---
+expect(T.pr.list[2].enable === true, "prowlarr: indexer enabled")
+T.pr.test(T.pr.list[1])
+---
+T.ps = pageStack.push("$P/prowlarr/ProwlarrSearchPage.qml", { service: Services.get(T.prId) })
+---
+T.ps.search("ubuntu")
+---
+expect(T.ps.results.length === 2 && T.ps.line(T.ps.results[1]).indexOf("120 seeders") > 0, "prowlarr search: " + T.ps.results.length)
+T.ps.grab(T.ps.results[0])
+T.psNz = Services.save({ type: "nzbget", name: "NZB2", url: "http://127.0.0.1:8765", username: "u", password: "p" })
+T.psDl = Services.services.filter(function(x) { return x.id === T.psNz })[0]
+T.ps.send(T.ps.results[0], T.psDl)
+---
+void 0
+---
+Services.remove(T.psNz)
+pageStack.pop()
+T.pst = pageStack.push("$P/prowlarr/ProwlarrStatsPage.qml", { service: Services.get(T.prId) })
+---
+expect(T.pst.list.length === 2 && T.pst.list[0].indexerName === "1337x", "prowlarr statistics, most queried first")
+pageStack.pop()
+T.ph = pageStack.push("$P/prowlarr/ProwlarrHistoryPage.qml", { service: Services.get(T.prId) })
+---
+expect(T.ph.records.length === 2 && !T.ph.more, "prowlarr history")
+pageStack.pop(); pageStack.pop()
+Services.remove(T.prId)
+---
+// --- Bazarr: counts, issues, wanted + search, history, providers
+T.bzId = Services.save({ type: "bazarr", name: "Bazarr", url: "http://127.0.0.1:8765/bz", apiKey: "k1" })
+T.bz = pageStack.push("$P/bazarr/BazarrPage.qml", { service: Services.get(T.bzId) })
+---
+expect(T.bz.badges && T.bz.badges.episodes === 2 && T.bz.issues.length === 1, "bazarr: wanted counts and issues")
+T.bz.open("BazarrWantedPage.qml", { kind: "episodes" })
+---
+T.bw = top()
+expect(T.bw.records.length === 2 && T.bw.title(T.bw.records[0]) === "The Expanse 1x03" && T.bw.total === 2, "bazarr wanted episodes")
+T.bw.search(T.bw.records[0])
+pageStack.pop()
+T.bz.open("BazarrWantedPage.qml", { kind: "movies" })
+---
+expect(top().records.length === 1 && top().title(top().records[0]) === "Arrival", "bazarr wanted movies")
+pageStack.pop()
+T.bz.open("BazarrHistoryPage.qml", { kind: "episodes" })
+---
+expect(top().records.length === 1, "bazarr history")
+pageStack.pop()
+T.bz.open("BazarrProvidersPage.qml", {})
+---
+expect(top().list.length === 1 && top().list[0].status === "TooManyRequests", "bazarr providers with trouble")
+pageStack.pop(); pageStack.pop()
+Services.remove(T.bzId)

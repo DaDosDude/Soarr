@@ -23,18 +23,32 @@ var types = {
     sabnzbd:     { label: "SABnzbd",     category: "download",  page: "download/SabnzbdPage.qml",
                    port: 8080, keyPage: "config/general/" },
     qbittorrent: { label: "qBittorrent", category: "download",  page: "download/QbittorrentPage.qml", port: 8080 },
-    prowlarr:    { label: "Prowlarr",    category: "indexer",   api: "/api/v1", page: "ServicePage.qml",
+    prowlarr:    { label: "Prowlarr",    category: "indexer",   api: "/api/v1", page: "prowlarr/ProwlarrPage.qml",
                    port: 9696, keyPage: "settings/general" },
-    bazarr:      { label: "Bazarr",      category: "subtitles", api: "/api",    page: "ServicePage.qml",
-                   port: 6767, keyPage: "settings/general" }
+    bazarr:      { label: "Bazarr",      category: "subtitles", api: "/api",    page: "bazarr/BazarrPage.qml",
+                   port: 6767, keyPage: "settings/general" },
+    // Other services: only opened, in the browser or inside Soarr (openIn); path: where their web page starts
+    plex:          { label: "Plex",           category: "other", port: 32400, path: "web/" },
+    jellyfin:      { label: "Jellyfin",       category: "other", port: 8096 },
+    emby:          { label: "Emby",           category: "other", port: 8096 },
+    overseerr:     { label: "Overseerr",      category: "other", port: 5055 },
+    jellyseerr:    { label: "Jellyseerr",     category: "other", port: 5055 },
+    tautulli:      { label: "Tautulli",       category: "other", port: 8181 },
+    homeassistant: { label: "Home Assistant", category: "other", port: 8123 },
+    portainer:     { label: "Portainer",      category: "other", port: 9443, https: true },
+    unraid:        { label: "Unraid",         category: "other", port: 80 },
+    synology:      { label: "Synology DSM",   category: "other", port: 5000 },
+    ugreen:        { label: "UGREEN NAS",     category: "other", port: 9999 },
+    web:           { label: "Other web page", category: "other", port: 8080 }
 }
 
-var categoryOrder = ["media", "download", "indexer", "subtitles"]
+var categoryOrder = ["media", "download", "indexer", "subtitles", "other"]
 var categoryLabels = {
     media: qsTr("Media"),
     download: qsTr("Downloaders"),
     indexer: qsTr("Indexers"),
-    subtitles: qsTr("Subtitles")
+    subtitles: qsTr("Subtitles"),
+    other: qsTr("Other services")
 }
 
 function info(type) { return types[type] || { label: type, category: "media", page: "ServicePage.qml" } }
@@ -44,6 +58,10 @@ function categoryIndex(type) { return categoryOrder.indexOf(info(type).category)
 function categoryLabel(type) { return categoryLabels[info(type).category] || "" }
 function isDownloader(type) { return info(type).category === "download" }
 function defaultPort(type) { return info(type).port || 80 }
+// Services Soarr only opens (no key, nothing managed): their web page in the browser or inside Soarr
+function isOther(type) { return info(type).category === "other" }
+// Where an other service's web page starts, after its address ("web/" for Plex)
+function webPath(type) { return info(type).path || "" }
 
 // Where to find the API key in the service's web UI (shown under the API key field)
 function keyHint(type) {
@@ -76,7 +94,9 @@ function hostOf(url) { return parseServer(url).host.toLowerCase() }
 function withDefaultPort(url, type) {
     var t = String(url || "").trim(), s = parseServer(t)
     if (!s.host || s.port || s.path.replace(/\/+$/, "") || /^https:\/\//i.test(t) || !defaultPort(type)) return t
-    return s.scheme + s.host + ":" + defaultPort(type)
+    // HTTPS-only services (Portainer): https unless http:// was typed
+    var scheme = info(type).https && !/^http:\/\//i.test(t) ? "https://" : s.scheme
+    return scheme + s.host + ":" + defaultPort(type)
 }
 
 // Services to save for a server: picks [{type, port}]. Name: the type's label, plus the host when that type
@@ -90,7 +110,9 @@ function serverServices(address, outside, insecure, picks, existing) {
         var name = typeLabel(p.type)
         if (names[name]) name += " (" + host + ")"
         names[name] = true
-        return { type: p.type, name: name, url: serverUrl(address, p.port), outside: String(outside || "").trim(),
+        var url = serverUrl(address, p.port)
+        if (info(p.type).https && !/^https?:\/\//i.test(String(address || "").trim())) url = url.replace(/^http:/, "https:")
+        return { type: p.type, name: name, url: url, outside: String(outside || "").trim(),
                  insecure: !!insecure, apiKey: "", username: "", password: "" }
     })
 }
@@ -210,7 +232,12 @@ function test(api, svc, cb) {
         })
         break
     default:
-        cb(false, qsTr("Unknown service type"))
+        if (!isOther(t)) return cb(false, qsTr("Unknown service type"))
+        // Other services: only whether something answers at that address (any HTTP answer, a login page too)
+        api.call(svc, "GET", "/" + webPath(t), null, function(ok, st, d, err) {
+            if (ok || st > 0) return cb(true, qsTr("Reachable"))
+            cb(false, err || qsTr("Not reachable"))
+        }, 10000)
     }
 }
 
@@ -281,6 +308,14 @@ function summary(api, svc, cbIn) {
         })
         break
     default:
+        // Other services: no status (Dos), only where a tap opens them; no request
+        if (isOther(t)) return cb(true, openLabel(svc), 0)
         cb(false, qsTr("Unknown service type"), 0)
     }
+}
+
+// "Opens in the browser" / "Opens in Soarr" (and whether logins are kept there)
+function openLabel(svc) {
+    if (svc.openIn !== "app") return qsTr("Opens in the browser")
+    return svc.keepLogins ? qsTr("Opens in Soarr, logins kept") : qsTr("Opens in Soarr, private")
 }

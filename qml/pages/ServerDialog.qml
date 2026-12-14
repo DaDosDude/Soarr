@@ -1,6 +1,7 @@
 import QtQuick 2.0
 import Sailfish.Silica 1.0
 import "../js/Logic.js" as Logic
+import "../components"
 
 // Add server: the address once, then tick the services that run on it (their usual port filled in, editable).
 // The page underneath saves them and opens each one's dialog for its API key or login (DashboardPage.addServer).
@@ -166,10 +167,17 @@ Dialog {
                 Column {
                     width: column.width
                     readonly property string type: modelData.type
+                    // The other services (only opened, nothing managed) under their own heading
+                    SectionHeader {
+                        visible: modelData.category === "other" && (index === 0 || dialog.types[index - 1].category !== "other")
+                        text: qsTr("Other services (opened, not managed)")
+                    }
                     readonly property bool on: dialog.picked[type] !== undefined
                     readonly property bool there: dialog.existing(type)
 
                     TextSwitch {
+                        id: tick
+                        width: parent.width - Theme.iconSizeSmallPlus - Theme.horizontalPageMargin - Theme.paddingMedium
                         text: modelData.label
                         automaticCheck: false
                         checked: parent.on
@@ -177,6 +185,12 @@ Dialog {
                                    : dialog.wasThere(parent.type) && !parent.on ? qsTr("Will be removed")
                                    : parent.on ? "" : qsTr("Port %1").arg(Logic.defaultPort(parent.type))
                         onClicked: if (!parent.there || parent.on) dialog.pick(parent.type, !parent.on)   // already there: untick only
+                        ServiceIcon {
+                            type: modelData.type
+                            size: Theme.iconSizeSmallPlus
+                            x: tick.width + Theme.paddingMedium
+                            y: (Theme.itemSizeSmall - height) / 2
+                        }
                     }
                     TextField {
                         visible: parent.on

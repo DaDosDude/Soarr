@@ -117,6 +117,20 @@ ApplicationWindow {
     }
     function openCalendar() { pageStack.push(Qt.resolvedUrl("pages/arr/CalendarPage.qml")) }
     function openWebUi(service) { Qt.openUrlExternally(Api.webUrl(service)) }
+    // Other services (Plex, Home Assistant, …): their web page in the browser or inside Soarr (service.openIn).
+    // A .local name or an outside address is tried first: only then does webUrl know where to go.
+    property bool openingOther: false
+    function openOther(service) {
+        var svc = Services.get(service.id).id ? Services.get(service.id) : service
+        function go() {
+            if (svc.openIn === "app") pageStack.push(Qt.resolvedUrl("pages/web/WebServicePage.qml"), { service: svc })
+            else Qt.openUrlExternally(Api.webUrl(svc) + Logic.webPath(svc.type))
+        }
+        if (Logic.hostOf(svc.url).slice(-6) !== ".local" && !svc.outside) return go()
+        if (openingOther) return
+        openingOther = true
+        Logic.test(Api, svc, function() { openingOther = false; go() })
+    }
     function openSettings() { pageStack.push(Qt.resolvedUrl("pages/SettingsPage.qml")) }
     function showDiscover() {
         goDiscover = true

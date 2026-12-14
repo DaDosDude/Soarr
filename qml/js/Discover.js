@@ -1,5 +1,6 @@
 .pragma library
 .import "Arr.js" as Arr
+.import "Format.js" as Format
 
 // Discover: what is trending, coming soon and top rated; titles already in the library are marked
 // (inLibrary + libraryItem) and open their page.
@@ -216,6 +217,17 @@ function lookupForAdd(api, svc, tmdbId, cb) {
         if (!d || !d.length)
             return cb(false, null, Arr.isSonarr(svc) ? qsTr("Sonarr doesn't know this series") : qsTr("Radarr doesn't know this movie"))
         cb(true, d[0], "")
+    })
+}
+
+// --- Recently downloaded: what the tab's own server imported lately (its history; no outside service).
+// cb(ok, items, hasMore, error); items open their library page (recent + libraryItem), badge: when ("Today").
+function recentItems(api, svc, cb) {
+    Arr.recentImports(api, svc, 20, function(list) {
+        cb(true, list.map(function(x) {
+            return { key: "r" + x.key, title: x.title || "", subtitle: x.subtitle || "", poster: x.poster || "",
+                     recent: true, libraryItem: x.library, inLibrary: false, badge: Format.relativeDate(x.date) }
+        }), false, "")
     })
 }
 

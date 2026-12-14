@@ -1,8 +1,7 @@
 # Roadmap
 
 Priority (Dos, 2026-12-03): **Sonarr, Radarr, NZBGet, qBittorrent**; SABnzbd pages since 2026-12-07 (forum
-request), Lidarr since 2026-12-09. Prowlarr and Bazarr keep their connection test and Dashboard status line
-(phase 1), nothing more for now: see "Later".
+request), Lidarr since 2026-12-09. Prowlarr and Bazarr: pages since 2026-12-14 (Dos, 2026-12-12: "should get some love").
 
 ## Dos's wish list (Notes app, 2026-12-06)
 Recorded, not planned yet. Dos: "first get the basics to work". Where an item fits an existing
@@ -19,7 +18,16 @@ phase it says so.
 - [x] `nas.local` over the VPN (WireGuard via the VPS): falls back to the outside address (`nas.internal`).
 
 **Wants, later phases:**
-- [ ] Service icons in front of the names (own icons, bundled; no fetching).
+- [x] "Recently downloaded" on Discover (Dos, 2026-12-13; built 2026-12-14): the first row of each tab is what the
+  tab's own server (Radarr, Sonarr, Lidarr, Chaptarr) imported lately, from its history like the cover; a tap opens the
+  library page (an album its artist, a book its author); hidden when empty. No outside service.
+- [x] Server information (Dos, 2026-12-11/14; nzb360's Server page as the example): a bar at the bottom of the
+  overview (the fullest disk's free space, number of issues); a tap opens it upwards: disk space per disk (the *arrs'
+  folders merged by disk, the downloaders' download disks), the *arrs' and Prowlarr's health messages, and the GB
+  downloaded per day over two weeks per downloader (NZBGet, SABnzbd, qBittorrent). Every 5 minutes while open.
+- [x] Service icons in front of the names (own icons, bundled; no fetching) (2026-12-14): dashboard-icons by Homarr
+  Labs (Apache-2.0, license next to them, credited on About and in the README), 128 px, on the overview, in the type
+  picker, in Add server and in each service page's header (`components/ServiceIcon.qml`).
 - [ ] nzb360-style home: Movies and Series tabs with popular titles, add to Radarr/Sonarr in one tap.
   Overlaps Phase 4 "Popular / discover". Privacy rule: lists come through Dos's own Radarr/Sonarr (import
   lists, e.g. an IMDb list configured there), never from IMDb/TMDB directly on the phone.
@@ -101,7 +109,7 @@ The core four work after phase 3; this makes Soarr pleasant for daily use.
 - [-] Trakt (anticipated / watching now): skipped by Dos 2026-12-06 (couldn't create the API app). TMDB only.
 - [x] Settings page (2026-12-06): start page (overview, Calendar, Discover or any service), online discovery,
   TMDB key. Welcome dialog on first start.
-- Manual search across all indexers: Prowlarr `GET /api/v1/search?query=&type=search|tvsearch|movie`
+- [x] Manual search across all indexers (2026-12-14, on the Prowlarr page): Prowlarr `GET /api/v1/search?query=&type=search|tvsearch|movie`
   → results with size/age/seeders/indexer → grab (`POST /api/v1/search`) to the download client.
   Needs Prowlarr configured; without it, Phase 2 interactive search covers per-item searching.
 - Poster disk cache (faster lists, less data), landscape layout
@@ -110,7 +118,11 @@ The core four work after phase 3; this makes Soarr pleasant for daily use.
 - [x] SABnzbd (2026-12-07): queue (pause/resume all or per item, move to top, delete, speed limit), history
   (failure reason, retry, delete), `.nzb` files from Sailfish and Android to SABnzbd (picker when NZBGet is
   there too). Tested against SABnzbd 5.1.3 in Docker; a forum user runs SAB and offered to test.
-- [ ] Wrap services Soarr doesn't support (as nzb360 does): own entries with name, address and icon.
+- [x] Wrap services Soarr doesn't support (as nzb360 does) (2026-12-14): "Other services" on the overview, picked
+  from a list (Plex, Jellyfin, Emby, Overseerr, Jellyseerr, Tautulli, Home Assistant, Portainer, Unraid, Synology,
+  UGREEN) or "Other web page", also in Add server. Per service: open in the browser or inside Soarr (Sailfish
+  WebView, exception in docs/DEVELOPMENT.md), and in Soarr "Remember logins" or private (nothing kept after closing). No
+  reachability status on the overview (Dos). Icons: with "service icons".
 - [ ] Unraid Connect (and Proxmox, which nzb360 is getting).
 
 ## Phase 5: nzb360 parity
@@ -154,6 +166,7 @@ Order: cheapest first (Dos, 2026-12-07).
 - Device testing, Harbour validator, decide Jolla Store vs OpenRepos/Chum; licence: GPLv3 or later (Dos, 2026-12-06; LICENSE, spec, README)
 
 ## Later (on request only)
-Status line + connection test exist; no feature pages planned. Dos rarely uses Prowlarr/Bazarr.
-- Prowlarr: indexer management (status, test, enable/disable); its search is in Phase 4
-- Bazarr: badges, wanted episodes/movies, search per language or all
+- [x] Prowlarr (2026-12-14, Dos asked 2026-12-12): indexers with status (failing until …, disabled), enable/disable,
+  test one or all, search across all indexers with grab (Prowlarr's download client), statistics, history.
+- [x] Bazarr (2026-12-14): wanted episodes/movies with the missing languages and search per series/movie or all,
+  history, providers with trouble (reset), its health issues on its page and in the server bar.

@@ -20,6 +20,10 @@ Dialog {
         return l
     }
     readonly property bool usesApiKey: currentType.auth === "apikey"
+    // Other services (Plex, Home Assistant, …): no key or login here, only where they open
+    readonly property bool other: currentType.auth === "none"
+    property string openIn: service.openIn === "app" ? "app" : "browser"
+    property bool keepLogins: !!service.keepLogins
     property bool testing: false
     property bool testOk: false
     property string testMessage: ""
@@ -62,7 +66,9 @@ Dialog {
             username: userField.text,
             password: passField.text,
             insecure: insecureSwitch.checked,
-            outside: outsideField.text.trim()
+            outside: outsideField.text.trim(),
+            openIn: other ? openIn : "browser",
+            keepLogins: other && openIn === "app" && keepLogins
         }
     }
 
@@ -96,6 +102,7 @@ Dialog {
                 id: typeButton
                 width: parent.width
                 label: qsTr("Type")
+                serviceIcons: true
                 enabled: !dialog.service.id         // fixed once saved
                 keys: dialog.typeKeys
                 labels: dialog.typeLabels
@@ -145,7 +152,7 @@ Dialog {
                 text: dialog.service.outside || ""
                 inputMethodHints: Qt.ImhUrlCharactersOnly | Qt.ImhNoPredictiveText | Qt.ImhNoAutoUppercase
                 EnterKey.iconSource: "image://theme/icon-m-enter-next"
-                EnterKey.onClicked: (dialog.usesApiKey ? apiKeyField : userField).focus = true
+                EnterKey.onClicked: (dialog.usesApiKey ? apiKeyField : dialog.other ? outsideField : userField).focus = true
             }
             Label {
                 x: Theme.horizontalPageMargin
@@ -179,8 +186,29 @@ Dialog {
                 color: Theme.secondaryHighlightColor
             }
             Item { width: 1; height: Theme.paddingMedium; visible: dialog.usesApiKey }
+            // Other services: where a tap on the overview opens them
+            ChoiceButton {
+                width: parent.width
+                visible: dialog.other
+                label: qsTr("Open in")
+                keys: ["browser", "app"]
+                labels: ({ browser: qsTr("Browser"), app: qsTr("Soarr") })
+                value: dialog.openIn
+                onPicked: dialog.openIn = key
+            }
+            TextSwitch {
+                visible: dialog.other && dialog.openIn === "app"
+                text: qsTr("Remember logins")
+                description: dialog.keepLogins ? qsTr("Cookies and site data are kept, so you stay logged in")
+                                               : qsTr("Private: history, cookies and logins are removed when the page closes")
+                checked: dialog.keepLogins
+                onCheckedChanged: dialog.keepLogins = checked
+            }
+            Item { width: 1; height: Theme.paddingMedium; visible: dialog.other }
+
             // Open the web UI to copy the key; back here, paste it (offered while the clipboard holds a key)
             Flow {
+                visible: !dialog.other
                 x: Theme.horizontalPageMargin
                 width: parent.width - 2 * Theme.horizontalPageMargin
                 spacing: Theme.paddingMedium
@@ -200,6 +228,7 @@ Dialog {
             TextField {
                 id: userField
                 width: parent.width
+                visible: !dialog.other
                 label: dialog.usesApiKey ? qsTr("Basic auth user (optional, proxy)") : qsTr("Username")
                 placeholderText: label
                 text: dialog.service.username || ""
@@ -211,6 +240,7 @@ Dialog {
             TextField {
                 id: passField
                 width: parent.width
+                visible: !dialog.other
                 label: dialog.usesApiKey ? qsTr("Basic auth password (optional)") : qsTr("Password")
                 placeholderText: label
                 text: dialog.service.password || ""
