@@ -142,6 +142,53 @@ expect(top().step === "1 of 3" && top().service.id === T.box3[0].id, "edit serve
 top().reject(); pageStack.pop()
 T.box3.forEach(function(s) { Services.remove(s.id) })
 ---
+// Other web pages: any number per server, each its name and port; edited and removed one by one
+T.wp = T.dash.openAddServer()
+---
+T.wp.addressText = "pi.lan"
+T.wp.pick("homeassistant", true)
+T.wp.addWebPage(); T.wp.addWebPage()
+---
+expect(T.wp.webPages.length === 2 && T.wp.webPages[0].port === "8080" && T.wp.webPages[1].port === "8081",
+       "web pages: two rows, free ports: " + JSON.stringify(T.wp.webPages))
+T.wp.setWebPage(0, "name", "Pi-hole"); T.wp.setWebPage(0, "port", "8081")
+---
+expect(T.wp.clash.indexOf("Pi-hole") >= 0 && !T.wp.canAccept, "web pages: same port twice is blocked: " + T.wp.clash)
+T.wp.setWebPage(0, "port", "80"); T.wp.setWebPage(1, "name", "Grafana")
+---
+expect(T.wp.canAccept && T.wp.collect().length === 3, "web pages: ready")
+T.wp.accept(); pageStack.pop()
+T.dash.status = 0; T.dash.status = 2
+---
+T.pi = T.onHost("pi.lan")
+T.piName = function(n) { return T.pi.filter(function(s) { return s.name === n })[0] }
+expect(T.pi.length === 3 && T.piName("Pi-hole").type === "web" && T.piName("Pi-hole").url === "http://pi.lan:80"
+       && T.piName("Grafana").url === "http://pi.lan:8081", "web pages saved: " + T.pi.map(function(s) { return s.name + "=" + s.url }).join(", "))
+while (top() !== T.dash) { top().reject(); pageStack.pop() }
+---
+T.we = T.dash.openEditServer("pi.lan")
+---
+expect(T.we.webPages.length === 2 && T.we.webPages.some(function(w) { return w.name === "Grafana" && w.port === "8081" && w.id }),
+       "web pages: edit fills them in: " + JSON.stringify(T.we.webPages))
+T.gi = T.we.webPages.map(function(w) { return w.name }).indexOf("Grafana")
+T.we.setWebPage(T.gi, "name", "Grafana 2"); T.we.setWebPage(T.gi, "port", "3000")
+T.we.removeWebPage(1 - T.gi)
+T.we.addWebPage(); T.we.setWebPage(1, "name", "Uptime")
+---
+expect(T.we.removing.length === 1 && T.we.removing[0].name === "Pi-hole", "web pages: the removed one is listed")
+T.findRemorse(T.dash).cancelNext = false
+T.we.accept(); pageStack.pop()
+T.dash.status = 0; T.dash.status = 2
+---
+void 0
+---
+T.pi = T.onHost("pi.lan")
+expect(T.pi.length === 3 && !T.piName("Pi-hole") && T.piName("Grafana 2").url === "http://pi.lan:3000"
+       && T.piName("Uptime") && T.piName("Uptime").type === "web",
+       "web pages edited: " + T.pi.map(function(s) { return s.name + "=" + s.url }).join(", "))
+while (top() !== T.dash) { top().reject(); pageStack.pop() }
+T.pi.forEach(function(s) { Services.remove(s.id) })
+---
 expect(Services.services.length === T.n, "test servers removed")
 T.sd = pageStack.push("$P/ServiceDialog.qml", { service: Services.get(T.son.id) })
 ---
@@ -437,9 +484,13 @@ pageStack.pop()
 T.wel = pageStack.push("$P/WelcomeDialog.qml")
 ---
 T.wel.online = true
+T.wel.webUiInApp = true; T.wel.webUiLogins = true
 T.wel.accept()
 expect(Services.onlineDiscover && Services.setupDone && app.goDiscover === app.discoverOn,
        "welcome: online discovery on, setup done; Discover next only if there is one")
+expect(Services.setting("webUiIn", "") === "app" && String(Services.setting("webUiLogins", false)) === "true",
+       "welcome: web interfaces inside Soarr, logins kept")
+Services.setSetting("webUiIn", "browser"); Services.setSetting("webUiLogins", false)
 expect(!app.goAddServer, "welcome: services there, no Add server after it")
 app.goAddServer = true
 T.dash.goOn()
@@ -1345,6 +1396,68 @@ pageStack.pop()
 Services.remove(T.haId)
 Services.remove(T.plexId)
 Services.remove(T.bId)
+---
+// A managed service's web interface: where it opens is one setting for all (Settings), not per service
+T.sonApp = Services.save({ type: "sonarr", name: "Sonarr in app", url: "http://127.0.0.1:8765", apiKey: "k1" })
+T.sd3 = pageStack.push("$P/ServiceDialog.qml", { service: Services.get(T.sonApp) })
+---
+expect(T.sd3.collect().webUi === "" && T.sd3.webUi === "settings", "Sonarr: web interface as in Settings by default")
+pageStack.pop()
+T.st = pageStack.push("$P/SettingsPage.qml")
+---
+expect(T.st.webUiIn === "browser" && !T.st.webUiLogins().visible, "settings: web interfaces open in the browser at first")
+T.st.webUiIn = "app"; Services.setSetting("webUiIn", "app")
+T.st.webUiLogins().checked = true
+---
+expect(T.st.webUiLogins().visible && String(Services.setting("webUiLogins", false)) === "true", "settings: Soarr, logins kept")
+pageStack.pop()
+---
+app.openWebUi(Services.get(T.sonApp))
+---
+void 0
+---
+expect(top().startUrl === "http://127.0.0.1:8765/" && top().service.keepLogins === true,
+       "Sonarr's web interface opens inside Soarr, logins kept: " + top().startUrl)
+pageStack.pop()
+// Its own setting goes first: browser for this one, though Settings says Soarr
+T.sd4 = pageStack.push("$P/ServiceDialog.qml", { service: Services.get(T.sonApp) })
+---
+T.sd4.webUi = "browser"
+T.c4 = T.sd4.collect()
+expect(T.c4.webUi === "browser" && T.c4.keepLogins === false, "Sonarr: own setting, browser")
+Services.save(T.c4)
+pageStack.pop()
+---
+expect(Services.get(T.sonApp).webUi === "browser", "Sonarr: own setting saved")
+// (not opened here: the browser would open on the test machine)
+T.sd5 = pageStack.push("$P/ServiceDialog.qml", { service: Services.get(T.sonApp) })
+---
+T.sd5.webUi = "app"; T.sd5.keepLogins = false
+Services.save(T.sd5.collect())
+pageStack.pop()
+---
+app.openWebUi(Services.get(T.sonApp))
+---
+void 0
+---
+expect(top().startUrl === "http://127.0.0.1:8765/" && top().service.keepLogins === false,
+       "Sonarr's own setting: inside Soarr, private, though Settings keeps logins")
+pageStack.pop()
+// Edit service's "Open web interface" (to copy the key) follows the same choice: the key page inside Soarr
+T.sd6 = pageStack.push("$P/ServiceDialog.qml", { service: Services.get(T.sonApp) })
+---
+T.sd6.openWeb()
+---
+void 0
+---
+expect(top().startUrl === "http://127.0.0.1:8765/settings/general" && top().service.keepLogins === false,
+       "Edit service: the API-key page opens inside Soarr: " + top().startUrl)
+pageStack.pop()
+---
+expect(top() === T.sd6, "back from the key page: the edit screen again")
+pageStack.pop()
+Services.setSetting("webUiIn", "browser"); Services.setSetting("webUiLogins", false)
+Services.remove(T.sonApp)
 ---
 // --- Service icons: every type has one that loads (bundled PNG; "web" uses the theme's icon, not checked here)
 T.icons = Services.serviceTypes.filter(function(t) { return t.type !== "web" }).map(function(t) {

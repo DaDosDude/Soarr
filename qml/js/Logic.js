@@ -60,6 +60,8 @@ function isDownloader(type) { return info(type).category === "download" }
 function defaultPort(type) { return info(type).port || 80 }
 // Services Soarr only opens (no key, nothing managed): their web page in the browser or inside Soarr
 function isOther(type) { return info(type).category === "other" }
+// "Other web page": any number per server, each with its own name and port (the others: one of each type)
+function isWebPage(type) { return type === "web" }
 // Where an other service's web page starts, after its address ("web/" for Plex)
 function webPath(type) { return info(type).path || "" }
 
@@ -99,15 +101,15 @@ function withDefaultPort(url, type) {
     return scheme + s.host + ":" + defaultPort(type)
 }
 
-// Services to save for a server: picks [{type, port}]. Name: the type's label, plus the host when that type
-// is already there under its plain label (two Sonarrs). [{type, name, url, outside, insecure}]
+// Services to save for a server: picks [{type, port, name}] (name: web pages only). Name: the one given, else the
+// type's label; plus the host when that name is already taken (two Sonarrs). [{type, name, url, outside, insecure}]
 function serverServices(address, outside, insecure, picks, existing) {
     var host = parseServer(address).host
     if (!host) return []
     var names = {}
     ;(existing || []).forEach(function(s) { names[s.name] = true })
     return (picks || []).map(function(p) {
-        var name = typeLabel(p.type)
+        var name = String(p.name || "").trim() || typeLabel(p.type)
         if (names[name]) name += " (" + host + ")"
         names[name] = true
         var url = serverUrl(address, p.port)
@@ -125,20 +127,24 @@ function onHost(services, host) {
     return (services || []).filter(function(s) { return !!h && hostOf(s.url) === h })
 }
 
-// What the server dialog shows for a host: {address (scheme + host), outside, insecure, picked: type -> port}.
+// What the server dialog shows for a host: {address (scheme + host), outside, insecure, picked: type -> port,
+// webPages: [{id, name, port}] (every "Other web page" on it, each kept apart)}.
 // The first service of each type gives its port ("" when its URL has none, e.g. behind a reverse proxy); the
 // outside address and certificate setting come from the first service that has one. Kept as the dialog's
 // starting point: serverPlan only changes what the user changed.
 function serverState(services, host) {
     var list = onHost(services, host)
     if (!list.length) return null
-    var first = parseServer(list[0].url), picked = {}, outside = "", insecure = false
+    var first = parseServer(list[0].url), picked = {}, webPages = [], outside = "", insecure = false
     list.forEach(function(s) {
-        if (picked[s.type] === undefined) { var p = parseServer(s.url).port; picked[s.type] = p ? String(p) : "" }
+        var p = parseServer(s.url).port
+        if (isWebPage(s.type)) webPages.push({ id: s.id, name: s.name, port: p ? String(p) : "" })
+        else if (picked[s.type] === undefined) picked[s.type] = p ? String(p) : ""
         if (!outside && s.outside) outside = s.outside
         insecure = insecure || !!s.insecure
     })
-    return { address: first.scheme + first.host, outside: outside, insecure: insecure, picked: picked }
+    return { address: first.scheme + first.host, outside: outside, insecure: insecure, picked: picked,
+             webPages: webPages }
 }
 
 // Saving the edited server: {update: [service maps to save], add: [new ones, as serverServices], remove: [ids],
@@ -147,6 +153,8 @@ function serverState(services, host) {
 // address and certificate setting change only when the user changed them (initial: serverState), else each
 // service keeps its own. More of one type on the host (two Sonarrs): the first takes the port, the others keep
 // theirs. Unticked types: all of them on that host go. Ticked types that weren't there: added.
+// Web pages (picks with type "web") go by id instead: one with an id updates that page (port and name), one
+// without is added, a saved one whose id isn't in picks goes.
 function serverPlan(oldHost, address, outside, insecure, picks, services, initial) {
     var s = parseServer(address), out = { update: [], add: [], remove: [], keep: [] }
     if (!s.host) return out
@@ -154,21 +162,26 @@ function serverPlan(oldHost, address, outside, insecure, picks, services, initia
     var schemeChanged = !initial || parseServer(initial.address).scheme !== s.scheme
     var outsideChanged = !initial || newOutside !== String(initial.outside || "")
     var insecureChanged = !initial || !!insecure !== !!initial.insecure
-    var port = {}, seen = {}
-    ;(picks || []).forEach(function(p) { port[p.type] = p.port })
+    var port = {}, seen = {}, web = {}
+    ;(picks || []).forEach(function(p) {
+        if (isWebPage(p.type)) { if (p.id) web[p.id] = p }
+        else port[p.type] = p.port
+    })
     onHost(services, oldHost).forEach(function(svc) {
-        var u = parseServer(svc.url)
-        var p = port[svc.type] === undefined || seen[svc.type] ? u.port : port[svc.type]
+        var u = parseServer(svc.url), wp = isWebPage(svc.type) ? web[svc.id] : null
+        var p = isWebPage(svc.type) ? (wp ? wp.port : u.port)
+              : port[svc.type] === undefined || seen[svc.type] ? u.port : port[svc.type]
         var c = {}
         for (var k in svc) c[k] = svc[k]
         c.url = (schemeChanged ? s.scheme : u.scheme) + s.host + (p ? ":" + p : "") + u.path
         c.outside = outsideChanged ? newOutside : (svc.outside || "")
         c.insecure = insecureChanged ? !!insecure : !!svc.insecure
-        if (port[svc.type] === undefined) { out.remove.push(svc.id); out.keep.push(c); return }
+        if (isWebPage(svc.type) ? !wp : port[svc.type] === undefined) { out.remove.push(svc.id); out.keep.push(c); return }
+        if (wp && String(wp.name || "").trim()) c.name = String(wp.name).trim()
         seen[svc.type] = true
         out.update.push(c)
     })
-    var fresh = (picks || []).filter(function(p) { return !seen[p.type] })
+    var fresh = (picks || []).filter(function(p) { return isWebPage(p.type) ? !p.id : !seen[p.type] })
     out.add = serverServices(address, newOutside, insecure, fresh, services)
     return out
 }
@@ -179,7 +192,7 @@ function portClash(picks) {
     ;(picks || []).forEach(function(p) {
         if (!p.port) return                   // no port (kept as before: behind a reverse proxy, told apart by path)
         if (by[p.port] && clash.indexOf(p.port) < 0) clash.push(p.port)
-        by[p.port] = (by[p.port] || []).concat([typeLabel(p.type)])
+        by[p.port] = (by[p.port] || []).concat([String(p.name || "").trim() || typeLabel(p.type)])
     })
     return clash.map(function(port) { return by[port].join(" / ") + ": " + port }).join(", ")
 }

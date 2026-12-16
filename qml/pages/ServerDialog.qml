@@ -7,6 +7,7 @@ import "../components"
 // The page underneath saves them and opens each one's dialog for its API key or login (DashboardPage.addServer).
 // Edit server (editHost set): the same, filled in from the services on that host; the page underneath applies
 // plan() (new address for all of them, new ticks added, unticked ones removed after a countdown).
+// "Other web page" isn't a tick: any number of them, each with its name and port ("Add a web page").
 Dialog {
     id: dialog
     allowedOrientations: Orientation.All
@@ -18,20 +19,42 @@ Dialog {
     function portless(type) { return !!initial && initial.picked[type] === "" }
 
     readonly property var types: Services.serviceTypes
+    readonly property var tickTypes: types.filter(function(t) { return !Logic.isWebPage(t.type) })
+    // The web pages: [{id (saved ones, when editing), name, port (text), portless (had no port before)}]
+    property var webPages: []
+    function addWebPage() {
+        var used = picks.map(function(p) { return p.port }), port = Logic.defaultPort("web")
+        while (used.indexOf(port) >= 0) port++
+        webPages = webPages.concat([{ id: "", name: "", port: String(port), portless: false }])
+    }
+    function setWebPage(i, field, value) {
+        var c = webPages.slice(), e = {}
+        for (var k in c[i]) e[k] = c[i][k]
+        e[field] = value
+        c[i] = e
+        webPages = c
+    }
+    function removeWebPage(i) { var c = webPages.slice(); c.splice(i, 1); webPages = c }
     readonly property string host: Logic.parseServer(addressField.text).host
     readonly property bool https: Logic.parseServer(addressField.text).scheme === "https://"
     property var picked: ({})                 // type -> port (string), for the ticked ones
     readonly property var picks: {
         var out = []
-        types.forEach(function(t) {
+        tickTypes.forEach(function(t) {
             if (picked[t.type] !== undefined) out.push({ type: t.type, port: Number(picked[t.type]) || 0 })
+        })
+        webPages.forEach(function(w) {
+            out.push({ type: "web", port: Number(w.port) || 0, name: w.name, id: w.id, portless: w.portless && w.port === "" })
         })
         return out
     }
     readonly property string clash: Logic.portClash(picks)
     readonly property bool portsOk: picks.every(function(p) {
+        if (Logic.isWebPage(p.type)) return (p.port > 0 && p.port < 65536) || !!p.portless
         return (p.port > 0 && p.port < 65536) || (p.port === 0 && portless(p.type) && picked[p.type] === "")
     })
+    // New in this dialog (its API key/login dialog follows): a tick that wasn't there, a web page without id
+    function isNew(p) { return Logic.isWebPage(p.type) ? !p.id : !wasThere(p.type) }
 
     property alias addressText: addressField.text
     property alias outsideText: outsideField.text
@@ -54,6 +77,7 @@ Dialog {
     // moves to another server that already has one (the services being edited don't count).
     function existing(type) {
         var h = host.toLowerCase()
+        if (Logic.isWebPage(type)) return false      // any number of web pages
         if (!h || (editing && h === editHost.toLowerCase())) return false
         return Services.services.some(function(s) {
             var sh = Logic.hostOf(s.url)
@@ -81,6 +105,7 @@ Dialog {
         return p
     }
     readonly property var removing: Logic.onHost(Services.services, editHost).filter(function(s) {
+        if (Logic.isWebPage(s.type)) return !webPages.some(function(w) { return w.id === s.id })
         return picked[s.type] === undefined
     })
 
@@ -94,6 +119,7 @@ Dialog {
         outsideSwitch.checked = st.outside.length > 0
         insecureSwitch.checked = st.insecure
         picked = st.picked
+        webPages = st.webPages.map(function(w) { return { id: w.id, name: w.name, port: w.port, portless: w.port === "" } })
     }
 
     // A ticked type the server already has would become a second copy of it (adding, or editing onto another server)
@@ -111,7 +137,7 @@ Dialog {
 
             DialogHeader {
                 title: dialog.editing ? qsTr("Edit server") : qsTr("Add server")
-                acceptText: dialog.editing && !dialog.reviewKeys && !dialog.picks.some(function(p) { return !dialog.wasThere(p.type) })
+                acceptText: dialog.editing && !dialog.reviewKeys && !dialog.picks.some(function(p) { return dialog.isNew(p) })
                             ? qsTr("Save") : qsTr("Next")
             }
 
@@ -163,13 +189,13 @@ Dialog {
             SectionHeader { text: qsTr("Services on this server") }
 
             Repeater {
-                model: dialog.types
+                model: dialog.tickTypes
                 Column {
                     width: column.width
                     readonly property string type: modelData.type
                     // The other services (only opened, nothing managed) under their own heading
                     SectionHeader {
-                        visible: modelData.category === "other" && (index === 0 || dialog.types[index - 1].category !== "other")
+                        visible: modelData.category === "other" && (index === 0 || dialog.tickTypes[index - 1].category !== "other")
                         text: qsTr("Other services (opened, not managed)")
                     }
                     readonly property bool on: dialog.picked[type] !== undefined
@@ -204,6 +230,70 @@ Dialog {
                         EnterKey.iconSource: "image://theme/icon-m-enter-close"
                         EnterKey.onClicked: focus = false
                     }
+                }
+            }
+
+            // Other web pages: as many as needed, each a name and a port
+            Repeater {
+                id: webRepeater
+                model: dialog.webPages.length
+                Item {
+                    width: column.width
+                    height: Math.max(nameField.height, portField.height)
+                    readonly property var entry: dialog.webPages[index]
+                    TextField {
+                        id: nameField
+                        width: parent.width * 0.55
+                        label: qsTr("Web page")
+                        placeholderText: qsTr("Name, e.g. Pi-hole")
+                        text: parent.entry ? parent.entry.name : ""
+                        onTextChanged: if (parent.entry && text !== parent.entry.name) dialog.setWebPage(index, "name", text)
+                        EnterKey.iconSource: "image://theme/icon-m-enter-next"
+                        EnterKey.onClicked: portField.focus = true
+                    }
+                    TextField {
+                        id: portField
+                        x: nameField.width
+                        width: parent.width - nameField.width - removeButton.width - Theme.horizontalPageMargin
+                        textLeftMargin: 0
+                        label: parent.entry && parent.entry.portless && !text ? qsTr("No port") : qsTr("Port")
+                        placeholderText: qsTr("Port")
+                        text: parent.entry ? parent.entry.port : ""
+                        inputMethodHints: Qt.ImhDigitsOnly
+                        onTextChanged: if (parent.entry && text !== parent.entry.port) dialog.setWebPage(index, "port", text)
+                        EnterKey.iconSource: "image://theme/icon-m-enter-close"
+                        EnterKey.onClicked: focus = false
+                    }
+                    IconButton {
+                        id: removeButton
+                        x: parent.width - width - Theme.horizontalPageMargin + Theme.paddingMedium
+                        y: (Theme.itemSizeSmall - height) / 2
+                        icon.source: "image://theme/icon-m-remove"
+                        onClicked: dialog.removeWebPage(index)
+                    }
+                }
+            }
+            BackgroundItem {
+                id: addWebButton
+                width: column.width
+                height: Theme.itemSizeSmall
+                onClicked: dialog.addWebPage()
+                ServiceIcon {
+                    id: webIcon
+                    type: "web"
+                    size: Theme.iconSizeSmallPlus
+                    x: Theme.horizontalPageMargin
+                    anchors.verticalCenter: parent.verticalCenter
+                }
+                Label {
+                    anchors {
+                        left: webIcon.right; leftMargin: Theme.paddingMedium
+                        right: parent.right; rightMargin: Theme.horizontalPageMargin
+                        verticalCenter: parent.verticalCenter
+                    }
+                    text: dialog.webPages.length ? qsTr("Add another web page") : qsTr("Add a web page")
+                    color: addWebButton.highlighted ? Theme.highlightColor : Theme.primaryColor
+                    truncationMode: TruncationMode.Fade
                 }
             }
 

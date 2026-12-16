@@ -24,6 +24,9 @@ Dialog {
     readonly property bool other: currentType.auth === "none"
     property string openIn: service.openIn === "app" ? "app" : "browser"
     property bool keepLogins: !!service.keepLogins
+    // The others: where "Open web interface" opens this one ("settings": as set in Settings for all)
+    property string webUi: service.webUi === "app" || service.webUi === "browser" ? service.webUi : "settings"
+    readonly property bool inApp: other ? openIn === "app" : webUi === "app"
     property bool testing: false
     property bool testOk: false
     property string testMessage: ""
@@ -36,18 +39,33 @@ Dialog {
         return 0
     }
 
-    // The service's web UI in the browser, on the page with the API key; to copy it and paste it here.
+    // Where its web interface opens, as chosen here (not saved yet), else as in Settings
+    function webUiInApp() {
+        if (webUi === "app" || webUi === "browser") return webUi === "app"
+        return Services.setting("webUiIn", "browser") === "app"
+    }
+    function webUiLogins() {
+        return webUi === "app" ? keepLogins : String(Services.setting("webUiLogins", false)) === "true"
+    }
+
+    // The service's web UI on the page with the API key, in the browser or inside Soarr (as its web interface
+    // opens); to copy the key and paste it here (back from the in-app page lands here again).
     // A .local name is looked up first (the browser can't), by a quick request to the service.
     function openWeb() {
         var svc = collect()
         if (!svc.url) { urlField.forceActiveFocus(); return }
         var path = Logic.info(svc.type).keyPage || ""
-        if (Logic.hostOf(svc.url).slice(-6) !== ".local") return Qt.openUrlExternally(Api.webUrl(svc) + path)
+        var go = function() {
+            if (!webUiInApp()) return Qt.openUrlExternally(Api.webUrl(svc) + path)
+            svc.keepLogins = webUiLogins()
+            pageStack.push(Qt.resolvedUrl("web/WebServicePage.qml"), { service: svc, path: path })
+        }
+        if (Logic.hostOf(svc.url).slice(-6) !== ".local") return go()
         opening = true
         Logic.test(Api, svc, function() {
             if (typeof dialog === "undefined" || !dialog) return
             opening = false
-            Qt.openUrlExternally(Api.webUrl(svc) + path)
+            go()
         })
     }
     property bool opening: false
@@ -68,7 +86,8 @@ Dialog {
             insecure: insecureSwitch.checked,
             outside: outsideField.text.trim(),
             openIn: other ? openIn : "browser",
-            keepLogins: other && openIn === "app" && keepLogins
+            webUi: other || webUi === "settings" ? "" : webUi,
+            keepLogins: inApp && keepLogins
         }
     }
 
@@ -196,15 +215,28 @@ Dialog {
                 value: dialog.openIn
                 onPicked: dialog.openIn = key
             }
+            // The others: where their web interface opens; by default as in Settings
+            ChoiceButton {
+                id: webUiButton
+                width: parent.width
+                visible: !dialog.other
+                label: qsTr("Open web interface in")
+                keys: ["settings", "browser", "app"]
+                labels: ({ settings: Services.setting("webUiIn", "browser") === "app" ? qsTr("As in Settings (Soarr)")
+                                                                                     : qsTr("As in Settings (browser)"),
+                           browser: qsTr("Browser"), app: qsTr("Soarr") })
+                value: dialog.webUi
+                onPicked: dialog.webUi = key
+            }
             TextSwitch {
-                visible: dialog.other && dialog.openIn === "app"
+                visible: dialog.inApp
                 text: qsTr("Remember logins")
                 description: dialog.keepLogins ? qsTr("Cookies and site data are kept, so you stay logged in")
                                                : qsTr("Private: history, cookies and logins are removed when the page closes")
                 checked: dialog.keepLogins
                 onCheckedChanged: dialog.keepLogins = checked
             }
-            Item { width: 1; height: Theme.paddingMedium; visible: dialog.other }
+            Item { width: 1; height: Theme.paddingMedium }
 
             // Open the web UI to copy the key; back here, paste it (offered while the clipboard holds a key)
             Flow {

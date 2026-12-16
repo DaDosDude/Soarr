@@ -26,17 +26,17 @@ when you switch them on).
   then each one's API key or login (with a button that opens its web interface on the key page)
 - Edit server: change a whole server at once (address, outside address, add or remove services)
 - NZBGet, SABnzbd and qBittorrent: queue, history, speed limits, add magnet links, `.torrent` and `.nzb` files
-- Open each service's own web interface from the app
+- Open each service's own web interface, in the browser or inside Soarr
 - Other services Soarr doesn't manage (Plex, Jellyfin, Emby, Overseerr, Jellyseerr, Tautulli, Home Assistant,
-  Portainer, Unraid, Synology, UGREEN or any web page) on the overview: a tap opens them in the browser or inside
-  Soarr, with or without remembering logins (private: nothing kept after closing)
+  Portainer, Unraid, Synology, UGREEN or any number of web pages) on the overview: a tap opens them in the browser
+  or inside Soarr, with or without remembering logins (private: nothing kept after closing)
 - `.local` names over mDNS, and an outside address per server for when you are away (VPN); switching between
   Wi-Fi, mobile data and VPN is picked up by itself
 - API keys and passwords stored encrypted
 
 ## Status
 
-Version 0.5.0. Built for Sailfish OS 5.1 and later (aarch64); tested on a Jolla Phone 2026 with Sailfish OS
+Version 0.5.1. Built for Sailfish OS 5.1 and later (aarch64); tested on a Jolla Phone 2026 with Sailfish OS
 5.2. Passes the Harbour validator but is not in the Jolla Store yet.
 
 | Service | State |

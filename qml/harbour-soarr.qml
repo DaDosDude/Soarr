@@ -116,12 +116,22 @@ ApplicationWindow {
         else pageStack.pop(dashboardPage)                                       // it goes on once active
     }
     function openCalendar() { pageStack.push(Qt.resolvedUrl("pages/arr/CalendarPage.qml")) }
-    function openWebUi(service) { Qt.openUrlExternally(Api.webUrl(service)) }
+    // A managed service's web interface (its page's "Open web interface"): in the browser or inside Soarr, as set
+    // for that service (webUi), else as set for all of them in Settings or at first start (webUiIn, webUiLogins)
+    function openWebUi(service) {
+        var svc = Services.get(service.id).id ? Services.get(service.id) : service
+        if (svc.webUi === "app" || svc.webUi === "browser")
+            return openOther(svc, { openIn: svc.webUi, keepLogins: svc.webUi === "app" && !!svc.keepLogins })
+        openOther(svc, { openIn: Services.setting("webUiIn", "browser") === "app" ? "app" : "browser",
+                         keepLogins: String(Services.setting("webUiLogins", false)) === "true" })
+    }
     // Other services (Plex, Home Assistant, …): their web page in the browser or inside Soarr (service.openIn).
     // A .local name or an outside address is tried first: only then does webUrl know where to go.
     property bool openingOther: false
-    function openOther(service) {
+    // how: {openIn, keepLogins} in place of the service's own (openWebUi)
+    function openOther(service, how) {
         var svc = Services.get(service.id).id ? Services.get(service.id) : service
+        if (how) { svc.openIn = how.openIn; svc.keepLogins = how.keepLogins }
         function go() {
             if (svc.openIn === "app") pageStack.push(Qt.resolvedUrl("pages/web/WebServicePage.qml"), { service: svc })
             else Qt.openUrlExternally(Api.webUrl(svc) + Logic.webPath(svc.type))

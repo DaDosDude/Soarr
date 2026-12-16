@@ -18,6 +18,11 @@ phase it says so.
 - [x] `nas.local` over the VPN (WireGuard via the VPS): falls back to the outside address (`nas.internal`).
 
 **Wants, later phases:**
+- [x] Several "Other web page" entries per server, each with its name and port (Dos, 2026-12-14; built 2026-12-16 for
+  0.5.1): "Add a web page" in Add/Edit server.
+- [x] A managed service's web interface inside Soarr (Dos, 2026-12-15; built 2026-12-16 for 0.5.1): one setting for
+  all of them (Dos: in Settings and at first start), "Open web interfaces in" Browser or Soarr, with "Remember logins";
+  per service it can differ (Edit service: "As in Settings" by default, Browser or Soarr).
 - [x] "Recently downloaded" on Discover (Dos, 2026-12-13; built 2026-12-14): the first row of each tab is what the
   tab's own server (Radarr, Sonarr, Lidarr, Chaptarr) imported lately, from its history like the cover; a tap opens the
   library page (an album its artist, a book its author); hidden when empty. No outside service.

@@ -141,6 +141,9 @@ QString ServiceManager::save(const QVariantMap &in)
     m.insert(QStringLiteral("openIn"), in.value(QStringLiteral("openIn")).toString() == QLatin1String("app")
                                        ? QStringLiteral("app") : QStringLiteral("browser"));
     m.insert(QStringLiteral("keepLogins"), in.value(QStringLiteral("keepLogins")).toBool());
+    // Managed services: where "Open web interface" opens them: "" as in Settings (webUiIn), "browser" or "app"
+    const QString webUi = in.value(QStringLiteral("webUi")).toString();
+    m.insert(QStringLiteral("webUi"), webUi == QLatin1String("app") || webUi == QLatin1String("browser") ? webUi : QString());
     // A secret that couldn't be decrypted at load is kept as its cipher until a new one is entered; saving the
     // service for something else (e.g. Edit server changing its address) must not throw it away.
     if (!m.value(QStringLiteral("apiKey")).toString().isEmpty())
@@ -221,6 +224,7 @@ void ServiceManager::load()
         m.insert(QStringLiteral("outside"), s.value(QStringLiteral("outside")).toString());
         m.insert(QStringLiteral("openIn"), s.value(QStringLiteral("openIn"), QStringLiteral("browser")).toString());
         m.insert(QStringLiteral("keepLogins"), s.value(QStringLiteral("keepLogins"), false).toBool());
+        m.insert(QStringLiteral("webUi"), s.value(QStringLiteral("webUi")).toString());
         for (const char *field : {"apiKey", "password"}) {
             const QString key = QLatin1String(field);
             const QString cipher = s.value(key).toString();
@@ -259,6 +263,7 @@ void ServiceManager::persist() const
         s.setValue(QStringLiteral("outside"), m.value(QStringLiteral("outside")));
         s.setValue(QStringLiteral("openIn"), m.value(QStringLiteral("openIn")));
         s.setValue(QStringLiteral("keepLogins"), m.value(QStringLiteral("keepLogins")));
+        s.setValue(QStringLiteral("webUi"), m.value(QStringLiteral("webUi")));
         for (const char *field : {"apiKey", "password"}) {
             const QString key = QLatin1String(field);
             const QString keep = m_keepCipher.value(id + QLatin1Char('/') + key);

@@ -96,6 +96,9 @@ and switches access back on. Tests: `SOARR_NET_FAKE` (a file stands for the phon
   (new host and port; scheme, outside address and certificate setting only where the user changed them), new
   services, and removals (after a `RemorsePopup`; cancelled: they stay, with the new address). A type the new host
   already has blocks saving. "Go through the API keys" opens every service's dialog afterwards.
+- "Other web page" is no tick: any number per server ("Add a web page"), each with a name and a port
+  (`ServerDialog.webPages`, picks with type `web`, `name` and, when editing, the saved `id`). `serverState` lists
+  them in `webPages`; `serverPlan` matches them by id (update name and port, no id: added, missing: removed).
 - Add single service: `ServiceDialog` alone; a bare address gets the type's usual port (`Logic.withDefaultPort`).
 
 `imageUrl()` builds poster URLs on the outside address while away. The outside host also counts for `insecure`.
@@ -167,8 +170,13 @@ A new type ripples through more than its own pages (Dos, 2026-12-11: "the waterf
 - Types with category `"other"` and auth `"none"` (`ServiceManager::serviceTypes`, `Logic.types`: Plex, Jellyfin,
   Emby, Overseerr, Jellyseerr, Tautulli, Home Assistant, Portainer, Unraid, Synology, UGREEN, "Other web page").
   `Logic.isOther`, `Logic.webPath` (Plex starts at `web/`), Portainer defaults to `https://` (`info.https`).
-- Stored per service: `openIn` ("browser" | "app") and `keepLogins`. `ServiceDialog` shows those instead of key
-  and login fields. The overview shows no status for them (Dos), only where they open (`Logic.openLabel`,
+- Stored per other service: `openIn` ("browser" | "app") and `keepLogins`; `ServiceDialog` shows them instead of key
+  and login fields. Managed services' web interfaces (their pages' "Open web interface", `app.openWebUi`): the
+  service's own `webUi` ("browser" | "app", with its `keepLogins`) if set in `ServiceDialog`, else the app setting
+  `webUiIn` and `webUiLogins` (Settings → Web interfaces, and the first-start dialog); passed to
+  `app.openOther(service, how)`. `webUi` is a field of its own: 0.5.0 saved `openIn` "browser" for every service.
+  `ServiceDialog.openWeb` (the API-key page, to copy the key) follows the same choice, including an unsaved change
+  in the dialog: inside Soarr it pushes `WebServicePage` with `path` (the type's `keyPage`) over the dialog. The overview shows no status for them (Dos), only where they open (`Logic.openLabel`,
   `Logic.summary` without a request); `Logic.test` only checks that something answers.
 - A tap: `app.openOther` → the browser (`Api.webUrl` + `webPath`) or `pages/web/WebServicePage.qml`. A `.local`
   name or an outside address is tried first (`Logic.test`), so `webUrl` knows the route.

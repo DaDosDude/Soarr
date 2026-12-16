@@ -529,6 +529,27 @@ Item {
       })
     })
     // editqueue false (NZBGet refused, e.g. an unknown id) must not count as done
+    run("web pages", function(f) {
+      var out = []
+      var add = Logic.serverServices("pi.lan", "", false, [{type: "web", port: 80, name: " Pi-hole "}, {type: "web", port: 81, name: ""},
+                                                          {type: "web", port: 82, name: ""}], [])
+      out.push("add=" + add.map(function(s) { return s.name + "@" + s.url }).join(","))
+      var saved = [{id: "a", type: "web", name: "Pi-hole", url: "http://pi.lan:80"}, {id: "b", type: "web", name: "Grafana", url: "http://pi.lan:3000"},
+                   {id: "c", type: "jellyfin", name: "Jellyfin", url: "http://pi.lan:8096"}]
+      var st = Logic.serverState(saved, "pi.lan")
+      out.push("state=" + st.webPages.map(function(w) { return w.id + ":" + w.name + ":" + w.port }).join(",") + "/" + JSON.stringify(st.picked))
+      var plan = Logic.serverPlan("pi.lan", "pi.lan", "", false,
+          [{type: "jellyfin", port: 8096}, {type: "web", id: "b", name: "Grafana 2", port: 3001}, {type: "web", id: "", name: "Uptime", port: 3002}],
+          saved, st)
+      out.push("plan=" + plan.update.map(function(s) { return s.id + ":" + s.name + "@" + s.url }).join(",") + " -" + plan.remove.join(",")
+               + " +" + plan.add.map(function(s) { return s.name + "@" + s.url }).join(","))
+      out.push("clash=" + Logic.portClash([{type: "web", port: 80, name: "Pi-hole"}, {type: "unraid", port: 80}]))
+      var got = out.join(" | ")
+      f(got.indexOf("add=Pi-hole@http://pi.lan:80,Other web page@http://pi.lan:81,Other web page (pi.lan)@http://pi.lan:82") >= 0
+        && got.indexOf("state=a:Pi-hole:80,b:Grafana:3000/{\"jellyfin\":\"8096\"}") >= 0
+        && got.indexOf("plan=b:Grafana 2@http://pi.lan:3001,c:Jellyfin@http://pi.lan:8096 -a +Uptime@http://pi.lan:3002") >= 0
+        && got.indexOf("clash=Pi-hole / Unraid: 80") >= 0, got)
+    })
     run("logic edit server", function(f) {
       var svcs = [{id: "a", type: "sonarr", name: "Sonarr", url: "http://NAS.local:8989/sonarr", outside: "", insecure: false},
                   {id: "b", type: "radarr", name: "Radarr", url: "http://nas.local:7878", outside: "vpn.host", insecure: false},

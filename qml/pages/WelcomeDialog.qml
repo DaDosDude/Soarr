@@ -2,19 +2,24 @@ import QtQuick 2.0
 import Sailfish.Silica 1.0
 
 // First start: what Soarr talks to, and whether Discover may use TMDB (movies, series), ListenBrainz (music) and
-// Open Library (books). Asked once; all off unless switched on; changeable later in Settings.
+// Open Library (books); and where the services' web interfaces open. Asked once; all off unless switched on;
+// changeable later in Settings.
 Dialog {
     id: dialog
     allowedOrientations: Orientation.All
     property alias online: onlineSwitch.checked
     property alias music: musicSwitch.checked
     property alias books: booksSwitch.checked
+    property alias webUiInApp: webUiSwitch.checked
+    property alias webUiLogins: webUiLoginsSwitch.checked
 
     // Discover on: it is the start page, so go there once the dialog is gone (app.goDiscover)
     onAccepted: {
         Services.onlineDiscover = online
         Services.onlineMusic = music
         Services.onlineBooks = books
+        Services.setSetting("webUiIn", webUiInApp ? "app" : "browser")
+        Services.setSetting("webUiLogins", webUiInApp && webUiLogins)
         Services.setupDone = true
         app.goDiscover = app.discoverOn         // only when there is something to show (a matching service)
         app.goAddServer = !Services.services.length
@@ -73,6 +78,19 @@ Dialog {
                 text: qsTr("Discover books online (Open Library)")
                 description: qsTr("Books and their covers from Open Library (openlibrary.org, no account needed), "
                                   + "added through your Chaptarr as ebook or audiobook.")
+            }
+            SectionHeader { text: qsTr("Web interfaces") }
+            TextSwitch {
+                id: webUiSwitch
+                text: qsTr("Open web interfaces inside Soarr")
+                description: qsTr("Sonarr, Radarr, the downloaders and the others open inside Soarr instead of the browser.")
+            }
+            TextSwitch {
+                id: webUiLoginsSwitch
+                visible: webUiSwitch.checked
+                text: qsTr("Remember logins")
+                description: checked ? qsTr("Cookies and site data are kept, so you stay logged in")
+                                     : qsTr("Private: history, cookies and logins are removed when the page closes")
             }
             Label {
                 x: Theme.horizontalPageMargin

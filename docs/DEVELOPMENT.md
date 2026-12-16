@@ -100,7 +100,8 @@ what comes next.
 src/apiclient.*        All HTTP: auth per type, timeouts, SSL opt-in, qBit cookie login, home/outside address, network
                        changes (fresh manager, reading requests sent again), JSON → JS callback; TMDB, ListenBrainz and Open Library
 src/servicemanager.*   Service instances (CRUD, ordering), persisted with encrypted secrets; app settings
-                       (setupDone, startPage, onlineDiscover, onlineMusic, onlineBooks, music and book genres, TMDB key encrypted)
+                       (setupDone, startPage, onlineDiscover, onlineMusic, onlineBooks, music and book genres, TMDB key encrypted,
+                       webUiIn and webUiLogins: where web interfaces open)
 src/secretstore.*      Encrypt/decrypt secrets (random 0600 key file in AppDataLocation, CTR keystream + HMAC)
 src/mdnsresolver.*     *.local names via own mDNS query (Sailfish has no nss-mdns, all interfaces); remembered IPs; rewrite to IP;
                        networkGeneration() (the phone's networks changed)

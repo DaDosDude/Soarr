@@ -13,6 +13,8 @@ Page {
 
     property string genresText: Services.setting("musicGenres", "[]")
     property string bookGenresText: Services.setting("bookGenres", "[]")
+    property string webUiIn: Services.setting("webUiIn", "browser") === "app" ? "app" : "browser"
+    function webUiLogins() { return webUiLoginsSwitch }     // tests
 
     // "dashboard", "calendar", "discover", "service:<id>"
     readonly property var startKeys: ["dashboard", "calendar"].concat(app.discoverOn ? ["discover"] : []).concat(
@@ -60,6 +62,36 @@ Page {
                 // A removed service: back to the overview
                 value: page.startKeys.indexOf(Services.startPage) >= 0 ? Services.startPage : "dashboard"
                 onPicked: Services.startPage = key
+            }
+
+            // Where "Open web interface" opens Sonarr, Radarr, the downloaders… (other services: each its own)
+            SectionHeader { text: qsTr("Web interfaces") }
+            ChoiceButton {
+                id: webUiButton
+                width: parent.width
+                label: qsTr("Open web interfaces in")
+                keys: ["browser", "app"]
+                labels: ({ browser: qsTr("Browser"), app: qsTr("Soarr") })
+                value: page.webUiIn
+                onPicked: { Services.setSetting("webUiIn", key); page.webUiIn = key }
+            }
+            TextSwitch {
+                id: webUiLoginsSwitch
+                visible: page.webUiIn === "app"
+                text: qsTr("Remember logins")
+                description: checked ? qsTr("Cookies and site data are kept, so you stay logged in")
+                                     : qsTr("Private: history, cookies and logins are removed when the page closes")
+                checked: String(Services.setting("webUiLogins", false)) === "true"
+                onCheckedChanged: Services.setSetting("webUiLogins", checked)
+            }
+            Label {
+                x: Theme.horizontalPageMargin
+                width: parent.width - 2 * Theme.horizontalPageMargin
+                text: qsTr("For \"Open web interface\" on the services' pages, unless a service has its own setting "
+                           + "(Edit service). Other services (Plex, Home Assistant…) each have their own.")
+                wrapMode: Text.Wrap
+                font.pixelSize: Theme.fontSizeExtraSmall
+                color: Theme.secondaryHighlightColor
             }
 
             SectionHeader { text: qsTr("Discover") }
