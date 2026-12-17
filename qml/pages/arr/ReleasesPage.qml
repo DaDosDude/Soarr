@@ -126,7 +126,7 @@ Page {
     function source(r) {
         var parts = [r.indexer || ""]
         if (r.protocol === "torrent")
-            parts.push(qsTr("%1 seeders").arg(r.seeders || 0))
+            parts.push(r.seeders === 1 ? qsTr("1 seeder") : qsTr("%1 seeders").arg(r.seeders || 0))
         else if (r.protocol)
             parts.push(qsTr("Usenet"))
         return parts.filter(function(p) { return p }).join(" · ")

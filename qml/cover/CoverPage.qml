@@ -3,11 +3,13 @@ import Sailfish.Silica 1.0
 import "../js/Logic.js" as Logic
 import "../js/Format.js" as Format
 import "../js/Arr.js" as Arr
+import "../js/Summary.js" as Summary
 import "../components"
 
 // Like the Gallery cover: posters of the latest imports (Sonarr + Radarr), 2 × 2,
 // one tile crossfading to another recent import every few seconds while visible,
-// with the total download speed over the bottom while something downloads.
+// with the total download speed over the bottom while something downloads, and at the top what happened since the
+// last look (Summary.js): imported and failed, as icons with counts; the cover action "Seen" clears them.
 CoverBackground {
     id: cover
 
@@ -83,7 +85,27 @@ CoverBackground {
         })
     }
 
-    onStatusChanged: if (status === Cover.Active) refreshPosters(false)
+    onStatusChanged: if (status === Cover.Active) { refreshPosters(false); refreshLook() }
+
+    // Since the last look (setting lastLooked): {imported, failed}; checked every minute while the cover shows
+    property var look: null
+    property int lookGen: 0
+    readonly property bool hasLook: !!look && (look.imported > 0 || look.failed > 0)
+    function refreshLook() {
+        var last = Number(Services.setting("lastLooked", 0))
+        if (!(last > 0)) { look = null; return }
+        var gen = ++lookGen
+        Summary.load(Api, Services.services, last, function(s) {
+            if (gen === cover.lookGen && s.answered) cover.look = s
+        })
+    }
+    function seen() { lookGen++; look = null; Services.setSetting("lastLooked", Date.now()) }
+    Timer {
+        interval: 60000
+        repeat: true
+        running: cover.status === Cover.Active
+        onTriggered: cover.refreshLook()
+    }
 
     // Swap one tile (not the same as last time) to the next poster not on screen.
     function rotate() {
@@ -139,6 +161,37 @@ CoverBackground {
         font.pixelSize: Theme.fontSizeLarge
     }
 
+    // What happened since the last look: icons with counts over the top of the posters
+    Rectangle {
+        width: cover.width
+        height: lookRow.height + 2 * Theme.paddingLarge
+        visible: cover.hasLook
+        gradient: Gradient {
+            GradientStop { position: 0.0; color: Theme.rgba("black", 0.85) }
+            GradientStop { position: 0.6; color: Theme.rgba("black", 0.6) }
+            GradientStop { position: 1.0; color: "transparent" }
+        }
+    }
+    Row {
+        id: lookRow
+        x: (cover.width - width) / 2
+        y: Theme.paddingLarge
+        spacing: Theme.paddingLarge
+        visible: cover.hasLook
+        Row {
+            spacing: Theme.paddingSmall
+            visible: !!cover.look && cover.look.imported > 0
+            Icon { source: "image://theme/icon-s-installed"; color: "white"; y: (Theme.fontSizeMedium * 1.25 - height) / 2 }
+            Label { text: cover.look ? cover.look.imported : ""; color: "white"; font.pixelSize: Theme.fontSizeMedium }
+        }
+        Row {
+            spacing: Theme.paddingSmall
+            visible: !!cover.look && cover.look.failed > 0
+            Icon { source: "image://theme/icon-s-warning"; color: Theme.errorColor; y: (Theme.fontSizeMedium * 1.25 - height) / 2 }
+            Label { text: cover.look ? cover.look.failed : ""; color: Theme.errorColor; font.pixelSize: Theme.fontSizeMedium }
+        }
+    }
+
     // Speed strip over the posters
     Rectangle {
         width: cover.width
@@ -173,9 +226,22 @@ CoverBackground {
     }
 
     CoverActionList {
+        enabled: !cover.hasLook
         CoverAction {
             iconSource: "image://theme/icon-cover-refresh"
-            onTriggered: { cover.refresh(); cover.refreshPosters(true) }
+            onTriggered: { cover.refresh(); cover.refreshPosters(true); cover.refreshLook() }
+        }
+    }
+    // Something to report: "Seen" (clears the counts; opening Soarr does too) next to refresh
+    CoverActionList {
+        enabled: cover.hasLook
+        CoverAction {
+            iconSource: "image://theme/icon-cover-cancel"
+            onTriggered: cover.seen()
+        }
+        CoverAction {
+            iconSource: "image://theme/icon-cover-refresh"
+            onTriggered: { cover.refresh(); cover.refreshPosters(true); cover.refreshLook() }
         }
     }
 }

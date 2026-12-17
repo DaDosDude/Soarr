@@ -12,6 +12,13 @@ import "../qml/js/ServerInfo.js" as ServerInfo
 import "../qml/js/Prowlarr.js" as Prowlarr
 import "../qml/js/Bazarr.js" as Bazarr
 import "../qml/js/Downloads.js" as Downloads
+import "../qml/js/Torrent.js" as Torrent
+import "../qml/js/Summary.js" as Summary
+import "../qml/js/Seerr.js" as Seerr
+import "../qml/js/Tautulli.js" as Tautulli
+import "../qml/js/Proxmox.js" as Proxmox
+import "../qml/js/Unraid.js" as Unraid
+import "../qml/js/Transmission.js" as Transmission
 Item {
   property int pending: 0
   function done(n, ok, msg) {
@@ -529,6 +536,305 @@ Item {
       })
     })
     // editqueue false (NZBGet refused, e.g. an unknown id) must not count as done
+    run("rtorrent", function(f) {
+      var r = {id: "RT", type: "rtorrent", url: base}
+      var out = []
+      var names = function(l) { return l.map(function(x) { return x.hash + ":" + x.state + ":" + x.progress }).join(",") }
+      seq([
+        function(next) { Logic.test(Api, r, function(ok, msg) { out.push("test=" + ok + ":" + msg); next() }) },
+        function(next) { Torrent.torrents(Api, r, function(ok, st, l) {
+            out.push("list=" + names(l) + "/" + l[0].category + "/" + l[1].ratio + "/" + l[0].num_leechs); next() }) },
+        function(next) { Torrent.transfer(Api, r, function(ok, st, d) { out.push("tr=" + d.dl_info_speed + ":" + d.up_info_speed + ":" + d.dl_rate_limit); next() }) },
+        function(next) { Torrent.setLimit(Api, r, 1000000, function(ok) {
+            Torrent.transfer(Api, r, function(ok2, st2, d) { out.push("limit=" + ok + ":" + d.dl_rate_limit); next() }) }) },
+        function(next) { Torrent.stop(Api, r, true, ["all"], function(ok, st, d, err) {
+            Torrent.torrents(Api, r, function(ok2, st2, l) { out.push("stop=" + ok + err + ":" + names(l)); next() }) }) },
+        function(next) { Torrent.start(Api, r, true, ["FFF666"], function(ok) {
+            Torrent.torrents(Api, r, function(ok2, st2, l) { out.push("start=" + ok + ":" + l[0].state); next() }) }) },
+        function(next) { Torrent.start(Api, r, true, ["NOPE"], function(ok, st, d, err) { out.push("fault=" + ok + ":" + err); next() }) },
+        function(next) { Torrent.add(Api, r, true, "magnet:?xt=urn:btih:abc", [{name: "a.torrent", data: torrentData()}], true, function(ok, st, d, err) {
+            out.push("add=" + ok + ":" + err); next() }) },
+        function(next) { Torrent.add(Api, r, true, "", [{name: "b.torrent", data: "bm90YXRvcnJlbnQ"}], false, function(ok, st, d, err) {
+            out.push("bad=" + ok + ":" + err); next() }) },
+        function(next) { Torrent.details(Api, r, "FFF666", function(ok, d) {
+            out.push("details=" + d.files[0].progress + ":" + d.trackers.length + ":" + d.peers[0].client); next() }) },
+        function(next) { Logic.summary(Api, r, function(ok, text) { out.push("sum=" + ok + ":" + text); next() }) },
+        function(next) { Torrent.remove(Api, r, ["GGG777"], true, function(ok) {
+            Torrent.torrents(Api, r, function(ok2, st2, l) { out.push("rm=" + ok + ":" + l.length); next() }) }) },
+        function() {
+          var got = out.join(" | ")
+          f(got.indexOf("test=true:rTorrent 0.16.28") >= 0
+            && got.indexOf("list=FFF666:downloading:0.5,GGG777:stoppedUP:1/linux isos/1.5/2") >= 0
+            && got.indexOf("tr=500000:20000:0") >= 0 && got.indexOf("limit=true:1000000") >= 0
+            && got.indexOf("stop=true:FFF666:stoppedDL:0.5,GGG777:stoppedUP:1") >= 0 && got.indexOf("start=true:downloading") >= 0
+            && got.indexOf("fault=false:Could not find info-hash.") >= 0 && got.indexOf("add=true:") >= 0
+            && got.indexOf("bad=false:Could not create download: invalid torrent") >= 0
+            && got.indexOf("details=0.5:1:rTorrent 0.9.8") >= 0 && got.indexOf("sum=true:") >= 0 && got.indexOf("rm=true:1") >= 0, got)
+        }])
+    })
+
+    run("proxmox", function(f) {
+      var px = {id: "PX", type: "proxmox", url: base + "/px", apiKey: "root@pam!soarr=secret"}
+      var out = []
+      seq([
+        function(next) { Logic.test(Api, px, function(ok, m) { out.push("test=" + ok + ":" + m); next() }) },
+        function(next) { Logic.test(Api, {id: "PX2", type: "proxmox", url: base + "/px", apiKey: "root@pam!soarr=wrong"}, function(ok, m) { out.push("bad=" + ok + ":" + m); next() }) },
+        function(next) { Proxmox.resources(Api, px, function(ok, r) {
+            out.push("res=" + r.nodes.length + ":" + r.guests.map(function(g) { return g.vmid + "/" + Proxmox.guestLine(g) }).join(",") + ":" + Proxmox.nodeLine(r.nodes[0])); next() }) },
+        function(next) { Logic.summary(Api, px, function(ok, t) { out.push("sum=" + t); next() }) },
+        function(next) { Proxmox.act(Api, px, {node: "pve", type: "lxc", vmid: 101}, "start", function(ok, st, d) {
+            Proxmox.act(Api, px, {node: "pve", type: "qemu", vmid: 100}, "shutdown", function(ok2) {
+              Proxmox.resources(Api, px, function(ok3, r) { out.push("act=" + ok + ok2 + ":" + d + ":" + r.guests.map(function(g) { return g.status }).join(",")); next() }) }) }) },
+        function() {
+          var got = out.join(" | ")
+          f(got.indexOf("test=true:Proxmox VE 8.3.2") >= 0 && got.indexOf("bad=false:") >= 0
+            && got.indexOf("res=1:100/VM · running · CPU 5 % · 2.00 GB of 4.00 GB · up 1 day,101/Container · stopped:online · CPU 8 % of 8 · 12.0 GB of 32.0 GB memory · 40.0 GB of 100.0 GB disk") >= 0
+            && got.indexOf("sum=1 of 2 running") >= 0 && got.indexOf("act=truetrue:UPID:pve:00001:start:101:stopped,running") >= 0, got)
+        }])
+    })
+
+    run("unraid", function(f) {
+      var ur = {id: "UR", type: "unraid", url: base + "/ur", apiKey: "k1"}
+      var out = []
+      seq([
+        function(next) { Logic.test(Api, ur, function(ok, m) { out.push("test=" + ok + ":" + m); next() }) },
+        function(next) { Logic.test(Api, {id: "UR2", type: "unraid", url: base + "/ur", apiKey: "nope"}, function(ok, m) { out.push("bad=" + ok + ":" + m); next() }) },
+        function(next) { Unraid.array(Api, ur, function(ok, a) {
+            out.push("array=" + Unraid.arrayLine(a) + ":" + a.disks.map(function(d) { return d.name + "/" + d.temp }).join(",")); next() }) },
+        function(next) { Logic.summary(Api, ur, function(ok, t) { out.push("sum=" + t); next() }) },
+        function(next) { Unraid.containers(Api, ur, function(ok, l) { out.push("docker=" + l.map(function(c) { return c.name + "/" + Unraid.isRunning(c.state) }).join(",")); next() }) },
+        function(next) { Unraid.act(Api, ur, "docker", "docker:def", true, function(ok) {
+            Unraid.act(Api, ur, "vm", "vm:1", true, function(ok2) {
+              Unraid.containers(Api, ur, function(ok3, l) { Unraid.vms(Api, ur, function(ok4, v) {
+                out.push("act=" + ok + ok2 + ":" + l[1].state + ":" + v[0].state); next() }) }) }) }) },
+        function(next) { Api.call({id: "URB", type: "sonarr", url: base, apiKey: "k1"}, "POST", "/__unraid_vms_broken", {}, function() {
+            Unraid.vms(Api, ur, function(ok, v, err) { Unraid.containers(Api, ur, function(ok2, l) { out.push("broken=" + ok + ":" + err + ":" + ok2 + l.length); next() }) }) }) },
+        function(next) { out.push("nokey=" + Logic.opensOnly({type: "unraid"}) + Logic.opensOnly(ur)); next() },
+        // Without a key: the test only checks that the web page answers (not through the GraphQL handling)
+        function(next) { Logic.test(Api, {id: "UR3", type: "unraid", url: base + "/api/v3"}, function(ok, m) {
+            Api.call({id: "URL", type: "sonarr", url: base, apiKey: "k1"}, "GET", "/__log", null, function(o2, s2, log) {
+              out.push("nokeytest=" + ok + ":" + m + ":" + log.filter(function(e) { return e.path === "/api/v3/" }).length); next() }) }) },
+        function() {
+          var got = out.join(" | ")
+          f(got.indexOf("test=true:Unraid · tower") >= 0 && got.indexOf("bad=false:Invalid API key") >= 0
+            && got.indexOf("array=Array started · 1.86 TB free of 7.45 TB:parity/33,disk1/35") >= 0 && got.indexOf("sum=Array started") >= 0
+            && got.indexOf("docker=plex/true,sonarr/false") >= 0 && got.indexOf("act=truetrue:RUNNING:RUNNING") >= 0
+            && got.indexOf('broken=false:Cannot query field "domains" on type "Vms".:true2') >= 0 && got.indexOf("nokey=truefalse") >= 0 && got.indexOf("nokeytest=true:Reachable:1") >= 0, got)
+        }])
+    })
+
+    run("tautulli", function(f) {
+      var tt = {id: "TT", type: "tautulli", url: base + "/tt", apiKey: "k1"}
+      var out = []
+      seq([
+        function(next) { Logic.test(Api, tt, function(ok, m) { out.push("test=" + ok + ":" + m); next() }) },
+        function(next) { Logic.test(Api, {id: "TT2", type: "tautulli", url: base + "/tt", apiKey: "bad"}, function(ok, m) { out.push("badkey=" + ok + ":" + m); next() }) },
+        function(next) { Logic.summary(Api, tt, function(ok, t) { out.push("sum=" + t); next() }) },
+        function(next) { Logic.summary(Api, {id: "TT3", type: "tautulli", url: base + "/tt"}, function(ok, t) {
+            out.push("nokey=" + t + ":" + Logic.opensOnly({type: "tautulli"}) + Logic.opensOnly(tt)); next() }) },
+        function(next) { Tautulli.activity(Api, tt, function(ok, a) {
+            out.push("now=" + a.sessions.map(function(s) { return Tautulli.title(s) + " / " + Tautulli.streamLine(s) }).join(" + ")); next() }) },
+        function(next) { Tautulli.history(Api, tt, 1, function(ok, recs, total) { out.push("hist=" + total + ":" + Tautulli.title(recs[0])); next() }) },
+        function(next) { Tautulli.homeStats(Api, tt, 30, function(ok, list) { out.push("stats=" + list.map(function(s) { return s.stat_id + ":" + s.rows.length }).join(",")); next() }) },
+        function(next) { Tautulli.terminate(Api, tt, {session_id: "def"}, "bye", function(ok) {
+            Tautulli.activity(Api, tt, function(ok2, a) { out.push("stop=" + ok + ":" + a.count); next() }) }) },
+        function(next) { out.push("img=" + Tautulli.image("http://h:8181/", tt, "/library/metadata/1/thumb/1", 200)); next() },
+        function() {
+          var got = out.join(" | ")
+          f(got.indexOf("test=true:Tautulli v2.15.2") >= 0 && got.indexOf("badkey=false:Invalid apikey") >= 0
+            && got.indexOf("sum=2 streams · 12.2 Mbps") >= 0 && got.indexOf("nokey=Opens in the browser:truefalse") >= 0
+            && got.indexOf("now=The Expanse · S1E3 · Remember the Cant / dos · Plex for Android · Direct play · 1080p · 8.2 Mbps + Dune (2021) / family · Chrome · Transcoding · 720p · 4.0 Mbps · outside") >= 0
+            && got.indexOf("hist=1:Andor · S1E1 · Kassa") >= 0 && got.indexOf("stats=top_movies:1,top_users:1,top_music:0") >= 0
+            && got.indexOf("stop=true:1") >= 0
+            && got.indexOf("img=http://h:8181/api/v2?apikey=k1&cmd=pms_image_proxy&img=%2Flibrary%2Fmetadata%2F1%2Fthumb%2F1&width=200&fallback=poster") >= 0, got)
+        }])
+    })
+
+    run("seerr", function(f) {
+      var se = {id: "SE", type: "seerr", url: base + "/se", apiKey: "k1"}
+      var out = []
+      seq([
+        function(next) { Logic.test(Api, se, function(ok, m) { out.push("test=" + ok + ":" + m); next() }) },
+        function(next) { Logic.test(Api, {id: "SE2", type: "seerr", url: base + "/se", apiKey: "nope"}, function(ok, m) { out.push("badkey=" + ok + ":" + m); next() }) },
+        function(next) { Logic.summary(Api, se, function(ok, t) { out.push("sum=" + t); next() }) },
+        function(next) { Seerr.requests(Api, se, "pending", 1, function(ok, recs, tot) {
+            out.push("pending=" + tot + ":" + recs.map(function(r) { return r.id + "/" + Seerr.statusLabel(r) + "/" + Seerr.line(r, "") }).join(",")); next() }) },
+        function(next) { Seerr.title(Api, se, {type: "tv", media: {tmdbId: 1399, mediaType: "tv"}}, function(t) { out.push("title=" + t.title + " " + t.year); next() }) },
+        function(next) { Seerr.approve(Api, se, 3, function(ok1) { Seerr.decline(Api, se, 4, function(ok2) {
+            Seerr.requests(Api, se, "all", 1, function(ok, recs) { out.push("acted=" + ok1 + ok2 + ":" + recs.map(function(r) { return r.id + "/" + Seerr.statusLabel(r) }).join(",")); next() }) }) }) },
+        function(next) { Seerr.remove(Api, se, 4, function(ok) { Seerr.counts(Api, se, function(ok2, st, c) { out.push("rm=" + ok + ":" + c.total); next() }) }) },
+        function(next) { Seerr.requestTitle(Api, se, "series", 1399, function(ok, st, d) { out.push("req=" + ok + ":" + JSON.stringify(d.body)); next() }) },
+        function() {
+          var got = out.join(" | ")
+          f(got.indexOf("test=true:Seerr 3.5.2") >= 0 && got.indexOf("badkey=false:You do not have permission") >= 0
+            && got.indexOf("sum=2 requests waiting") >= 0
+            && got.indexOf("pending=2:3/Pending approval/Movie · family,4/Pending approval/Series · seasons 1, 2 · family") >= 0
+            && got.indexOf("title=Game of Thrones 2011") >= 0
+            && got.indexOf("acted=truetrue:3/Approved, processing,4/Declined,1/Available") >= 0
+            && got.indexOf("rm=true:2") >= 0 && got.indexOf('req=true:{"mediaId":1399,"mediaType":"tv","seasons":"all"}') >= 0, got)
+        }])
+    })
+
+    run("several at once", function(f) {
+      var son = {id: "SS", type: "sonarr", url: base, apiKey: "k1"}, rad = {id: "SR", type: "radarr", url: base, apiKey: "k1"}
+      Arr.monitorMany(Api, son, [{id: 1}, {id: 2}], false, function(ok1) {
+        Arr.deleteMany(Api, rad, [{id: 2}], true, function(ok2) {
+          Arr.searchMany(Api, rad, [{id: 1}, {id: 2}], function(ok3) {
+            Arr.searchMany(Api, son, [{id: 1}, {id: 2}], function(ok4) {
+              Api.call(son, "GET", "/__log", null, function(ok5, st5, log) {
+                var mine = log.filter(function(e) {
+                  return /\/(series|movie)\/editor$/.test(e.path) || (e.path === "/api/v3/command" && /SeriesSearch|MoviesSearch/.test(e.body) && /"(movieIds":\[1,2\]|seriesId":[12])/.test(e.body))
+                }).map(function(e) { return e.method + " " + e.path.replace("/api/v3", "") + " " + e.body })
+                var got = [ok1, ok2, ok3, ok4].join(",") + " | " + mine.slice(-5).join(" | ")
+                f(ok1 && ok2 && ok3 && ok4
+                  && got.indexOf('PUT /series/editor {"monitored":false,"seriesIds":[1,2]}') >= 0
+                  && got.indexOf('DELETE /movie/editor {"deleteFiles":true,"movieIds":[2]}') >= 0
+                  && got.indexOf('"movieIds":[1,2]') >= 0 && got.indexOf('"seriesId":2') >= 0, got)
+              })
+            })
+          })
+        })
+      })
+    })
+
+    run("several at once chaptarr", function(f) {
+      // Chaptarr item by item: monitoring sets the ebook/audiobook flags, deleting says "both formats"
+      var ch = {id: "SC", type: "chaptarr", url: base + "/ch", apiKey: "k1"}
+      Arr.loadLibrary(Api, ch, function(ok0, st0, authors) {
+        Arr.monitorMany(Api, ch, authors.slice(0, 1), false, function(ok1) {
+          Arr.deleteMany(Api, ch, authors.slice(0, 1), false, function(ok2) {
+            Api.call({id: "SCL", type: "sonarr", url: base, apiKey: "k1"}, "GET", "/__log", null, function(ok3, st3, log) {
+              var mine = log.filter(function(e) { return e.path.indexOf("/ch/api/v1/author/" + authors[0].id) === 0 })
+                            .map(function(e) { return e.method + " " + e.query + " " + (e.method === "PUT" ? JSON.parse(e.body).monitored : "") })
+              var got = ok0 + "," + ok1 + "," + ok2 + " | " + mine.slice(-2).join(" | ")
+              f(ok1 && ok2 && got.indexOf("PUT  false") >= 0 && got.indexOf("applyToBothFormats=true") >= 0, got)
+            })
+          })
+        })
+      })
+    })
+
+    run("no key in errors", function(f) {
+      // A server error: Qt's text names the address, and SABnzbd's has the API key in it; it must not show
+      var sb = {id: "NK", type: "sabnzbd", url: base, apiKey: "sab-secret-key-123"}
+      Api.call(sb, "GET", "mode=boom", null, function(ok, st, d, err) {
+        f(!ok && st === 500 && err.indexOf("secret") < 0 && err.indexOf("apikey") < 0 && err.length > 0, st + " " + err)
+      })
+    })
+
+    run("unreachable errors", function(f) {
+      var yes = ["Connection refused", "Host nas.lan not found", "Request timed out", "Not reachable at home or outside: is your VPN on?",
+                 "nas.local not found on the local network (mDNS)", "Network unreachable"]
+      var no = ["Unauthorized (check API key / credentials)", "qBittorrent login failed (check username / password)",
+                "Deluge login failed (check the password)", "HTTP 500", "Unexpected answer (is this address the service's own?)"]
+      var bad = yes.filter(function(e) { return !Logic.unreachable(e) }).concat(no.filter(function(e) { return Logic.unreachable(e) }))
+      f(bad.length === 0, bad.join(" | "))
+    })
+
+    run("download details", function(f) {
+      var qb = {id: "DQ", type: "qbittorrent", url: base, username: "admin", password: "p+ss w&rd"}
+      var tr = {id: "DT", type: "transmission", url: base, username: "u", password: "p"}
+      var dl = {id: "DD", type: "deluge", url: base, password: "deluge"}
+      var nz = {id: "DN", type: "nzbget", url: base, username: "u", password: "p"}
+      var sb = {id: "DS", type: "sabnzbd", url: base, apiKey: "sab"}
+      var out = []
+      var line = function(d) { return d.files.map(function(x) { return x.name + "@" + x.progress }).join("+") + "/"
+                                      + (d.trackers || []).map(function(x) { return x.status + (x.message ? ":" + x.message : "") }).join("+") + "/"
+                                      + (d.peers || []).map(function(x) { return x.client + "@" + x.down }).join("+") }
+      Torrent.details(Api, qb, "aaa", function(ok1, d1) {
+        out.push("qb=" + ok1 + ":" + line(d1))
+        Torrent.details(Api, tr, "aaa111", function(ok2, d2) {
+          out.push("tr=" + ok2 + ":" + line(d2))
+          Torrent.details(Api, dl, "ddd444", function(ok3, d3) {
+            out.push("dl=" + ok3 + ":" + line(d3))
+            Nzbget.details(Api, nz, "101", function(ok4, d4) {
+              out.push("nz=" + ok4 + ":" + d4.files.map(function(x) { return x.name + "@" + x.progress }).join("+") + "/" + d4.log.map(function(x) { return x.kind }).join("+"))
+              Sab.details(Api, sb, "n1", null, function(ok5, d5) {
+                Sab.details(Api, sb, "h1", {stage_log: [{name: "Repair", actions: ["Repair failed, not enough repair blocks"]}], fail_message: "Unpacking failed"}, function(ok6, d6) {
+                  out.push("sab=" + ok5 + ":" + d5.files.map(function(x) { return x.name + "@" + x.progress }).join("+") + "/" + d6.log.map(function(x) { return x.kind + ":" + x.text }).join("+"))
+                  var got = out.join(" | ")
+                  f(got === "qb=true:ubuntu/ubuntu.iso@0.42+ubuntu/readme.txt@1/Working+Not working:Connection timed out/Transmission 4.0@500000"
+                        + " | tr=true:ubuntu.iso@0.5/Working/qBittorrent 5.0@300000"
+                        + " | dl=true:fedora/fedora.iso@0.25/Announce OK/Deluge 2.1@1000000"
+                        + " | nz=true:show.part01.rar@0.75/INFO+ERROR"
+                        + " | sab=true:show.part01.rar@0.5/ERROR:Repair: Repair failed, not enough repair blocks+ERROR:Unpacking failed", got)
+                })
+              })
+            })
+          })
+        })
+      })
+    })
+
+    run("blocklist", function(f) {
+      var son = {id: "BLS", type: "sonarr", url: base, apiKey: "k1"}
+      Arr.blocklist(Api, son, 1, function(ok, recs, total) {
+        var reasons = recs.map(function(r) { return Arr.blocklistReason(r) }).join(" | ")
+        Arr.removeBlocklist(Api, son, 502, function(ok2) {
+          Arr.blocklist(Api, son, 1, function(ok3, recs3, total3) {
+            var got = ok + ":" + total + ":" + reasons + " / " + ok2 + ":" + total3
+            f(got === "true:2:PAR: FAILURE · Delete: HEALTH | Manually marked as failed / true:1", got)
+          })
+        })
+      })
+    })
+
+    run("manual import", function(f) {
+      var son = {id: "MS", type: "sonarr", url: base, apiKey: "k1"}, rad = {id: "MR", type: "radarr", url: base, apiKey: "k1"}
+      var out = []
+      Arr.manualImportList(Api, son, "dl-tv", function(ok, st, items) {
+        out.push("tv=" + items.length + ":" + items.map(function(it) { return Arr.importMatched(son, it) }).join(",")
+                 + ":" + Arr.matchText(son, items[0]) + ":" + Arr.rejectionText(items[1]))
+        // The second file: the user picks The Expanse, episode 2
+        var picked = JSON.parse(JSON.stringify(items[1]))
+        picked.series = items[0].series; picked.episodes = [{id: 102, seasonNumber: 1, episodeNumber: 2}]
+        Arr.manualImport(Api, son, [items[0], picked], function(ok2) {
+          Arr.manualImportList(Api, rad, "dl-movie", function(ok3, st3, movies) {
+            out.push("movie=" + Arr.matchText(rad, movies[0]))
+            Arr.manualImport(Api, rad, movies, function(ok4) {
+              Api.call(son, "GET", "/__log", null, function(ok5, st5, log) {
+                var cmds = log.filter(function(e) { return e.path === "/api/v3/command" && e.body.indexOf("ManualImport") >= 0 })
+                  .map(function(e) { return JSON.parse(e.body) })
+                var tv = cmds[0] || {files: []}, mv = cmds[1] || {files: []}
+                out.push("cmd=" + cmds.length + ":" + tv.importMode + ":" + tv.files.map(function(x) { return x.seriesId + "/" + x.episodeIds.join("+") + "/" + x.releaseType }).join(",")
+                         + ":" + mv.files.map(function(x) { return x.movieId + "/" + (x.episodeIds === undefined) }).join(","))
+                var got = out.join(" | ")
+                f(ok2 && ok4 && got === "tv=2:true,false:The Expanse · S01E03:Unknown Series | movie=Arrival (2016) | cmd=2:auto:1/103/singleEpisode,1/102/undefined:2/true", got)
+              })
+            })
+          })
+        })
+      })
+    })
+
+    run("since you last looked", function(f) {
+      // Imported once per episode/movie (an upgrade doesn't count twice); a failure imported later doesn't count
+      var svcs = [{id: "LS", type: "sonarr", url: base, apiKey: "k1"}, {id: "LR", type: "radarr", url: base, apiKey: "k1"},
+                  {id: "LQ", type: "qbittorrent", url: base}]
+      var now = new Date(2026, 11, 17, 20, 0).getTime()
+      Summary.load(Api, svcs, now - 86400000, function(s) {
+        var got = [s.imported, s.failed, s.answered, s.asked, Summary.sentence(s, new Date(2026, 11, 16, 9, 30).getTime(), now),
+                   Summary.sinceText(new Date(2026, 11, 17, 9, 5).getTime(), now), Summary.short({imported: 0, failed: 0})].join(" | ")
+        f(got === "3 | 2 | 2 | 2 | 3 imported · 2 failed since yesterday | since 09:05 | ", got)
+      })
+    })
+
+    run("away hint", function(f) {
+      // Neither home nor outside answers: a plain hint about the VPN. Home refuses, outside answers: away.
+      var gone = {id: "AH1", type: "sonarr", url: "http://127.0.0.1:1", outside: "http://127.0.0.1:2", apiKey: "k1"}
+      var away = {id: "AH2", type: "sonarr", url: "http://127.0.0.1:3", outside: "http://127.0.0.1:8765", apiKey: "k1"}
+      var home = {id: "AH3", type: "sonarr", url: base, apiKey: "k1"}
+      Logic.test(Api, gone, function(ok1, msg1) {
+        Logic.test(Api, away, function(ok2) {
+          Logic.test(Api, home, function(ok3) {
+            var got = ok1 + ":" + msg1 + " | " + ok2 + ":" + Api.isAway(away) + " | " + ok3 + ":" + Api.isAway(home)
+            f(!ok1 && msg1 === "Not reachable at home or outside: is your VPN on?" && ok2 && Api.isAway(away)
+              && ok3 && !Api.isAway(home), got)
+          })
+        })
+      })
+    })
+
     run("web pages", function(f) {
       var out = []
       var add = Logic.serverServices("pi.lan", "", false, [{type: "web", port: 80, name: " Pi-hole "}, {type: "web", port: 81, name: ""},
@@ -972,7 +1278,7 @@ Item {
               && got.indexOf("sum=true:Opens in Soarr, logins kept|Opens in Soarr, private|Opens in the browser") >= 0
               && got.indexOf("ports=https://nas:9443,http://nas:9443,http://nas:32400 path=web/") >= 0
               && got.indexOf("server=https://nas.local:9443,http://nas.local:9999") >= 0
-              && got.indexOf("cat=truefalse:Other services:4") >= 0, got)
+              && got.indexOf("cat=truefalse:Other services:7") >= 0, got)
           })
         })
       })
@@ -989,14 +1295,14 @@ Item {
         var out = []
         out.push("disks=" + info.disks.map(function(d) { return Math.round(d.free / 1073741824) + "/" + Math.round(d.total / 1073741824)
                                                                    + ":" + d.places.length }).join(","))
-        out.push("places=" + info.disks.filter(function(d) { return d.places.length === 4 })[0].places.join("+"))
+        out.push("places=" + info.disks.filter(function(d) { return d.places.length === 4 })[0].places.slice(0).sort().join("+"))
         out.push("issues=" + info.issues.length + ":" + info.issues.map(function(i) { return i.service }).sort().join("+"))
         out.push("hist=" + info.history.clients.map(function(c) { return c.name + ":" + Math.round(c.bytes.reduce(function(a, b) { return a + b }, 0) / 1048576) }).join(",")
                  + " days=" + info.history.days.length + " last=" + (info.history.days[13] === Arr.dayKey(new Date())))
         out.push("failed=" + info.failed.join(","))
         out.push("sum=" + ServerInfo.summary(info))
         var got = out.join(" | ")
-        f(got.indexOf("disks=121/1000:1,200/500:4,4096/10240:2,488/977:1,300/0:1") >= 0 && got.indexOf("places=Sonarr: /+Sonarr: /tv+Radarr: /+Radarr: /tv") >= 0
+        f(got.indexOf("disks=121/1000:1,200/500:4,4096/10240:2,488/977:1,300/0:1") >= 0 && got.indexOf("places=Radarr: /+Radarr: /tv+Sonarr: /+Sonarr: /tv") >= 0
           && got.indexOf("issues=2:Radarr+Sonarr") >= 0
           && got.indexOf("hist=NZBGet:8000,SAB:8192,qBit:650 days=14 last=true") >= 0
           && got.indexOf("failed=Gone") >= 0 && got.indexOf("sum=120.5 GB free · 2 warnings") >= 0, got)
@@ -1057,6 +1363,95 @@ Item {
         })
       })
     })
+    // Steps one after the other: each gets next(); the last one ends the case
+    function seq(steps) {
+      var i = 0
+      function next() { var st = steps[i++]; if (st) st(next) }
+      next()
+    }
+    // A small valid-looking .torrent (bencoded dict) as the link helper sends it: base64url
+    function torrentData() { return Qt.btoa("d8:announce3:urle").replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "") }
+
+    run("transmission", function(f) {
+      var t = {id: "T", type: "transmission", url: base, username: "u", password: "p"}
+      var out = []
+      var names = function(l) { return l.map(function(x) { return x.hash + ":" + x.state + ":" + x.progress }).join(",") }
+      seq([
+        function(next) { Logic.test(Api, t, function(ok, msg) { out.push("test=" + ok + ":" + msg); next() }) },
+        function(next) { Torrent.torrents(Api, t, function(ok, st, l) {
+            out.push("list=" + names(l) + "/" + l[1].message + "/" + l[0].category + "/" + l[0].amount_left); next() }) },
+        function(next) { Torrent.transfer(Api, t, function(ok, st, d) {
+            out.push("tr=" + d.dl_info_speed + ":" + d.up_info_speed + ":" + d.dl_rate_limit + ":" + d.alt); next() }) },
+        function(next) { Torrent.setLimit(Api, t, 2000000, function(ok) {
+            Torrent.transfer(Api, t, function(ok2, st2, d) { out.push("limit=" + ok + ":" + d.dl_rate_limit); next() }) }) },
+        function(next) { Torrent.toggleAltSpeed(Api, t, function(ok) {
+            Torrent.altSpeed(Api, t, function(ok2, st2, on) { out.push("alt=" + ok + ":" + on); next() }) }) },
+        function(next) { Torrent.stop(Api, t, true, ["aaa111"], function(ok) {
+            Torrent.torrents(Api, t, function(ok2, st2, l) { out.push("stop=" + ok + ":" + l[0].state); next() }) }) },
+        function(next) { Torrent.add(Api, t, true, "magnet:?xt=urn:btih:abc\nhttp://x/y.torrent",
+                                     [{name: "a.torrent", data: torrentData()}], true, function(ok, st, d, err) {
+            out.push("add=" + ok + ":" + err); next() }) },
+        function(next) { Torrent.add(Api, t, true, "", [{name: "b.torrent", data: "bm90YXRvcnJlbnQ"}], false, function(ok, st, d, err) {
+            out.push("bad=" + ok + ":" + err); next() }) },
+        function(next) { Torrent.freeSpace(Api, t, function(b, total) {
+            Torrent.completed(Api, t, function(l) { out.push("free=" + b + "/" + total + ":" + l.map(function(x) { return x.hash }).join(",")); next() }) }) },
+        function(next) { Downloads.load(Api, t, function(ok, d) {
+            out.push("dl=" + d.items.map(function(x) { return x.id + ":" + x.paused }).join(",")); next() }) },
+        function(next) { Logic.summary(Api, t, function(ok, text, speed) { out.push("sum=" + ok + ":" + speed); next() }) },
+        function(next) { Torrent.remove(Api, t, ["bbb222"], true, function(ok) {
+            Torrent.torrents(Api, t, function(ok2, st2, l) { out.push("rm=" + ok + ":" + l.length); next() }) }) },
+        function(next) { Logic.test(Api, {id: "T2", type: "transmission", url: base, username: "u", password: "x"}, function(ok, msg) {
+            out.push("badpw=" + ok + ":" + msg); next() }) },
+        function() {
+          var got = out.join(" | ")
+          f(got.indexOf("test=true:Transmission 4.1.5") >= 0
+            && got.indexOf("list=aaa111:downloading:0.5,ccc333:error:0.2,bbb222:stalledUP:1/No data found/linux/2000000000") >= 0
+            && got.indexOf("tr=2000000:50000:0:false") >= 0 && got.indexOf("limit=true:2000000") >= 0
+            && got.indexOf("alt=true:1") >= 0 && got.indexOf("stop=true:stoppedDL") >= 0
+            && got.indexOf("add=true:") >= 0 && got.indexOf("bad=false:invalid or corrupt torrent file") >= 0
+            && got.indexOf("free=300000000000/1000000000000:bbb222") >= 0 && got.indexOf("dl=aaa111:true,ccc333:false") >= 0
+            && got.indexOf("sum=true:0") >= 0 && got.indexOf("rm=true:2") >= 0
+            && got.indexOf("badpw=false:Transmission login failed (check username / password)") >= 0, got)
+        }])
+    })
+
+    run("deluge", function(f) {
+      var d = {id: "D", type: "deluge", url: base, password: "deluge"}
+      var out = []
+      var names = function(l) { return l.map(function(x) { return x.hash + ":" + x.state + ":" + x.progress }).join(",") }
+      seq([
+        function(next) { Torrent.wording(Api, d, function(v5) { out.push("v5=" + v5); next() }) },
+        function(next) { Logic.test(Api, d, function(ok, msg) { out.push("test=" + ok + ":" + msg); next() }) },
+        function(next) { Torrent.torrents(Api, d, function(ok, st, l) {
+            out.push("list=" + names(l) + "/" + l[0].amount_left + "/" + l[1].completion_on % 1 + "/" + l[0].category); next() }) },
+        function(next) { Torrent.transfer(Api, d, function(ok, st, x) {
+            out.push("tr=" + x.dl_info_speed + ":" + x.dl_rate_limit); next() }) },
+        function(next) { Torrent.setLimit(Api, d, 1048576, function(ok) {
+            Torrent.transfer(Api, d, function(ok2, st2, x) { out.push("limit=" + ok + ":" + x.dl_rate_limit); next() }) }) },
+        function(next) { Torrent.stop(Api, d, false, ["all"], function(ok) {
+            Torrent.torrents(Api, d, function(ok2, st2, l) { out.push("stop=" + ok + ":" + names(l)); next() }) }) },
+        function(next) { Torrent.add(Api, d, false, "magnet:?xt=urn:btih:abc\nhttp://x/y.torrent",
+                                     [{name: "a.torrent", data: torrentData()}], true, function(ok, st, x, err) {
+            out.push("add=" + ok + ":" + err); next() }) },
+        function(next) { Torrent.add(Api, d, false, "", [{name: "b.torrent", data: "bm90YXRvcnJlbnQ"}], false, function(ok, st, x, err) {
+            out.push("bad=" + ok + ":" + err); next() }) },
+        function(next) { Torrent.freeSpace(Api, d, function(b) { out.push("free=" + b); next() }) },
+        function(next) { Torrent.remove(Api, d, ["eee555"], false, function(ok) {
+            Torrent.torrents(Api, d, function(ok2, st2, l) { out.push("rm=" + ok + ":" + l.length); next() }) }) },
+        function(next) { Logic.test(Api, {id: "D2", type: "deluge", url: base.replace("127.0.0.1", "localhost"), password: "nope"},
+                                    function(ok, msg) { out.push("badpw=" + ok + ":" + msg); next() }) },
+        function() {
+          var got = out.join(" | ")
+          f(got.indexOf("v5=false") >= 0 && got.indexOf("test=true:Deluge 2.2.0") >= 0
+            && got.indexOf("list=ddd444:downloading:0.25,eee555:pausedUP:1/1500000000/0/linux") >= 0
+            && got.indexOf("tr=1000000:0") >= 0 && got.indexOf("limit=true:1048576") >= 0
+            && got.indexOf("stop=true:ddd444:pausedDL:0.25,eee555:pausedUP:1") >= 0
+            && got.indexOf("add=true:") >= 0 && got.indexOf("bad=false:Unable to add torrent file!") >= 0
+            && got.indexOf("free=200000000000") >= 0 && got.indexOf("rm=true:1") >= 0
+            && got.indexOf("badpw=false:Deluge login failed (check the password)") >= 0, got)
+        }])
+    })
+
     run("bazarr", function(f) {
       var b = {id: "B", type: "bazarr", url: base + "/bz", apiKey: "k1"}
       var out = []

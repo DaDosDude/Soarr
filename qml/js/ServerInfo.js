@@ -2,14 +2,16 @@
 .import "Arr.js" as Arr
 .import "Logic.js" as Logic
 .import "Format.js" as Format
+.import "Torrent.js" as Torrent
 
 // Server information for the bar at the bottom of the overview: disk space, issues the *arrs report, and what the
 // downloaders downloaded per day. Only the user's own servers are asked.
 //  Disks: every *arr reports its folders (/api/v3|v1/diskspace) with free and total space; folders on the same disk
-// report the same numbers, so they are merged into one disk. NZBGet, SABnzbd and qBittorrent report their download disk.
+// report the same numbers, so they are merged into one disk. NZBGet and SABnzbd report their download disk, the
+// torrent clients its free space.
 //  Issues: the *arrs' (and Prowlarr's) /health messages.
 //  History: bytes per local day over the last DAYS days, per downloader (NZBGet history, SABnzbd history,
-// qBittorrent completed torrents).
+// the torrent clients' finished torrents).
 
 var DAYS = 14
 
@@ -19,7 +21,7 @@ function arrBase(type) {
 }
 function hasDisks(type) { return Arr.ARR_TYPES.indexOf(type) >= 0 }
 function hasHealth(type) { return hasDisks(type) || type === "prowlarr" || type === "bazarr" }
-function isDownloader(type) { return type === "nzbget" || type === "sabnzbd" || type === "qbittorrent" }
+function isDownloader(type) { return type === "nzbget" || type === "sabnzbd" || Torrent.isTorrent(type) }
 
 // Local "yyyy-MM-dd" of the last DAYS days, oldest first
 function dayKeys(now) {
@@ -41,7 +43,7 @@ function mergeDisks(reports) {
     var by = {}, order = []
     reports.forEach(function(r) {
         if (!(r.total > 0) && !r.freeOnly) return
-        var key = r.free + "|" + r.total          // qBittorrent tells free space only: total 0, its own entry
+        var key = r.free + "|" + r.total          // torrent clients tell free space only: total 0, its own entry
         if (!by[key]) { by[key] = { key: key, free: r.free, total: r.total, used: r.total - r.free, places: [] }; order.push(key) }
         var place = r.service + ": " + r.path
         if (by[key].places.indexOf(place) < 0) by[key].places.push(place)
@@ -128,16 +130,18 @@ function load(api, services, cb, now) {
                 })
             })
         }
-        if (t === "qbittorrent") {
-            var qb = { name: name, type: t, bytes: keys.map(function() { return 0 }) }
-            clients.push(qb)
-            call(svc, "/api/v2/sync/maindata", function(d) {
-                var s = d && d.server_state
-                if (s && s.free_space_on_disk > 0)          // qBittorrent tells free space only
-                    reports.push({ service: name, path: qsTr("downloads"), free: s.free_space_on_disk, total: 0, freeOnly: true })
+        if (Torrent.isTorrent(t)) {
+            var tc = { name: name, type: t, bytes: keys.map(function() { return 0 }) }
+            clients.push(tc)
+            left += 2
+            Torrent.freeSpace(api, svc, function(free, total) {
+                // Most torrent clients tell free space only (Transmission the disk's size too)
+                if (free > 0) reports.push({ service: name, path: qsTr("downloads"), free: free, total: total || 0, freeOnly: !(total > 0) })
+                done()
             })
-            call(svc, "/api/v2/torrents/info?filter=completed", function(d) {
-                ;(Array.isArray(d) ? d : []).forEach(function(x) { addDay(qb.bytes, keys, x.completion_on, x.size || x.total_size) })
+            Torrent.completed(api, svc, function(list) {
+                list.forEach(function(x) { addDay(tc.bytes, keys, x.completion_on, x.size) })
+                done()
             })
         }
     })

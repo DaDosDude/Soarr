@@ -2,7 +2,7 @@ import QtQuick 2.0
 import Sailfish.Silica 1.0
 import "../../js/Downloads.js" as Downloads
 import "../../js/Logic.js" as Logic
-import "../../js/Qbit.js" as Qbit
+import "../../js/Torrent.js" as Torrent
 import "../../js/Rows.js" as Rows
 import "../../components"
 
@@ -17,7 +17,7 @@ Page {
     readonly property var downloaders: Services.services.filter(Downloads.isDownloader)
     property var info: ({})          // service id -> {status, paused, error, items, loaded}
     property var byRid: ({})         // rid -> item
-    property var v5: ({})            // qBittorrent service id -> WebAPI ≥ 2.11
+    property var v5: ({})            // torrent client's service id -> says "Stop"/"Start" (Torrent.wording)
     property var inFlight: ({})
     property int generation: 0
     readonly property bool loaded: downloaders.every(function(s) { return !!(info[s.id] && info[s.id].loaded) })
@@ -34,10 +34,10 @@ Page {
         if (inFlight[svc.id]) return
         setFlight(svc.id, true)
         var gen = generation
-        if (svc.type === "qbittorrent" && v5[svc.id] === undefined)
-            Qbit.webapiVersion(Api, svc, function(ok, st, d) {
-                if (!alive(gen) || !ok) return
-                var c = copy(v5); c[svc.id] = Qbit.isV5(d); v5 = c
+        if (Torrent.isTorrent(svc.type) && v5[svc.id] === undefined)
+            Torrent.wording(Api, svc, function(isV5) {
+                if (!alive(gen)) return
+                var c = copy(v5); c[svc.id] = isV5; v5 = c
             })
         Downloads.load(Api, svc, function(ok, d, err) {
             if (!alive(gen)) return
@@ -85,7 +85,7 @@ Page {
     function resume(it) { var s = svcOf(it); Downloads.resume(Api, s, it, v5[s.id] !== false, after(s, "")) }
     function remove(it) { var s = svcOf(it); Downloads.remove(Api, s, it, after(s, qsTr("Deleted"))) }
 
-    // Every downloader at once (qBittorrent: its unfinished torrents only)
+    // Every downloader at once (torrent clients: their unfinished torrents only)
     function setAll(pausing) {
         downloaders.forEach(function(s) {
             var ids = ((info[s.id] && info[s.id].items) || []).map(function(it) { return it.id })
@@ -177,7 +177,7 @@ Page {
         ViewPlaceholder {
             enabled: page.downloaders.length === 0 || (page.loaded && rows.count === 0)
             text: page.downloaders.length === 0 ? qsTr("No downloaders") : qsTr("Nothing downloading")
-            hintText: page.downloaders.length === 0 ? qsTr("Add NZBGet, SABnzbd or qBittorrent on the overview") : ""
+            hintText: page.downloaders.length === 0 ? qsTr("Add NZBGet, SABnzbd, qBittorrent, Transmission, Deluge or rTorrent on the overview") : ""
         }
 
         delegate: ListItem {

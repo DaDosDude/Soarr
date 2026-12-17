@@ -14,6 +14,22 @@ Page {
     property string genresText: Services.setting("musicGenres", "[]")
     property string bookGenresText: Services.setting("bookGenres", "[]")
     property string webUiIn: Services.setting("webUiIn", "browser") === "app" ? "app" : "browser"
+    readonly property var hiddenServices: Services.services.filter(function(s) { return !!s.hidden })
+
+    // Back up settings: the dialog collects the password, this page writes the file (off the UI thread)
+    property bool backingUp: false
+    function openBackup() {
+        var d = pageStack.push(Qt.resolvedUrl("BackupDialog.qml"))
+        d.accepted.connect(function() { page.runBackup(d.password) })
+        return d
+    }
+    function runBackup(password) {
+        backingUp = true
+        Services.exportBackup(password, function(ok, result) {
+            if (typeof page !== "undefined" && page) page.backingUp = false
+            app.notify(ok ? qsTr("Saved in Downloads: %1").arg(result) : result)
+        })
+    }
     function webUiLogins() { return webUiLoginsSwitch }     // tests
 
     // "dashboard", "calendar", "discover", "service:<id>"
@@ -65,6 +81,89 @@ Page {
             }
 
             // Where "Open web interface" opens Sonarr, Radarr, the downloaders… (other services: each its own)
+            // Services left off the overview (Edit service → "Show on the overview"): a tap opens that, to show it again
+            SectionHeader {
+                text: qsTr("Hidden from the overview")
+                visible: page.hiddenServices.length > 0
+            }
+            Repeater {
+                model: page.hiddenServices
+                BackgroundItem {
+                    width: parent.width
+                    height: Theme.itemSizeSmall
+                    onClicked: pageStack.push(Qt.resolvedUrl("ServiceDialog.qml"), { service: modelData })
+                    ServiceIcon {
+                        id: hiddenIcon
+                        type: modelData.type
+                        size: Theme.iconSizeSmallPlus
+                        x: Theme.horizontalPageMargin
+                        anchors.verticalCenter: parent.verticalCenter
+                    }
+                    Label {
+                        anchors {
+                            left: hiddenIcon.right; leftMargin: Theme.paddingMedium
+                            right: parent.right; rightMargin: Theme.horizontalPageMargin
+                            verticalCenter: parent.verticalCenter
+                        }
+                        text: modelData.name
+                        color: parent.highlighted ? Theme.highlightColor : Theme.primaryColor
+                        truncationMode: TruncationMode.Fade
+                    }
+                }
+            }
+
+            // Every service tested at once (also for support: a screenshot of it)
+            SectionHeader { text: qsTr("Connections") }
+            BackgroundItem {
+                id: connItem
+                width: parent.width
+                enabled: Services.services.length > 0
+                onClicked: pageStack.push(Qt.resolvedUrl("ConnectionsPage.qml"))
+                Label {
+                    x: Theme.horizontalPageMargin
+                    width: parent.width - 2 * Theme.horizontalPageMargin
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: qsTr("Test all connections")
+                    color: !connItem.enabled ? Theme.secondaryColor : connItem.highlighted ? Theme.highlightColor : Theme.primaryColor
+                }
+            }
+
+            TextSwitch {
+                text: qsTr("Wake servers automatically")
+                description: qsTr("When a server with a MAC address for Wake-on-LAN doesn't answer, send it a wake-up "
+                                  + "(at most every 5 minutes). Off: only by hand, from the server's menu or the server bar.")
+                checked: String(Services.setting("wolAuto", false)) === "true"
+                onCheckedChanged: Services.setSetting("wolAuto", checked)
+            }
+
+            // Backup: all settings (every server with its keys and logins, and everything here) in a password-protected file
+            SectionHeader { text: qsTr("Backup") }
+            BackgroundItem {
+                id: backupItem
+                width: parent.width
+                enabled: Services.services.length > 0 && !page.backingUp
+                onClicked: page.openBackup()
+                Label {
+                    x: Theme.horizontalPageMargin
+                    width: parent.width - 2 * Theme.horizontalPageMargin
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: page.backingUp ? qsTr("Backing up…") : qsTr("Back up settings…")
+                    color: !backupItem.enabled ? Theme.secondaryColor : backupItem.highlighted ? Theme.highlightColor : Theme.primaryColor
+                }
+            }
+            BackgroundItem {
+                id: restoreItem
+                width: parent.width
+                onClicked: pageStack.push(Qt.resolvedUrl("RestorePage.qml"))
+                Label {
+                    x: Theme.horizontalPageMargin
+                    width: parent.width - 2 * Theme.horizontalPageMargin
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: qsTr("Restore settings…")
+                    color: restoreItem.highlighted ? Theme.highlightColor : Theme.primaryColor
+                }
+            }
+
             SectionHeader { text: qsTr("Web interfaces") }
             ChoiceButton {
                 id: webUiButton

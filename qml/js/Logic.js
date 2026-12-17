@@ -1,5 +1,10 @@
 .pragma library
 .import "Format.js" as Format
+.import "Torrent.js" as Torrent
+.import "Seerr.js" as Seerr
+.import "Tautulli.js" as Tautulli
+.import "Proxmox.js" as Proxmox
+.import "Unraid.js" as Unraid
 
 // Per-type knowledge that does not belong in C++.
 
@@ -22,32 +27,48 @@ var types = {
     nzbget:      { label: "NZBGet",      category: "download",  page: "download/NzbgetPage.qml", port: 6789 },
     sabnzbd:     { label: "SABnzbd",     category: "download",  page: "download/SabnzbdPage.qml",
                    port: 8080, keyPage: "config/general/" },
-    qbittorrent: { label: "qBittorrent", category: "download",  page: "download/QbittorrentPage.qml", port: 8080 },
+    qbittorrent: { label: "qBittorrent", category: "download",  page: "download/TorrentPage.qml", port: 8080 },
+    transmission: { label: "Transmission", category: "download", page: "download/TorrentPage.qml", port: 9091 },
+    deluge:      { label: "Deluge",      category: "download",  page: "download/TorrentPage.qml", port: 8112 },
+    // rTorrent: its XML-RPC address (often ruTorrent's, with /RPC2: added when missing)
+    rtorrent:    { label: "rTorrent",    category: "download",  page: "download/TorrentPage.qml", port: 8000 },
     prowlarr:    { label: "Prowlarr",    category: "indexer",   api: "/api/v1", page: "prowlarr/ProwlarrPage.qml",
                    port: 9696, keyPage: "settings/general" },
     bazarr:      { label: "Bazarr",      category: "subtitles", api: "/api",    page: "bazarr/BazarrPage.qml",
                    port: 6767, keyPage: "settings/general" },
+    // Seerr (and Overseerr / Jellyseerr, the same API): requests; the "other" overseerr/jellyseerr entries only open
+    seerr:       { label: "Seerr (Overseerr, Jellyseerr)", category: "requests", page: "seerr/SeerrPage.qml",
+                   port: 5055, keyPage: "settings/main" },
+    // Server systems. Unraid without an API key (added before, as an "other service") only opens, like Tautulli
+    unraid:      { label: "Unraid",      category: "server", page: "server/UnraidPage.qml", port: 80 },
+    proxmox:     { label: "Proxmox VE",  category: "server", page: "server/ProxmoxPage.qml", port: 8006, https: true },
+    // Tautulli: managed with its API key; without one (added before, as an "other service") it only opens
+    tautulli:    { label: "Tautulli",    category: "monitoring", page: "tautulli/TautulliPage.qml", port: 8181,
+                   keyPage: "settings/web_interface" },
     // Other services: only opened, in the browser or inside Soarr (openIn); path: where their web page starts
     plex:          { label: "Plex",           category: "other", port: 32400, path: "web/" },
     jellyfin:      { label: "Jellyfin",       category: "other", port: 8096 },
     emby:          { label: "Emby",           category: "other", port: 8096 },
     overseerr:     { label: "Overseerr",      category: "other", port: 5055 },
     jellyseerr:    { label: "Jellyseerr",     category: "other", port: 5055 },
-    tautulli:      { label: "Tautulli",       category: "other", port: 8181 },
+
     homeassistant: { label: "Home Assistant", category: "other", port: 8123 },
     portainer:     { label: "Portainer",      category: "other", port: 9443, https: true },
-    unraid:        { label: "Unraid",         category: "other", port: 80 },
+
     synology:      { label: "Synology DSM",   category: "other", port: 5000 },
     ugreen:        { label: "UGREEN NAS",     category: "other", port: 9999 },
     web:           { label: "Other web page", category: "other", port: 8080 }
 }
 
-var categoryOrder = ["media", "download", "indexer", "subtitles", "other"]
+var categoryOrder = ["media", "download", "indexer", "subtitles", "requests", "monitoring", "server", "other"]
 var categoryLabels = {
     media: qsTr("Media"),
     download: qsTr("Downloaders"),
     indexer: qsTr("Indexers"),
     subtitles: qsTr("Subtitles"),
+    requests: qsTr("Requests"),
+    monitoring: qsTr("Monitoring"),
+    server: qsTr("Servers"),
     other: qsTr("Other services")
 }
 
@@ -60,6 +81,11 @@ function isDownloader(type) { return info(type).category === "download" }
 function defaultPort(type) { return info(type).port || 80 }
 // Services Soarr only opens (no key, nothing managed): their web page in the browser or inside Soarr
 function isOther(type) { return info(type).category === "other" }
+// This service only opens its web page: an other service, or Tautulli without an API key (added before Soarr
+// managed it)
+function opensOnly(svc) {
+    return !!svc && (isOther(svc.type) || ((svc.type === "tautulli" || svc.type === "unraid") && !svc.apiKey))
+}
 // "Other web page": any number per server, each with its own name and port (the others: one of each type)
 function isWebPage(type) { return type === "web" }
 // Where an other service's web page starts, after its address ("web/" for Plex)
@@ -68,6 +94,10 @@ function webPath(type) { return info(type).path || "" }
 // Where to find the API key in the service's web UI (shown under the API key field)
 function keyHint(type) {
     if (type === "sabnzbd") return qsTr("In SABnzbd: Config → General → Security → API Key")
+    if (type === "seerr") return qsTr("In Seerr: Settings → General → API Key")
+    if (type === "unraid") return qsTr("In Unraid: Settings → Management Access → API Keys (optional: without a key Soarr only opens Unraid)")
+    if (type === "proxmox") return qsTr("In Proxmox: Datacenter → Permissions → API Tokens; enter it as user@pam!name=secret")
+    if (type === "tautulli") return qsTr("In Tautulli: Settings → Web Interface → API (optional: without a key Soarr only opens Tautulli)")
     if (!info(type).keyPage) return ""
     return qsTr("In %1: Settings → General → Security → API Key").arg(typeLabel(type))
 }
@@ -197,6 +227,13 @@ function portClash(picks) {
     return clash.map(function(port) { return by[port].join(" / ") + ": " + port }).join(", ")
 }
 
+// An error that means the server didn't answer at all (off, asleep, away without VPN), not that it refused
+// (a wrong key or login means it is awake). Wake-on-LAN wakes servers only for these.
+function unreachable(error) {
+    return /refused|not found|timed out|not reachable|unreachable|no route|host.*(down|closed)|network/i.test(String(error || ""))
+        && !/unauthori[sz]ed|forbidden|login|api key|credentials/i.test(String(error || ""))
+}
+
 // An API key-looking text (from the clipboard): letters and digits only, 20 to 64 of them
 function looksLikeKey(text) { return /^[A-Za-z0-9]{20,64}$/.test(String(text || "").trim()) }
 
@@ -238,16 +275,38 @@ function test(api, svc, cb) {
             cb(true, "NZBGet " + d)
         })
         break
-    case "qbittorrent":
-        api.call(svc, "GET", "/api/v2/app/version", null, function(ok, st, d, err) {
+    case "qbittorrent": case "transmission": case "deluge": case "rtorrent":
+        Torrent.test(api, svc, cb)
+        break
+    case "tautulli":
+        if (!svc.apiKey) return testOpened()
+        Tautulli.version(api, svc, function(ok, st, d, err) { if (ok) cb(true, d); else fail(st, err) })
+        break
+    case "unraid":
+        if (!svc.apiKey) return testOpened()
+        Unraid.version(api, svc, function(ok, st, d, err) { if (ok) cb(true, d); else fail(st, err) })
+        break
+    case "proxmox":
+        Proxmox.version(api, svc, function(ok, st, d, err) { if (ok) cb(true, d); else fail(st, err) })
+        break
+    case "seerr":
+        // /status answers without the key: the counts check it
+        Seerr.version(api, svc, function(ok, st, d, err) {
             if (!ok) return fail(st, err)
-            cb(true, "qBittorrent " + d)
+            Seerr.counts(api, svc, function(ok2, st2, d2, err2) { if (ok2) cb(true, d); else fail(st2, err2) })
         })
         break
     default:
         if (!isOther(t)) return cb(false, qsTr("Unknown service type"))
-        // Other services: only whether something answers at that address (any HTTP answer, a login page too)
-        api.call(svc, "GET", "/" + webPath(t), null, function(ok, st, d, err) {
+        testOpened()
+    }
+    // Other services (and Tautulli / Unraid without a key): only whether something answers at that address (any
+    // HTTP answer, a login page too). As a plain web page: not through those types' own API handling in ApiClient.
+    function testOpened() {
+        var page = {}
+        for (var k in svc) page[k] = svc[k]
+        page.type = "web"
+        api.call(page, "GET", "/" + webPath(t), null, function(ok, st, d, err) {
             if (ok || st > 0) return cb(true, qsTr("Reachable"))
             cb(false, err || qsTr("Not reachable"))
         }, 10000)
@@ -266,7 +325,8 @@ function summary(api, svc, cbIn) {
     var apiIn = api
     api = { call: function(s, m, path, body, handler, timeoutMs) {
         apiIn.call(s, m, path, body, function(ok, st, d, err) {
-            if (ok && (d === null || typeof d !== "object")) return fail(st, odd)
+            // (rTorrent answers its speeds as plain numbers: XML-RPC, already checked by ApiClient)
+            if (ok && (d === null || typeof d !== "object") && t !== "rtorrent") return fail(st, odd)
             try { handler(ok, st, d, err) } catch (e) { console.warn("Soarr: summary of", t, e); fail(st, odd) }
         }, timeoutMs)
     } }
@@ -286,6 +346,27 @@ function summary(api, svc, cbIn) {
             if (!Array.isArray(d)) return fail(st, odd)
             var enabled = d.filter(function(i) { return i.enable }).length
             cb(true, qsTr("%1 of %2 indexers enabled").arg(enabled).arg(d.length), 0)
+        })
+        break
+    case "proxmox":
+        Proxmox.resources(apiIn, svc, function(ok, r, err) { if (!ok) return fail(0, err); cb(true, Proxmox.summary(r), 0) })
+        break
+    case "unraid":
+        if (!svc.apiKey) return cb(true, openLabel(svc), 0)
+        Unraid.array(apiIn, svc, function(ok, a, err) { if (!ok) return fail(0, err); cb(true, Unraid.arrayLine(a), 0) })
+        break
+    case "tautulli":
+        if (!svc.apiKey) return cb(true, openLabel(svc), 0)
+        Tautulli.activity(apiIn, svc, function(ok, a, err) {
+            if (!ok) return fail(0, err)
+            cb(true, Tautulli.summary(a), 0)
+        })
+        break
+    case "seerr":
+        Seerr.counts(api, svc, function(ok, st, d, err) {
+            if (!ok) return fail(st, err)
+            cb(true, d.pending > 0 ? (d.pending === 1 ? qsTr("1 request waiting") : qsTr("%1 requests waiting").arg(d.pending))
+                                   : qsTr("No requests waiting"), 0)
         })
         break
     case "bazarr":
@@ -314,9 +395,10 @@ function summary(api, svc, cbIn) {
             cb(true, state + (left > 0 ? " · " + qsTr("%1 left").arg(Format.bytes(left)) : ""), d.DownloadPaused ? 0 : spd)
         })
         break
-    case "qbittorrent":
-        api.call(svc, "GET", "/api/v2/transfer/info", null, function(ok, st, d, err) {
+    case "qbittorrent": case "transmission": case "deluge": case "rtorrent":
+        Torrent.transfer(api, svc, function(ok, st, d, err) {
             if (!ok) return fail(st, err)
+            if (!d) return fail(st, odd)
             cb(true, "↓ " + Format.speed(d.dl_info_speed) + "  ↑ " + Format.speed(d.up_info_speed), d.dl_info_speed || 0)
         })
         break

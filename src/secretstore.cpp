@@ -175,6 +175,77 @@ bool SecretStore::decryptWith(const QByteArray &k, const QByteArray &raw, QByteA
     return true;
 }
 
+QByteArray SecretStore::pbkdf2(const QByteArray &password, const QByteArray &salt, int iterations, int length)
+{
+    QByteArray out;
+    QMessageAuthenticationCode mac(QCryptographicHash::Sha256, password);
+    for (quint32 block = 1; out.size() < length; ++block) {
+        mac.reset();
+        mac.addData(salt);
+        QByteArray index;
+        index.append(char((block >> 24) & 0xff)).append(char((block >> 16) & 0xff))
+             .append(char((block >> 8) & 0xff)).append(char(block & 0xff));
+        mac.addData(index);
+        QByteArray u = mac.result(), t = u;
+        for (int i = 1; i < iterations; ++i) {
+            mac.reset();
+            mac.addData(u);
+            u = mac.result();
+            for (int j = 0; j < t.size(); ++j)
+                t[j] = char(t[j] ^ u[j]);
+        }
+        out += t;
+    }
+    return out.left(length);
+}
+
+namespace {
+const QByteArray kBackupMagic("SOARRBK1");
+}
+
+QByteArray SecretStore::sealWithPassword(const QByteArray &plain, const QString &password, int iterations)
+{
+    const QByteArray salt = randomBytes(16);
+    const QByteArray nonce = randomBytes(kNonceLen);
+    if (salt.size() != 16 || nonce.size() != kNonceLen || password.isEmpty())
+        return QByteArray();
+    const QByteArray k = pbkdf2(password.toUtf8(), salt, iterations);
+    QByteArray head = kBackupMagic;
+    head.append(char((iterations >> 24) & 0xff)).append(char((iterations >> 16) & 0xff))
+        .append(char((iterations >> 8) & 0xff)).append(char(iterations & 0xff));
+    head += salt + nonce;
+    QByteArray data = plain;
+    const QByteArray ks = keystream(subKey(k, "enc"), nonce, data.size());
+    for (int i = 0; i < data.size(); ++i)
+        data[i] = char(data[i] ^ ks[i]);
+    const QByteArray mac = QMessageAuthenticationCode::hash(head + data, subKey(k, "mac"), QCryptographicHash::Sha256);
+    return head + data + mac;
+}
+
+bool SecretStore::openWithPassword(const QByteArray &sealed, const QString &password, QByteArray *plain)
+{
+    const int headLen = kBackupMagic.size() + 4 + 16 + kNonceLen;
+    if (sealed.size() < headLen + kMacLen || !sealed.startsWith(kBackupMagic))
+        return false;
+    const uchar *p = reinterpret_cast<const uchar *>(sealed.constData()) + kBackupMagic.size();
+    const int iterations = int((quint32(p[0]) << 24) | (quint32(p[1]) << 16) | (quint32(p[2]) << 8) | quint32(p[3]));
+    if (iterations < 1000 || iterations > 10000000)
+        return false;
+    const QByteArray salt = sealed.mid(kBackupMagic.size() + 4, 16);
+    const QByteArray nonce = sealed.mid(kBackupMagic.size() + 20, kNonceLen);
+    const QByteArray head = sealed.left(headLen);
+    QByteArray data = sealed.mid(headLen, sealed.size() - headLen - kMacLen);
+    const QByteArray k = pbkdf2(password.toUtf8(), salt, iterations);
+    if (!sameBytes(QMessageAuthenticationCode::hash(head + data, subKey(k, "mac"), QCryptographicHash::Sha256),
+                   sealed.right(kMacLen)))
+        return false;
+    const QByteArray ks = keystream(subKey(k, "enc"), nonce, data.size());
+    for (int i = 0; i < data.size(); ++i)
+        data[i] = char(data[i] ^ ks[i]);
+    *plain = data;
+    return true;
+}
+
 QString SecretStore::decrypt(const QString &cipher, bool *legacy)
 {
     if (legacy)

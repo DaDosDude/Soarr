@@ -2,6 +2,7 @@
 .import "Format.js" as Format
 
 // qBittorrent WebUI API v2. ApiClient handles the cookie login and form encoding.
+// Its torrent shape, states, filters, sorting and lines are used for every torrent client (Torrent.js).
 // qBittorrent 5 (WebAPI >= 2.11) renamed pause/resume to stop/start, and the
 // paused* states to stopped*: detect via webapiVersion once per page (isV5).
 
@@ -158,8 +159,9 @@ function line(t) {
 }
 
 function detailLine(t) {
+    if (t.message) return t.message       // Transmission / Deluge: what went wrong (an errored torrent)
     var parts = [qsTr("ratio %1").arg((t.ratio || 0).toFixed(2)),
-                 qsTr("%1 seeds, %2 peers").arg(t.num_seeds || 0).arg(t.num_leechs || 0)]
+                 Format.seedsPeers(t.num_seeds || 0, t.num_leechs || 0)]
     if (t.category) parts.push(t.category)
     return parts.join(" · ")
 }

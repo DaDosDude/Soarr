@@ -62,6 +62,28 @@ function addUrl(api, svc, url, name, category, cb) {
     }, 60000)
 }
 
+// Details of a queued download: its files (mode=get_files); of a history item: its stage log (in the slot already):
+// cb(ok, {files: [{name, size, progress}], log: [{kind, time, text}]}, error)
+function details(api, svc, id, historySlot, cb) {
+    if (historySlot) {
+        var log = []
+        ;(historySlot.stage_log || []).forEach(function(stage) {
+            ;(stage.actions || []).forEach(function(a) {
+                log.push({ kind: /fail|error|missing|repair/i.test(a) ? "ERROR" : "INFO", time: 0, text: stage.name + ": " + a })
+            })
+        })
+        if (historySlot.fail_message) log.push({ kind: "ERROR", time: 0, text: historySlot.fail_message })
+        return cb(true, { files: [], log: log }, "")
+    }
+    get(api, svc, "mode=get_files&value=" + enc(id), function(ok, st, d, err) {
+        if (!ok) return cb(false, null, err)
+        cb(true, { files: ((d && d.files) || []).map(function(f) {
+            var size = parseFloat(f.mb || 0) * 1048576, left = parseFloat(f.mbleft || 0) * 1048576
+            return { name: f.filename || "", size: size, progress: size > 0 ? 1 - left / size : 0 }
+        }), log: [] }, "")
+    })
+}
+
 // --- presentation
 var MB = 1048576
 

@@ -105,6 +105,7 @@ def tmdb_lookup(term):
     return []
 
 REMOVED = set()      # queue ids removed via DELETE /queue/{id} (page test: counts follow)
+UNBLOCKED = set()    # blocklist ids removed via DELETE /blocklist/{id}
 
 RELEASES = [
     {"guid": "g1", "indexerId": 4, "indexer": "NZBgeek", "title": "The.Expanse.S01E03.1080p.WEB.h264",
@@ -127,6 +128,10 @@ def handle(h, method, u, q, body):
     h.server.log.append({"method": method, "path": u.path, "query": u.query, "body": body})
     if h.headers.get("X-Api-Key") != "k1":
         return h.send(401, "")
+    if path in ("/series/editor", "/movie/editor") and method in ("PUT", "DELETE"):   # several at once (logged)
+        b = json.loads(body or "{}")
+        if not (b.get("seriesIds") or b.get("movieIds")): return h.send(400, {"message": "no ids"})
+        return h.send(202, [])
     radarr = "includeMovie" in q or one("movieId")
 
     if method == "GET":
@@ -173,6 +178,44 @@ def handle(h, method, u, q, body):
             page = int(one("page", 1))
             recs = [dict(EPISODES[2], series=SERIES[0])] if page == 1 else []
             return h.send(200, {"page": page, "pageSize": 50, "totalRecords": 1, "records": recs})
+        if path == "/blocklist":
+            recs = [r for r in ([{"id": 501, "date": iso(-1), "sourceTitle": "The.Expanse.S01E03.1080p-BAD", "indexer": "NZBgeek (Prowlarr)",
+                                  "quality": {"quality": {"name": "WEBDL-1080p"}}, "seriesId": 1, "episodeIds": [103], "series": SERIES[0],
+                                  "message": "PAR Status: FAILURE - Unpack Status: NONE - Move Status: NONE - Script Status: {scriptStatus} - Delete Status: HEALTH - Mark Status: NONE"},
+                                 {"id": 502, "date": iso(-2), "sourceTitle": "The.Expanse.S01E01.720p-OLD", "indexer": "NZBFinder",
+                                  "quality": {"quality": {"name": "HDTV-720p"}}, "seriesId": 1, "episodeIds": [101], "series": SERIES[0],
+                                  "message": "Manually marked as failed"}]) if r["id"] not in UNBLOCKED]
+            return h.send(200, {"page": int(one("page", 1)), "pageSize": 50, "totalRecords": len(recs),
+                                "records": recs if one("page", "1") == "1" else []})
+        if path == "/manualimport":         # a stuck download's files (downloadId "dl-tv" Sonarr, "dl-movie" Radarr)
+            q_ = {"quality": {"id": 3, "name": "WEBDL-1080p"}, "revision": {"version": 1}}
+            if one("downloadId") == "dl-tv":
+                return h.send(200, [
+                    {"id": 1, "path": "/downloads/tv/Expanse.S01E03/ep.mkv", "relativePath": "Expanse.S01E03/ep.mkv",
+                     "size": 1500000000, "series": SERIES[0], "seasonNumber": 1, "episodes": [EPISODES[2]], "quality": q_,
+                     "languages": [{"id": 1, "name": "English"}], "releaseGroup": "GRP", "downloadId": "dl-tv",
+                     "indexerFlags": 0, "releaseType": "singleEpisode",
+                     "rejections": [{"reason": "Not an upgrade for existing episode file(s)", "type": "permanent"}]},
+                    {"id": 2, "path": "/downloads/tv/Expanse.S01E03/unknown.mkv", "relativePath": "Expanse.S01E03/unknown.mkv",
+                     "size": 900000000, "episodes": [], "quality": q_, "languages": [], "downloadId": "dl-tv",
+                     "rejections": [{"reason": "Unknown Series", "type": "permanent"}]}])
+            if one("downloadId") == "dl-movie":
+                return h.send(200, [
+                    {"id": 3, "path": "/downloads/movies/Arrival/arrival.mkv", "relativePath": "Arrival/arrival.mkv",
+                     "size": 8000000000, "movie": MOVIES[1], "quality": q_, "languages": [], "downloadId": "dl-movie",
+                     "rejections": []}])
+            return h.send(200, [])
+        if path == "/history/since":      # "Since you last looked": Sonarr records carry episodeId, Radarr's movieId
+            if not one("date"): return h.send(400, {"message": "date is required"})
+            return h.send(200, [
+                {"id": 11, "eventType": "downloadFolderImported", "date": iso(-5), "episodeId": 11, "seriesId": 1},
+                {"id": 12, "eventType": "downloadFailed", "date": iso(-4), "episodeId": 12, "seriesId": 1},
+                {"id": 13, "eventType": "downloadFolderImported", "date": iso(-3), "episodeId": 12, "seriesId": 1},
+                {"id": 14, "eventType": "downloadFailed", "date": iso(-2), "episodeId": 13, "seriesId": 1},
+                {"id": 15, "eventType": "downloadFolderImported", "date": iso(-1), "episodeId": 11, "seriesId": 1},
+                {"id": 16, "eventType": "grabbed", "date": iso(-1), "episodeId": 14, "seriesId": 1},
+                {"id": 21, "eventType": "downloadFolderImported", "date": iso(-2), "movieId": 1},
+                {"id": 22, "eventType": "downloadFailed", "date": iso(-1), "movieId": 2}])
         if path == "/history":
             if radarr:
                 recs = [{"id": 1, "eventType": "grabbed", "date": iso(-1), "sourceTitle": "Arrival.2016.1080p",
@@ -233,6 +276,9 @@ def handle(h, method, u, q, body):
         if path in ("/series", "/movie"):
             b = json.loads(body); b["id"] = 99; return h.send(201, b)
     elif method == "DELETE":
+        if path.startswith("/blocklist/") and path[11:].isdigit():
+            UNBLOCKED.add(int(path[11:]))
+            return h.send(200, {})
         if path.startswith("/queue/") and path[7:].isdigit():
             REMOVED.add(int(path[7:]))
             return h.send(200, {})

@@ -39,6 +39,13 @@ public:
     // The service's own web interface for the browser: outside address when away, a .local name replaced by
     // its known IP (the browser can't resolve .local on Sailfish). No credentials in it.
     Q_INVOKABLE QString webUrl(const QVariantMap &service) const;
+    // Reached through its outside address right now (away from home, e.g. over a VPN): the overview says so
+    Q_INVOKABLE bool isAway(const QVariantMap &service) const { return preferOutside(service); }
+    // Wake-on-LAN: the magic packet for this MAC address ("aa:bb:cc:dd:ee:ff" or with "-"), broadcast on every
+    // network the phone is on (UDP port 9; SOARR_WOL_PORT and SOARR_WOL_TARGET in the tests). Never leaves the local network: broadcasts
+    // aren't routed. False for an address that isn't a MAC address or when nothing could be sent.
+    Q_INVOKABLE bool wakeOnLan(const QString &mac) const;
+    Q_INVOKABLE bool isMac(const QString &mac) const;
     // Open Library's cover host while book discovery is on, else "" (Discover → Books)
     Q_INVOKABLE QString coverBase() const;
 
@@ -56,8 +63,9 @@ private:
     void markAway(const QString &key);
 
     // What a request was already retried for (bits): each retry happens at most once, independently
-    // (a qBittorrent request sent to the outside address may still need its login there)
-    enum Retry { Rerouted = 1, LoggedIn = 2, NetworkChanged = 4 };
+    // (a qBittorrent request sent to the outside address may still need its login there); SessionId: Transmission
+    // handed out a new session code (409) and the request went again with it
+    enum Retry { Rerouted = 1, LoggedIn = 2, NetworkChanged = 4, SessionId = 8 };
     // The phone's network changed (or Qt says the network isn't accessible): a fresh QNetworkAccessManager
     // (Qt 5.6 ties the old one to the network it started on), home/away decided anew, requests still out on
     // the old network aborted and sent again. Called before each request.
@@ -75,9 +83,12 @@ private:
                         const QString &path, const QVariant &body, const QJSValue &callback,
                         int timeoutMs, int retried);
     void qbitLogin(const QVariantMap &service, std::function<void(bool, QString)> done);
-    // One login at a time per qBittorrent service and login (the others wait for it); after a refused login no
-    // new attempt with the same login for 10 minutes (qBittorrent bans the IP after 5 failures).
+    // Deluge's web interface: auth.login with the password (its session cookie goes into the jar)
+    void delugeLogin(const QVariantMap &service, std::function<void(bool, QString)> done);
+    // One login at a time per qBittorrent / Deluge service and login (the others wait for it); after a refused
+    // login no new attempt with the same login for 10 minutes (qBittorrent bans the IP after 5 failures).
     void qbitLoginShared(const QVariantMap &service, std::function<void(bool, QString)> done);
+    QHash<QString, QByteArray> m_trSessions;               // Transmission address -> its session code
     QHash<QString, QList<std::function<void(bool, QString)> > > m_qbitWaiting;
     QHash<QString, QPair<qint64, QString> > m_qbitRefused;  // login key -> (when, message)
     void prepare(QNetworkReply *reply, const QVariantMap &service, int timeoutMs);

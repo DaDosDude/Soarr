@@ -20,6 +20,8 @@ Dialog {
         return l
     }
     readonly property bool usesApiKey: currentType.auth === "apikey"
+    // Deluge: its web interface's password only, no username
+    readonly property bool passwordOnly: currentType.auth === "password"
     // Other services (Plex, Home Assistant, …): no key or login here, only where they open
     readonly property bool other: currentType.auth === "none"
     property string openIn: service.openIn === "app" ? "app" : "browser"
@@ -81,9 +83,10 @@ Dialog {
             name: nameField.text.trim() || currentType.label,
             url: fullUrl,
             apiKey: usesApiKey ? apiKeyField.text.trim() : "",
-            username: userField.text,
+            username: passwordOnly ? "" : userField.text,
             password: passField.text,
             insecure: insecureSwitch.checked,
+            hidden: !shownSwitch.checked,
             outside: outsideField.text.trim(),
             openIn: other ? openIn : "browser",
             webUi: other || webUi === "settings" ? "" : webUi,
@@ -98,7 +101,8 @@ Dialog {
     property alias urlText: urlField.text
     property alias outsideText: outsideField.text
     property alias apiKeyText: apiKeyField.text
-    canAccept: urlField.text.trim().length > 0 && (!usesApiKey || apiKeyField.text.trim().length > 0)
+    // Tautulli's and Unraid's key is optional: without it Soarr only opens their web page (Logic.opensOnly)
+    canAccept: urlField.text.trim().length > 0 && (!usesApiKey || apiKeyField.text.trim().length > 0 || currentType.type === "tautulli" || currentType.type === "unraid")
     // Pre-edit text may be what's missing: commit and retry.
     onAcceptBlocked: { Qt.inputMethod.commit(); if (canAccept) accept() }
     onAccepted: Services.save(collect())
@@ -162,6 +166,17 @@ Dialog {
                 font.pixelSize: Theme.fontSizeExtraSmall
                 color: Theme.secondaryHighlightColor
             }
+            // rTorrent: which address (it is often not ruTorrent's page itself)
+            Label {
+                x: Theme.horizontalPageMargin
+                width: parent.width - 2 * Theme.horizontalPageMargin
+                visible: dialog.currentType.type === "rtorrent"
+                text: qsTr("rTorrent's XML-RPC address, e.g. ruTorrent's address or its own port. Soarr adds /RPC2 "
+                           + "unless the address ends with it.")
+                wrapMode: Text.Wrap
+                font.pixelSize: Theme.fontSizeExtraSmall
+                color: Theme.secondaryHighlightColor
+            }
 
             TextField {
                 id: outsideField
@@ -171,7 +186,8 @@ Dialog {
                 text: dialog.service.outside || ""
                 inputMethodHints: Qt.ImhUrlCharactersOnly | Qt.ImhNoPredictiveText | Qt.ImhNoAutoUppercase
                 EnterKey.iconSource: "image://theme/icon-m-enter-next"
-                EnterKey.onClicked: (dialog.usesApiKey ? apiKeyField : dialog.other ? outsideField : userField).focus = true
+                EnterKey.onClicked: (dialog.usesApiKey ? apiKeyField : dialog.other ? outsideField
+                                     : dialog.passwordOnly ? passField : userField).focus = true
             }
             Label {
                 x: Theme.horizontalPageMargin
@@ -193,7 +209,7 @@ Dialog {
                 text: dialog.service.apiKey || ""
                 inputMethodHints: Qt.ImhNoPredictiveText | Qt.ImhNoAutoUppercase | Qt.ImhSensitiveData
                 EnterKey.iconSource: "image://theme/icon-m-enter-next"
-                EnterKey.onClicked: userField.focus = true
+                EnterKey.onClicked: (dialog.passwordOnly ? passField : userField).focus = true
             }
             Label {
                 x: Theme.horizontalPageMargin
@@ -260,7 +276,7 @@ Dialog {
             TextField {
                 id: userField
                 width: parent.width
-                visible: !dialog.other
+                visible: !dialog.other && !dialog.passwordOnly
                 label: dialog.usesApiKey ? qsTr("Basic auth user (optional, proxy)") : qsTr("Username")
                 placeholderText: label
                 text: dialog.service.username || ""
@@ -273,7 +289,8 @@ Dialog {
                 id: passField
                 width: parent.width
                 visible: !dialog.other
-                label: dialog.usesApiKey ? qsTr("Basic auth password (optional)") : qsTr("Password")
+                label: dialog.usesApiKey ? qsTr("Basic auth password (optional)")
+                     : dialog.passwordOnly ? qsTr("Password (of its web interface)") : qsTr("Password")
                 placeholderText: label
                 text: dialog.service.password || ""
                 echoMode: TextInput.Password
@@ -287,6 +304,14 @@ Dialog {
                 text: qsTr("Accept invalid certificates")
                 description: qsTr("Only for self-signed HTTPS on your own network")
                 checked: !!dialog.service.insecure
+            }
+
+            TextSwitch {
+                id: shownSwitch
+                text: qsTr("Show on the overview")
+                description: checked ? "" : qsTr("Hidden from the overview only; still used for downloads, Discover and the "
+                                                 + "server information. Show it again in Settings.")
+                checked: !dialog.service.hidden
             }
 
             Button {

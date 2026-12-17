@@ -96,6 +96,10 @@ Page {
             menu: Component {
                 ContextMenu {
                     MenuItem {
+                        text: qsTr("Details and log")
+                        onClicked: pageStack.push(Qt.resolvedUrl("DownloadDetailsPage.qml"), { service: page.service, itemId: String(rid), title: row.h.name || "", historySlot: row.h })
+                    }
+                    MenuItem {
                         text: qsTr("Retry")
                         visible: row.st.kind === "failure"
                         onClicked: page.retry(rid)

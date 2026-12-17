@@ -1,7 +1,7 @@
 # Soarr
 
 Native Sailfish OS app to manage your self-hosted media stack: Sonarr, Radarr, Lidarr, Whisparr, Chaptarr, NZBGet,
-SABnzbd and qBittorrent, Prowlarr and Bazarr. Talks only to your own servers (Discover's online lists only
+SABnzbd, qBittorrent, Transmission, Deluge and rTorrent, Prowlarr, Bazarr, Seerr and Tautulli, Proxmox and Unraid. Talks only to your own servers (Discover's online lists only
 when you switch them on).
 
 - Library, details, monitoring, interactive search, add, queue, wanted, history
@@ -23,9 +23,25 @@ when you switch them on).
 - Server information at the bottom of the overview: free disk space and issues at a glance; a tap shows disk space per
   disk, the issues your *arr services report, and what was downloaded per day over the last two weeks
 - First start: pick the Discover options, then add your server: one address, tick the services running on it,
-  then each one's API key or login (with a button that opens its web interface on the key page)
+  then each one's API key or login (with a button that opens its web interface on the key page); or restore a
+  backup
 - Edit server: change a whole server at once (address, outside address, add or remove services)
-- NZBGet, SABnzbd and qBittorrent: queue, history, speed limits, add magnet links, `.torrent` and `.nzb` files
+- NZBGet, SABnzbd, qBittorrent, Transmission, Deluge and rTorrent: queue, history, speed limits, add magnet links, `.torrent`
+  and `.nzb` files; details per download (a torrent's files, trackers and peers; NZBGet's log of why post-processing
+  failed)
+- Seerr (Overseerr, Jellyseerr): the requests, approve or decline them; request a title from Discover
+- Tautulli: what is playing on Plex now (stop a stream), the watch history and the most watched
+- Proxmox VE and Unraid: the server's state, its disks, and its VMs and containers, started and stopped from the phone
+- Manual import of a download stuck in the queue (Sonarr, Radarr, Whisparr): pick the series and episodes or the movie
+- Blocklist per *arr service: see why a release was blocked, take it off the list
+- Select several series, movies, artists or authors at once: monitor, unmonitor, search or delete them
+- "Since you last looked": what was imported or failed since you last opened Soarr, on opening, in the server bar
+  and as icons on the cover
+- Opens at once with what it knew last time, then refreshes
+- Backup and restore of all settings (servers with their keys and logins included) in one password-protected file;
+  a new phone can start from it
+- Wake-on-LAN for servers that sleep: by hand, or automatically when switched on
+- Test all connections at once; "Copy log" for bug reports (keys and passwords left out)
 - Open each service's own web interface, in the browser or inside Soarr
 - Other services Soarr doesn't manage (Plex, Jellyfin, Emby, Overseerr, Jellyseerr, Tautulli, Home Assistant,
   Portainer, Unraid, Synology, UGREEN or any number of web pages) on the overview: a tap opens them in the browser
@@ -36,7 +52,7 @@ when you switch them on).
 
 ## Status
 
-Version 0.5.1. Built for Sailfish OS 5.1 and later (aarch64); tested on a Jolla Phone 2026 with Sailfish OS
+Version 0.6.0. Built for Sailfish OS 5.1 and later (aarch64); tested on a Jolla Phone 2026 with Sailfish OS
 5.2. Passes the Harbour validator but is not in the Jolla Store yet.
 
 | Service | State |
@@ -46,13 +62,15 @@ Version 0.5.1. Built for Sailfish OS 5.1 and later (aarch64); tested on a Jolla 
 | Whisparr v2, v3 | Library, details, search, add, queue, wanted, history, calendar |
 | Chaptarr | Authors, books (ebook / audiobook), search, add, queue, wanted, history, calendar, Discover books |
 | NZBGet, SABnzbd | Queue, history (retry), speed limit, add `.nzb` |
-| qBittorrent | List, start/stop, delete, speed limits, add magnet links and `.torrent` |
-| Prowlarr | Indexers (status, enable/disable, test), search across all indexers and grab, statistics, history |
+| qBittorrent, Transmission, Deluge, rTorrent | List, start/stop, recheck, delete, speed limits, add magnet links and `.torrent` |
+| Prowlarr | Indexers (status, enable/disable, test), search across all indexers and grab or send to your downloader, statistics, history |
 | Bazarr | Wanted subtitles (episodes, movies) and search, history, providers, health |
+| Seerr (Overseerr, Jellyseerr) | Requests (approve, decline, delete), request from Discover |
+| Tautulli | Now playing (stop a stream), history, most watched |
+| Proxmox VE, Unraid | Nodes / array and disks, VMs and containers (start, stop); built from their API docs: please report issues |
 | Other services | Opened from the overview, in the browser or inside Soarr |
 
-Planned: Tautulli,
-Overseerr/Jellyseerr, Jackett/NZBHydra2, Transmission/Deluge/rTorrent, notifications. See `docs/ROADMAP.md`.
+See `docs/ROADMAP.md` for what is done and planned.
 
 ## Install
 

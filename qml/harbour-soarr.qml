@@ -5,6 +5,7 @@ import "components"
 import "js/Qbit.js" as Qbit
 import "js/Logic.js" as Logic
 import "js/Discover.js" as Discover
+import "js/Summary.js" as Summary
 
 ApplicationWindow {
     id: app
@@ -29,7 +30,8 @@ ApplicationWindow {
     }
 
     // Magnet links tapped elsewhere and .torrent / .nzb files opened from the downloads (Links: C++
-    // LinkHandler, fed over D-Bus or the command line). Torrents go to qBittorrent, NZBs to NZBGet or SABnzbd: an open
+    // LinkHandler, fed over D-Bus or the command line). Torrents go to a torrent client (qBittorrent, Transmission,
+    // Deluge, rTorrent), NZBs to NZBGet or SABnzbd: an open
     // add dialog of that kind takes them; else that downloader's page opens with its add dialog (several
     // services: pick one first; none: say so).
     function openLinks() {
@@ -38,8 +40,8 @@ ApplicationWindow {
         app.activate()
         var nzbs = uris.filter(function(u) { return Qbit.isNzb(u) })
         var torrents = uris.filter(function(u) { return !Qbit.isNzb(u) })
-        if (torrents.length) handOver("qbittorrent", torrents,
-                                      qsTr("Add a qBittorrent service to open magnet links and torrent files"))
+        if (torrents.length) handOver(["qbittorrent", "transmission", "deluge", "rtorrent"], torrents,
+                                      qsTr("Add a torrent client (qBittorrent, Transmission, Deluge or rTorrent) to open magnet links and torrent files"))
         if (nzbs.length) handOver(["nzbget", "sabnzbd"], nzbs, qsTr("Add an NZBGet or SABnzbd service to open NZB files"))
     }
 
@@ -86,7 +88,34 @@ ApplicationWindow {
         onPendingChanged: app.openLinks()
         onActivateRequested: app.activate()
     }
-    Component.onCompleted: { openStart(); openLinks() }
+    Component.onCompleted: { openStart(); openLinks(); lookCheck() }
+
+    // "Since you last looked" (Summary.js): when Soarr opens or comes to the front, what the *arrs did since the
+    // last time (setting lastLooked, ms): a short message, and the same in the server bar (lookShort / lookSentence)
+    // until the next time. The last look moves to now only when a server answered (else: next time, from the same
+    // moment). The cover counts from the same moment while Soarr is in the background (its "Seen" moves it too).
+    property string lookShort: ""
+    property string lookSentence: ""
+    property bool looking: false
+    function lookCheck() {
+        if (!Services.setupDone || looking) return
+        var last = Number(Services.setting("lastLooked", 0)), now = Date.now()
+        if (!(last > 0)) return Services.setSetting("lastLooked", now)       // first time: from now on
+        looking = true
+        Summary.load(Api, Services.services, last, function(s) {
+            looking = false
+            if (!s.answered) return
+            var text = Summary.sentence(s, last, now)
+            lookShort = Summary.short(s)            // "" when nothing new: the bar's line from last time goes
+            lookSentence = text
+            if (text) notify(text)
+            Services.setSetting("lastLooked", now)
+        })
+    }
+    Connections {
+        target: Qt.application
+        onActiveChanged: if (Qt.application.active) app.lookCheck()
+    }
 
     // Discover's tabs (movies, series, music): only the ones switched on that have a service to add to
     readonly property var discoverKinds: Discover.kinds(Services.services, Services.onlineDiscover && Services.hasTmdbKey,

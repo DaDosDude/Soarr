@@ -2,7 +2,9 @@
 #define SERVICEMANAGER_H
 
 #include <QHash>
+#include <QJSValue>
 #include <QObject>
+#include <QThreadPool>
 #include <QString>
 #include <QVariantList>
 #include <QVariantMap>
@@ -26,6 +28,8 @@ class ServiceManager : public QObject
 
 public:
     explicit ServiceManager(QObject *parent = nullptr);
+    // Waits for backups being sealed or opened: their answer is queued to this object
+    ~ServiceManager() override;
 
     QVariantList services() const { return m_services; }
     QVariantList serviceTypes() const;
@@ -53,6 +57,27 @@ public:
     bool builtinTmdbKey() const;              // built with tmdb.key (approved by Dos, 2026-12-06)
     bool ownTmdbKey() const;                  // the user entered one; it goes first
     Q_INVOKABLE void setTmdbKey(const QString &key);   // stored encrypted; empty removes it
+
+    // Instant start: the last known data (libraries, the overview's lines, server information) as JSON files in
+    // the cache folder (~/.cache/harbour-soarr/harbour-soarr), shown at once on the next start. Never secrets:
+    // only what the servers answered (no addresses with keys in them). name: letters, digits, "-" and "_".
+    // Writing happens on a background thread, one file after the other; reading is immediate (null if none).
+    Q_INVOKABLE QVariant cacheRead(const QString &name) const;
+    Q_INVOKABLE void cacheWrite(const QString &name, const QVariant &data);
+    Q_INVOKABLE void cacheRemove(const QString &name);
+    // What a service's cached data belongs to: a hash of its address, key and login (not the key itself), so
+    // data of a service pointed at another server or account isn't shown
+    Q_INVOKABLE QString cacheKey(const QVariantMap &service) const;
+
+    // Backup and restore of all settings (Dos, 2026-12-17): every service (with its keys and logins) and every app
+    // setting in one file in ~/Downloads ("Soarr backup <date>.soarr"), protected by a password the user picks
+    // (SecretStore::sealWithPassword), so it opens on another phone. Restoring overwrites everything: the current
+    // services and settings go, the backup's take their place. Sealing/opening runs on a background thread; the
+    // callback comes on the UI thread: exportBackup → cb(ok, file name or error); restoreBackup → cb(ok,
+    // {services} or error). Never logged, never cached.
+    Q_INVOKABLE QVariantList backupFiles() const;          // [{name, path, date (ms)}], newest first
+    Q_INVOKABLE void exportBackup(const QString &password, const QJSValue &callback);
+    Q_INVOKABLE void restoreBackup(const QString &path, const QString &password, const QJSValue &callback);
     // For ApiClient: TMDB key if online discovery is allowed and a key is there, else empty.
     static QString tmdbKeyIfAllowed();
     // The user allows talking to ListenBrainz (listenbrainz.org, no key) for the music lists on Discover; off by
@@ -74,6 +99,12 @@ public:
 
 signals:
     void servicesChanged();
+private slots:
+    void backupDone(int job, bool ok, const QVariant &result, const QString &error);
+public:
+    static QString backupDir();
+    static int backupIterations;                        // the tests make it quick
+signals:
     void prefsChanged();
 
 private:
@@ -89,6 +120,11 @@ private:
     // keyed "<id>/<field>". Written back unchanged so a failed decrypt never
     // wipes the stored secret; dropped when the user saves that service.
     QHash<QString, QString> m_keepCipher;
+    QThreadPool m_cacheWriter;                          // one thread: writes in the order they were asked
+    QHash<int, QJSValue> m_backupJobs;                  // callbacks of backups being sealed or opened
+    QHash<int, bool> m_backupRestoring;
+    int m_backupJob = 0;
+    QVariantMap applyBackup(const QVariantMap &data);
 };
 
 #endif

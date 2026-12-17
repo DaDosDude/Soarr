@@ -227,11 +227,106 @@ function command(api, svc, body, cb) {
     api.call(svc, "POST", base(svc) + "/command", body, cb)
 }
 
+// ---- manual import (Sonarr, Radarr, Whisparr): a download the *arr couldn't import by itself ----
+// Lidarr (tracks, releases) and Chaptarr (editions) match differently: their web interface does it.
+function canManualImport(svc) { return isSonarr(svc) || svc.type === "radarr" || isWhisparr3(svc) }
+
+// The download's files as the *arr sees them: [{path, relativePath, size, series, seasonNumber, episodes, movie,
+// quality, languages, releaseGroup, downloadId, indexerFlags, releaseType, rejections: [{reason, type}]}]
+function manualImportList(api, svc, downloadId, cb) {
+    api.call(svc, "GET", base(svc) + "/manualimport" + qs({ downloadId: downloadId, filterExistingFiles: true }), null,
+             cb, LIBRARY_TIMEOUT)
+}
+
+// Has what it needs to be imported: a series and its episode(s), or a movie
+function importMatched(svc, it) {
+    if (!it) return false
+    if (isSonarr(svc)) return !!(it.series && it.series.id) && (it.episodes || []).length > 0
+    return !!(it.movie && it.movie.id)
+}
+
+// "The Expanse · S01E02, S01E03" / "Dune (2021)"; "" when nothing is matched
+function matchText(svc, it) {
+    if (!importMatched(svc, it)) return ""
+    if (isSonarr(svc))
+        return it.series.title + " · " + it.episodes.map(function(e) { return episodeCode(e.seasonNumber, e.episodeNumber) }).join(", ")
+    return it.movie.title + (it.movie.year ? " (" + it.movie.year + ")" : "")
+}
+
+function rejectionText(it) {
+    return ((it && it.rejections) || []).map(function(r) { return r.reason }).filter(function(r) { return !!r }).join("; ")
+}
+
+// One file for the ManualImport command, with the match the user chose (quality, languages as the *arr detected)
+function manualImportFile(svc, it) {
+    var f = { path: it.path, quality: it.quality, languages: it.languages || [], releaseGroup: it.releaseGroup || "",
+              downloadId: it.downloadId || "", indexerFlags: it.indexerFlags || 0 }
+    if (isSonarr(svc)) {
+        f.seriesId = it.series.id
+        f.episodeIds = it.episodes.map(function(e) { return e.id })
+        if (it.releaseType) f.releaseType = it.releaseType
+    } else {
+        f.movieId = it.movie.id
+    }
+    return f
+}
+
+// Imports the chosen files ("auto": moved or copied as the *arr is set up to)
+function manualImport(api, svc, items, cb) {
+    command(api, svc, { name: "ManualImport", importMode: "auto",
+                        files: items.map(function(it) { return manualImportFile(svc, it) }) }, cb)
+}
+
 function searchItem(api, svc, id, cb) {
     command(api, svc, isSonarr(svc) ? { name: "SeriesSearch", seriesId: id }
                     : isLidarr(svc) ? { name: "ArtistSearch", artistId: id }
                     : isChaptarr(svc) ? { name: "AuthorSearch", authorId: id }
                                     : { name: "MoviesSearch", movieIds: [id] }, cb)
+}
+
+// ---- several at once (the library's selection): the *arrs' editor endpoints ----
+// Chaptarr goes item by item: its authors carry an ebook and an audiobook flag (setMonitored), and deleting one
+// kept as both needs to say so (deleteItem); its editor endpoint does neither.
+// {seriesIds | movieIds | artistIds | authorIds: ids}
+function editorIds(svc, ids) { var b = {}; b[noun(svc) + "Ids"] = ids; return b }
+
+// One call per item, cb once: the first error, after all were tried
+function eachItem(list, call, cb) {
+    var left = list.length, firstError = "", lastStatus = 0
+    if (!left) return cb(true, 200, null, "")
+    list.forEach(function(x) {
+        call(x, function(ok, st, d, err) {
+            lastStatus = st
+            if (!ok && !firstError) firstError = err || qsTr("HTTP %1").arg(st)
+            if (--left === 0) cb(!firstError, lastStatus, null, firstError)
+        })
+    })
+}
+
+// items: the library's records (Chaptarr needs them whole)
+function monitorMany(api, svc, items, monitored, cb) {
+    if (isChaptarr(svc))
+        return eachItem(items, function(it, done) { setMonitored(api, svc, it, !!monitored, done) }, cb)
+    var b = editorIds(svc, items.map(function(it) { return it.id }))
+    b.monitored = !!monitored
+    api.call(svc, "PUT", base(svc) + "/" + noun(svc) + "/editor", b, cb, LIBRARY_TIMEOUT)
+}
+
+// Removes them from the *arr; deleteFiles: their files on disk too
+function deleteMany(api, svc, items, deleteFiles, cb) {
+    if (isChaptarr(svc))
+        return eachItem(items, function(it, done) { deleteItem(api, svc, it.id, deleteFiles, false, done) }, cb)
+    var b = editorIds(svc, items.map(function(it) { return it.id }))
+    b.deleteFiles = !!deleteFiles
+    api.call(svc, "DELETE", base(svc) + "/" + noun(svc) + "/editor", b, cb, LIBRARY_TIMEOUT)
+}
+
+// A search for each: Radarr (and Whisparr v3) takes them in one command, the others one by one
+function searchMany(api, svc, items, cb) {
+    var ids = items.map(function(it) { return it.id })
+    if (!isSonarr(svc) && !isLidarr(svc) && !isChaptarr(svc))
+        return command(api, svc, { name: "MoviesSearch", movieIds: ids }, cb)
+    eachItem(ids, function(id, done) { searchItem(api, svc, id, done) }, cb)
 }
 
 function refreshItem(api, svc, id, cb) {
@@ -455,10 +550,12 @@ function wanted(api, svc, page, cb) {
     else if (isChaptarr(svc)) { p.sortKey = "releaseDate"; p.sortDirection = "descending"; p.includeAuthor = true }
     else { p.sortKey = "movieMetadata.sortTitle"; p.sortDirection = "ascending" }
     api.call(svc, "GET", base(svc) + "/wanted/missing" + qs(p), null, function(ok, st, d, err) {
+        if (ok && (!d || typeof d !== "object")) return cb(false, [], 0, qsTr("Unexpected answer (is this address the service's own?)"))
         if (ok) return cb(true, d.records || [], d.totalRecords || 0, "")
         if (counted(svc) || st !== 404) return cb(false, [], 0, err)
         loadLibrary(api, svc, function(ok2, st2, d2, err2) {
             if (!ok2) return cb(false, [], 0, err2)
+            if (!Array.isArray(d2)) return cb(false, [], 0, qsTr("Unexpected answer (is this address the service's own?)"))
             var list = d2.filter(function(m) { return m.monitored && !m.hasFile && m.isAvailable })
             list.sort(function(a, b) { return sortKey(a) < sortKey(b) ? -1 : 1 })
             cb(true, list, list.length, "")
@@ -470,8 +567,34 @@ function history(api, svc, page, cb) {
     var p = includes(svc, { page: page, pageSize: PAGE_SIZE, sortKey: "date", sortDirection: "descending" })
     api.call(svc, "GET", base(svc) + "/history" + qs(p), null, function(ok, st, d, err) {
         if (!ok) return cb(false, [], 0, err)
+        if (!d || typeof d !== "object") return cb(false, [], 0, qsTr("Unexpected answer (is this address the service's own?)"))
         cb(true, d.records || [], d.totalRecords || 0, "")
     })
+}
+
+// Blocklist (releases the *arr won't grab again), newest first, paged: cb(ok, records, total, error)
+function blocklist(api, svc, page, cb) {
+    var p = includes(svc, { page: page, pageSize: PAGE_SIZE, sortKey: "date", sortDirection: "descending" })
+    api.call(svc, "GET", base(svc) + "/blocklist" + qs(p), null, function(ok, st, d, err) {
+        if (!ok) return cb(false, [], 0, err)
+        if (!d || !Array.isArray(d.records)) return cb(false, [], 0, qsTr("Unexpected answer (is this address the service's own?)"))
+        cb(true, d.records, d.totalRecords || 0, "")
+    })
+}
+// Takes one release off the blocklist: it may be grabbed again
+function removeBlocklist(api, svc, id, cb) { api.call(svc, "DELETE", base(svc) + "/blocklist/" + id, null, cb) }
+
+// Why it was blocklisted. NZBGet's long status line ("PAR Status: FAILURE - Unpack Status: NONE - …") is cut to
+// the parts that failed ("PAR: FAILURE"); other messages as they are.
+function blocklistReason(r) {
+    var m = String((r && r.message) || "")
+    if (/PAR Status:/.test(m)) {
+        var bad = m.split(" - ").map(function(p) { return p.split(": ") })
+            .filter(function(kv) { return kv.length === 2 && ["NONE", "SUCCESS", "{scriptStatus}"].indexOf(kv[1].trim()) < 0 })
+            .map(function(kv) { return kv[0].replace(" Status", "") + ": " + kv[1].trim() })
+        return bad.length ? bad.join(" · ") : m
+    }
+    return m
 }
 
 // True while more pages exist (stops when the server returns nothing new).

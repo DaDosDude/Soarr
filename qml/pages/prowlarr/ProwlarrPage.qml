@@ -119,7 +119,7 @@ Page {
                 x: Theme.horizontalPageMargin
                 anchors.verticalCenter: parent.verticalCenter
             }
-            description: page.loading && !page.list.length ? "" : qsTr("%n indexer(s)", "", page.list.length)
+            description: page.loading && !page.list.length ? "" : (page.list.length === 1 ? qsTr("1 indexer") : qsTr("%1 indexers").arg(page.list.length))
         }
 
         ViewPlaceholder {

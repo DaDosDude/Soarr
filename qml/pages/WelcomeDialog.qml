@@ -13,6 +13,16 @@ Dialog {
     property alias webUiInApp: webUiSwitch.checked
     property alias webUiLogins: webUiLoginsSwitch.checked
 
+    // Restored from a backup: the switches show the restored settings, so accepting keeps them (instead of writing
+    // this dialog's defaults over them)
+    function takeRestored() {
+        onlineSwitch.checked = Services.onlineDiscover
+        musicSwitch.checked = Services.onlineMusic
+        booksSwitch.checked = Services.onlineBooks
+        webUiSwitch.checked = Services.setting("webUiIn", "browser") === "app"
+        webUiLoginsSwitch.checked = String(Services.setting("webUiLogins", false)) === "true"
+    }
+
     // Discover on: it is the start page, so go there once the dialog is gone (app.goDiscover)
     onAccepted: {
         Services.onlineDiscover = online
@@ -92,6 +102,16 @@ Dialog {
                 description: checked ? qsTr("Cookies and site data are kept, so you stay logged in")
                                      : qsTr("Private: history, cookies and logins are removed when the page closes")
             }
+            // A new phone: the servers from a Soarr backup in Downloads, instead of entering them again
+            Button {
+                anchors.horizontalCenter: parent.horizontalCenter
+                visible: !Services.services.length && Services.backupFiles().length > 0
+                text: qsTr("Restore from a backup")
+                onClicked: {
+                    var p = pageStack.push(Qt.resolvedUrl("RestorePage.qml"))
+                    p.restored.connect(dialog.takeRestored)
+                }
+            }
             Label {
                 x: Theme.horizontalPageMargin
                 width: parent.width - 2 * Theme.horizontalPageMargin
@@ -100,7 +120,7 @@ Dialog {
                 font.pixelSize: Theme.fontSizeSmall
                 color: Theme.secondaryHighlightColor
                 text: qsTr("Next: your server. Its address once, then tick what runs on it (Sonarr, Radarr, Lidarr, Whisparr, Chaptarr, "
-                           + "NZBGet, SABnzbd, qBittorrent, Prowlarr, Bazarr, and others to open such as Plex or Home Assistant); "
+                           + "NZBGet, SABnzbd, qBittorrent, Transmission, Deluge, rTorrent, Prowlarr, Bazarr, Seerr, Tautulli, Proxmox, Unraid, and others to open such as Plex or Home Assistant); "
                            + "after that each one's API key or login. "
                            + "Has it got an address for outside your home too (VPN, reverse proxy)? Tick that and enter it as well.")
             }

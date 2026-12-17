@@ -28,6 +28,15 @@ public:
     // False if the key file could not be read or created.
     static bool available();
 
+    // A backup file's content, protected by a password the user picks (not by this phone's key, so it opens on
+    // another phone): key = PBKDF2-HMAC-SHA256(password, random salt, iterations), then the same CTR keystream +
+    // HMAC as above. Layout: "SOARRBK1", iterations (4 bytes), salt (16), nonce (16), ciphertext, MAC (32).
+    // Slow on purpose (guessing passwords): call it off the UI thread.
+    static QByteArray sealWithPassword(const QByteArray &plain, const QString &password, int iterations = 100000);
+    // False: wrong password, damaged, or not a Soarr backup
+    static bool openWithPassword(const QByteArray &sealed, const QString &password, QByteArray *plain);
+    static QByteArray pbkdf2(const QByteArray &password, const QByteArray &salt, int iterations, int length = 32);
+
 private:
     static QByteArray fileKey();
     static QList<QByteArray> legacyKeys();

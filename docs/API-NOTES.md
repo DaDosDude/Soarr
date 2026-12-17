@@ -230,6 +230,148 @@ Readarr itself is not supported (retired upstream, its metadata server is gone; 
   v5 option `stopped=true`, v4 `paused=true`. `urls` takes several links separated by newlines.
 - `eta` 8640000 = unknown/infinite.
 
+## Editor endpoints (several at once)
+
+- Sonarr `PUT /api/v3/series/editor {seriesIds, monitored}`, `DELETE /api/v3/series/editor {seriesIds, deleteFiles}`
+  (a body on DELETE: ApiClient sends it through `sendCustomRequest` with a QIODevice). Radarr the same with
+  `/movie/editor` and `movieIds` (also `addImportExclusion`); Lidarr `/api/v1/artist/editor` (`artistIds`),
+  Chaptarr/Readarr `/api/v1/author/editor` (`authorIds`). Search: Radarr `MoviesSearch {movieIds: [...]}`; Sonarr
+  `SeriesSearch` takes one `seriesId` (one command each), Lidarr `ArtistSearch`, Chaptarr `AuthorSearch` likewise.
+- Checked against the mock only (writes to the library).
+
+## Download details
+
+- NZBGet `loadlog [NZBID, 0, count]` → `[{ID, Kind (INFO/WARNING/ERROR/DETAIL), Time (s), Text}]`, for queue and
+  history items (checked on the NZBGet test server: "Post-process-script … failed"); `listfiles [0, 0, NZBID]`
+  (queue only; empty for history).
+- SABnzbd `mode=get_files&value=<nzo_id>` → `{files: [{filename, mb, mbleft, status}]}`; history slots carry
+  `stage_log: [{name, actions: [text]}]` and `fail_message`.
+- qBittorrent `GET /api/v2/torrents/files?hash=`, `/torrents/trackers?hash=` (status 0 disabled … 4 not working;
+  pseudo-trackers "** [DHT] **" etc.), `/sync/torrentPeers?hash=&rid=0` → `peers: {"ip:port": {client, progress,
+  dl_speed, up_speed}}`.
+- Transmission `torrent-get {ids: [hash], fields: [files, fileStats, trackerStats, peers]}`; Deluge
+  `core.get_torrent_status [id, [files, file_progress, trackers, tracker_status, peers]]` (checked on both).
+
+## Manual import (Sonarr v4, Radarr v5, Whisparr)
+
+- `GET /api/v3/manualimport?downloadId=<queue record's downloadId>&filterExistingFiles=true` → files:
+  `path`, `relativePath`, `size`, `series` + `seasonNumber` + `episodes` (Sonarr) or `movie` (Radarr), `quality`,
+  `languages`, `releaseGroup`, `downloadId`, `indexerFlags`, `releaseType` (Sonarr), `rejections: [{reason, type}]`
+  (`permanent` / `temporary`). Read-only: it only looks at the download's folder.
+- Import: `POST /api/v3/command {name: "ManualImport", importMode: "auto"|"move"|"copy", files: [{path, seriesId,
+  episodeIds, quality, languages, releaseGroup, downloadId, indexerFlags, releaseType} | {path, movieId, …}]}`.
+- Lidarr (`albumId`, `albumReleaseId`, `trackIds`) and Chaptarr/Readarr (`bookId`, `foreignEditionId`) need their
+  own matching; not in Soarr (yet).
+- Checked against the documented API only: Dos's queues were empty on 2026-12-17 and importing writes to the
+  library (not done on his servers).
+
+## Transmission (RPC; checked against 4.1.5 in Docker, 2026-12-16)
+
+- `POST /transmission/rpc` `{method, arguments}` → `{result: "success" | what went wrong, arguments}`. An unknown
+  method answers 200 with `result` "no method name" / "method name not recognized".
+- **Session code**: a request without the current `X-Transmission-Session-Id` gets `409` with a new one in that
+  header; send again with it (ApiClient keeps it per address). Basic auth when set; wrong login `401`.
+- `torrent-get {fields}` → `torrents`: `hashString`, `status` (0 stopped, 1 check wait, 2 checking, 3 download wait,
+  4 downloading, 5 seed wait, 6 seeding), `error` (3 = local error, 1/2 tracker), `percentDone`, `sizeWhenDone`,
+  `leftUntilDone`, `rateDownload/Upload`, `eta` (−1/−2 unknown), `uploadRatio` (−1 none), `labels`, `addedDate`,
+  `doneDate`, `metadataPercentComplete` (magnet still fetching).
+- `ids` takes hash strings; leaving `ids` out means every torrent. `torrent-start/stop/verify`,
+  `torrent-remove {delete-local-data}`. Changes show up a moment later (stop: status still 4 right after).
+- `torrent-add {filename: magnet or URL | metainfo: base64, paused}` → `torrent-added` / `torrent-duplicate`; a bad
+  file: `result` "invalid or corrupt torrent file".
+- `session-get {fields}`: `version` ("4.1.5 (hash)"), `speed-limit-down` (kB/s, 1000 bytes) +
+  `speed-limit-down-enabled`, `alt-speed-enabled`, `download-dir`. `session-set` changes them.
+  `session-stats` → `downloadSpeed`, `uploadSpeed`.
+- `free-space {path}` → `size-bytes` and `totalSize` (−1 and an error `result` when the folder doesn't exist).
+
+## Tautulli (checked against Tautulli 2.19.2 connected to Dos's Plex, 2026-12-17: read-only, with a real stream)
+
+- `GET /api/v2?apikey=…&cmd=…` → `{response: {result: "success"|"error", message, data}}` (a wrong key: result
+  "error", message "Invalid apikey", HTTP 200). `get_tautulli_info` (`tautulli_version`), `get_activity`
+  (`stream_count`, `total_bandwidth` kbit/s, `sessions: [{session_key, session_id, media_type, title,
+  grandparent_title, parent_media_index, media_index, friendly_name, player, state, progress_percent,
+  transcode_decision, stream_video_full_resolution, bandwidth, location (lan|wan), thumb, grandparent_thumb}]`),
+  `get_history` (`start`, `length` → `{recordsFiltered, data}`), `get_home_stats` (`time_range`, `stats_count` →
+  `[{stat_id, stat_title, rows}]`), `terminate_session` (`session_id`, `message`; Plex Pass), `pms_image_proxy`
+  (`img`, `width`, `fallback`) for pictures.
+
+## Proxmox VE (from its API docs; not checked against a real server)
+
+- `https://host:8006/api2/json`, `Authorization: PVEAPIToken=user@realm!tokenid=secret` (Datacenter → Permissions
+  → API Tokens; a token without "privilege separation" has the user's rights). Answers `{data: …}`; 401 text
+  "authentication failure". `GET /version`, `GET /cluster/resources` (nodes, qemu, lxc, storage: `type`, `node`,
+  `vmid`, `name`, `status`, `cpu` 0..1, `maxcpu`, `mem`, `maxmem`, `disk`, `maxdisk`, `uptime`, `template`),
+  `POST /nodes/{node}/{qemu|lxc}/{vmid}/status/{start|shutdown|stop|reboot}` → a task id (UPID).
+- Usually a self-signed certificate: "Accept invalid certificates" in the service.
+
+## Unraid 7 API (GraphQL; from its docs, not checked against a real server)
+
+- `POST /graphql {query, variables}`, key in `x-api-key` (Settings → Management Access → API Keys). Errors:
+  `{errors: [{message}]}` (also with HTTP 200). Queries used: `info { os { hostname release } versions { core {
+  unraid } } }`, `array { state capacity { kilobytes { free used total } } disks/parities/caches { name size temp
+  status fsSize fsFree fsUsed } }`, `docker { containers { id names image state status autoStart } }`, `vms {
+  domains { id name state } }`; mutations `docker { start(id:) / stop(id:) { id state } }`, `vm { start(id:) /
+  stop(id:) }`. Field names may differ between versions: each part is its own query.
+
+## Seerr (Overseerr / Jellyseerr; checked against Seerr 3.5.2 in Docker with a Jellyfin 12.4 test server, 2026-12-17)
+
+- `/api/v1`, key in `X-Api-Key` (Settings → General). `/status` (`{version}`) answers without the key; everything else
+  without it or with a wrong one: 403 `{"error": "You do not have permission to access this endpoint"}`. Before
+  setup (no media server connected) even the right key gets 403.
+- `GET /request/count` → `{total, movie, tv, pending, approved, declined, processing, available, completed}`.
+- `GET /request?take=&skip=&filter=all|pending|approved|processing|available|declined&sort=added` →
+  `{pageInfo: {pages, pageSize, results (total), page}, results: [{id, status (1 pending, 2 approved, 3 declined,
+  4 failed, 5 completed), type (movie|tv), createdAt, canRemove, seasons: [{seasonNumber, status}], media: {tmdbId,
+  mediaType, status (1 unknown, 2 pending, 3 processing, 4 partly available, 5 available)}, requestedBy:
+  {displayName, jellyfinUsername, …}}]}`. No title: `GET /movie/{tmdbId}` (`title`, `releaseDate`) and
+  `/tv/{tmdbId}` (`name`, `firstAirDate`), which Seerr looks up on TMDB itself.
+- `POST /request/{id}/approve` and `/decline` (200), `DELETE /request/{id}` (204), `POST /request {mediaType,
+  mediaId, seasons: "all"|[n]}` (201). An admin's (and the API key's) requests are approved at once.
+- Jellyfin 12 for the test chain: `Authorization: MediaBrowser Client=…, Token=…` (not X-Emby-Authorization); the
+  old Jellyseerr 2.7.3 image could no longer log in to it.
+
+## rTorrent (XML-RPC; checked against rTorrent 0.16.28 in Docker, crazymax/rtorrent-rutorrent, 2026-12-17)
+
+- `POST <address>/RPC2` (ruTorrent's web server or rTorrent's own port; Soarr adds `/RPC2` when the address doesn't
+  end with it), `text/xml` methodCall; basic auth when the web server asks. Answers `<i8>` for numbers; a fault:
+  `<fault>` with `faultCode` / `faultString` ("method 'x' not defined", "Could not find info-hash.").
+- List: `d.multicall2 ["", "main", "d.hash=", "d.name=", …]` → one array per torrent in the fields' order.
+  `d.is_open` / `d.is_active` / `d.complete` / `d.hashing`; `d.ratio` in thousandths; `d.custom1` = ruTorrent's
+  label, URL-encoded; `d.load_date`, `d.timestamp.finished`; a magnet still fetching is named "<HASH>.meta".
+- Start: `d.open` + `d.start`; stop (as ruTorrent): `d.stop` + `d.close`; `d.check_hash`; `d.erase` (files stay,
+  unless ruTorrent's erasedata plugin sees `d.custom5` = "1" first). Several at once: `system.multicall
+  [[{methodName, params}]]` → `[[value] | {faultCode, faultString}]`.
+- Add: `load.start` / `load.normal` (paused) `["", url]`, `load.raw_start` / `load.raw` `["", <base64>]`.
+- Speeds: `throttle.global_down.rate`, `throttle.global_up.rate`; limit `throttle.global_down.max_rate` (bytes/s,
+  0 = none) and `….set ["", bytes]`. No alternative speed. `d.free_diskspace` per torrent.
+- Details: `f.multicall [hash, "", "f.path=", "f.size_bytes=", "f.completed_chunks=", "f.size_chunks="]`,
+  `t.multicall` (`t.url=`, …; "dht://" left out), `p.multicall` (`p.address=`, `p.client_version=`, …).
+- The test container's DHT was "auto": switched off (`dht.mode.set disable`, `protocol.pex.set 0`).
+
+## Deluge (web JSON-RPC; checked against Deluge 2.2.0 in Docker, 2026-12-16)
+
+- `POST /json` `{method, params, id}` → `{result, error: null | {message, code}, id}`, always HTTP 200.
+- **Login**: `auth.login [password]` → `result` true (cookie `_session_id`) / false. Without it every call answers
+  error code 1 "Not authenticated". No username.
+- **The web interface talks to a separate daemon** and may not be connected to it (after a restart): then
+  `web.update_ui` says `connected: false` and daemon methods (`core.*`, `daemon.*`) answer code 2 "Unknown method".
+  `web.get_hosts` → `[[id, host, port, status]]`, `web.connect [id]` → the daemon's method list. Soarr connects to
+  the first host (Deluge.js `daemon()`).
+- `web.update_ui [fields, {}]` → `{connected, torrents: {id: {…}}, stats: {download_rate, upload_rate,
+  max_download (KiB/s, −1 none), free_space}}`. Fields: `name`, `state` (Downloading, Seeding, Paused, Checking,
+  Queued, Error, Moving, Allocating), `progress` (0–100), `total_wanted`, `total_done`,
+  `download/upload_payload_rate`, `eta` (0 = none), `ratio` (−1 none), `num_seeds`, `num_peers`, `label`,
+  `time_added`, `completed_time` (floats), `is_finished`, `message`.
+- `core.pause_torrents [ids]`, `core.resume_torrents [ids]`, `core.force_recheck [ids]`,
+  `core.remove_torrents [ids, remove_data]` (→ list of [id, error] that failed), `core.set_config
+  [{max_download_speed}]`, `core.get_free_space` (−1 when the folder is missing), `daemon.get_version` ("2.2.0";
+  `daemon.info` doesn't exist in 2.x).
+- Add: `core.add_torrent_magnet [uri, {add_paused}]`, `core.add_torrent_url [url, opts]`,
+  `core.add_torrent_file [filename, base64, opts]` (bad file: error "Unable to add torrent file!").
+- No alternative speed (only through its scheduler plugin).
+- The test container joins the public DHT by default: switched off there (dht, lsd, utpex, upnp, natpmp) so test
+  servers don't reach out either. Same for Transmission (dht, pex, lpd, port forwarding).
+
 ### Cover / interactive search (Sonarr 4, Radarr 7)
 - Latest imports: `GET /api/v3/history?eventType=3&sortKey=date&sortDirection=descending&includeSeries=true`
   (Radarr: `includeMovie=true`); 3 = downloadFolderImported in both. Records carry the series/movie with images.

@@ -56,6 +56,8 @@ def sab(q, files):
     mode = (q.get("mode") or [""])[0]; name = (q.get("name") or [""])[0]; value = (q.get("value") or [""])[0]
     slots = SAB["slots"]
     def find(i): return [x for x in slots if x["nzo_id"] == i]
+    if mode == "get_files":
+        return {"files": [{"filename": "show.part01.rar", "mb": "100.00", "mbleft": "50.00", "status": "active"}]}
     if mode == "queue" and not name:
         left = sum(float(x["mbleft"]) for x in slots)
         for i, x in enumerate(slots): x["index"] = i
@@ -119,6 +121,11 @@ def nzbget(method, params):
     if method == "version": return "24.3", None
     if method == "status": return _status(), None
     if method == "listgroups": return g, None
+    if method == "listfiles":
+        return [{"ID": 1, "NZBID": params[2], "Filename": "show.part01.rar", "FileSizeMB": 100, "RemainingSizeMB": 25}], None
+    if method == "loadlog":
+        return [{"ID": 1, "Kind": "INFO", "Time": 1796924151, "Text": "Unpack successful"},
+                {"ID": 2, "Kind": "ERROR", "Time": 1796924220, "Text": "Post-process-script SlowPP failed (terminated with unknown status)"}], None
     if method == "history": return NZB["history"], None
     if method == "pausedownload": NZB["paused"] = True; return True, None
     if method == "resumedownload": NZB["paused"] = False; return True, None
@@ -179,6 +186,16 @@ def qbit(h, method, path, q, form):
     if method == "GET":
         if path == "/api/v2/app/version": return h.send(200, "v5.1.0", "text/plain")
         if path == "/api/v2/app/webapiVersion": return h.send(200, "2.11.4", "text/plain")
+        if path == "/api/v2/torrents/files":
+            return h.send(200, [{"index": 0, "name": "ubuntu/ubuntu.iso", "size": 6 * 1024 * MB, "progress": 0.42},
+                                {"index": 1, "name": "ubuntu/readme.txt", "size": 2048, "progress": 1}])
+        if path == "/api/v2/torrents/trackers":
+            return h.send(200, [{"url": "** [DHT] **", "status": 2, "msg": "", "num_seeds": 0, "num_leeches": 0},
+                                {"url": "https://torrent.ubuntu.com/announce", "status": 2, "msg": "", "num_seeds": 120, "num_leeches": 4},
+                                {"url": "udp://dead.example:6969", "status": 4, "msg": "Connection timed out", "num_seeds": -1, "num_leeches": -1}])
+        if path == "/api/v2/sync/torrentPeers":
+            return h.send(200, {"rid": 1, "peers": {"10.0.0.5:51413": {"client": "Transmission 4.0", "progress": 1,
+                                                                         "dl_speed": 500000, "up_speed": 0}}})
         if path == "/api/v2/sync/maindata":
             return h.send(200, {"rid": 1, "server_state": {"free_space_on_disk": 300 * 1024 * MB}})
         if path == "/api/v2/torrents/info":

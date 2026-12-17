@@ -61,6 +61,9 @@ Dialog {
     property alias outsideOn: outsideSwitch.checked
     property alias reviewKeys: keysSwitch.checked
     property alias insecureOn: insecureSwitch.checked
+    // Wake-on-LAN: the server's MAC address (optional; the page underneath keeps it as setting "wol.<host>")
+    property alias macText: macField.text
+    readonly property bool macOk: macField.text.trim() === "" || Api.isMac(macField.text)
 
     // Tick or untick a service; port (text as typed) left out: the one it had, else the usual one
     function pick(type, on, port) {
@@ -119,12 +122,13 @@ Dialog {
         outsideSwitch.checked = st.outside.length > 0
         insecureSwitch.checked = st.insecure
         picked = st.picked
+        macField.text = Services.setting("wol." + editHost.toLowerCase(), "")
         webPages = st.webPages.map(function(w) { return { id: w.id, name: w.name, port: w.port, portless: w.port === "" } })
     }
 
     // A ticked type the server already has would become a second copy of it (adding, or editing onto another server)
     readonly property bool duplicates: picks.some(function(p) { return existing(p.type) })
-    canAccept: host.length > 0 && (picks.length > 0 || editing) && clash === "" && portsOk && !duplicates
+    canAccept: host.length > 0 && (picks.length > 0 || editing) && clash === "" && portsOk && !duplicates && macOk
     onAcceptBlocked: { Qt.inputMethod.commit(); if (canAccept) accept() }
 
     SilicaFlickable {
@@ -177,6 +181,16 @@ Dialog {
                 wrapMode: Text.Wrap
                 font.pixelSize: Theme.fontSizeExtraSmall
                 color: Theme.secondaryHighlightColor
+            }
+
+            TextField {
+                id: macField
+                width: parent.width
+                label: dialog.macOk ? qsTr("MAC address for Wake-on-LAN (optional)") : qsTr("Not a MAC address (aa:bb:cc:dd:ee:ff)")
+                placeholderText: qsTr("MAC address for Wake-on-LAN, e.g. aa:bb:cc:dd:ee:ff")
+                inputMethodHints: Qt.ImhNoPredictiveText | Qt.ImhNoAutoUppercase
+                EnterKey.iconSource: "image://theme/icon-m-enter-close"
+                EnterKey.onClicked: focus = false
             }
 
             TextSwitch {

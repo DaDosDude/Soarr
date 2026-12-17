@@ -165,6 +165,140 @@ A new type ripples through more than its own pages (Dos, 2026-12-11: "the waterf
    speed, link hand-over (`app.handOver`). Adds to Discover: `Discover.kinds` and the Settings/welcome switch text
 11. Docs: API-NOTES section, ROADMAP item, this file
 
+## Settings: one place, so the backup has them all
+
+- Every app setting goes through `Services.setSetting(key, value)` (`prefs/<key>` in the config file): the settings
+  backup takes that whole group, so a new setting is in it without anything else to do (Dos, 2026-12-17: "add
+  everything to the backup settings"). Keys are flat (`wol.<host>`, not `wol/<host>`: a sub-group would be left out).
+  Per-service choices (hidden, webUi, openIn, keepLogins, …) live in the service and go with it. Only the cache
+  folder and the phone's secret key are not in the backup (rebuilt / phone-bound).
+
+## Wake-on-LAN
+
+- MAC address per server: Add/Edit server's optional field (`Api.isMac`), kept by the overview as setting
+  `wol.<host>`. `Api.wakeOnLan(mac)`: the magic packet (6 × 0xff + the MAC 16 times) by UDP to port 9, broadcast
+  on every network the phone is on (not routed, so never outside). By hand: the row menu's "Wake server" and the
+  server bar's "Wake <host>". Automatically only with Settings → "Wake servers automatically" (`wolAuto`): a row
+  whose summary fails wakes its server, at most every 5 minutes. Tests: `SOARR_WOL_TARGET` / `SOARR_WOL_PORT`
+  send only to 127.0.0.1 (nothing on the network); the API runner checks the packet byte for byte.
+
+## Seerr (requests)
+
+- Type `seerr` (category `requests`, API key; Overseerr and Jellyseerr have the same API). The `overseerr` /
+  `jellyseerr` types under "Other services" stay as they were (only opened). `js/Seerr.js`: `counts`
+  (`/request/count`, the overview line), `requests(filter, page)`, `title()` (Seerr's own `/movie/{id}`, `/tv/{id}`,
+  remembered per id: a request carries only the TMDB id), `approve` / `decline` / `remove`, `requestTitle`
+  (Discover's detail page: "Request in <Seerr>"). `seerr/SeerrPage.qml`: counts, a filter, rows with a menu.
+- No posters: Seerr only gives TMDB image paths, which would be an outside connection (not approved for this).
+- `Logic.test` reads the counts after `/status`: `/status` answers without the key.
+
+## Tautulli, Proxmox, Unraid
+
+- `tautulli` and `unraid` were "other services": now managed with an API key; without one (added before) they
+  only open, as before (`Logic.opensOnly(svc)`: the overview's tap, `test`, `summary`; the key is optional in the
+  service dialog for these two). New headings "Monitoring" (Tautulli) and "Servers" (Proxmox, Unraid).
+- `js/Tautulli.js`: `/api/v2?apikey=&cmd=` (ApiClient branch, like SABnzbd: the key in the query; `terminate_session`
+  is never repeated after a network change); `tautulli/TautulliPage.qml`: now playing (10 s), history, most watched;
+  posters through Tautulli's `pms_image_proxy` (the user's server).
+- `js/Proxmox.js`: `/api2/json`, `Authorization: PVEAPIToken=<apiKey>` (the whole "user@realm!name=secret"),
+  `{data}` unwrapped in ApiClient; `server/ProxmoxPage.qml`.
+- `js/Unraid.js`: GraphQL `POST /graphql`, `x-api-key`; ApiClient unwraps `{data}` and turns `{errors}` into the
+  error; one query per part (system, array, Docker, VMs) so a field that differs only costs that part;
+  `server/UnraidPage.qml`. Proxmox and Unraid: from their API docs, not checked against real servers.
+
+## Several at once (library)
+
+- `MediaListPage`: pull-down "Select several" → `selecting`; taps toggle `picked` (a check and highlight on the
+  cell) instead of opening. The pull-down then has Monitor / Unmonitor / Search / Delete selected, "Select all
+  shown" and "Done selecting" (bottom). `Arr.monitorMany` (`PUT …/<noun>/editor {<noun>Ids, monitored}`),
+  `Arr.deleteMany` (`DELETE …/<noun>/editor {<noun>Ids, deleteFiles}`, after `DeleteManyDialog` asked about the
+  files and a `RemorsePopup`), `Arr.searchMany` (Radarr/Whisparr v3: one `MoviesSearch` with all ids; the others one
+  search per item). Afterwards the library reloads and the selection ends.
+
+## Download details
+
+- `download/DownloadDetailsPage.qml` from the row menus (torrent page "Details", NZBGet queue/history and SABnzbd
+  history "Details and log", SABnzbd queue "Details"). Data: `Torrent.details` (qBittorrent `torrents/files`,
+  `torrents/trackers` without DHT/PeX/LSD, `sync/torrentPeers`; Transmission `torrent-get` files/fileStats/
+  trackerStats/peers; Deluge `core.get_torrent_status`), `Nzbget.details` (`listfiles` + `loadlog`: the download's
+  own log, also for history items: why post-processing failed), `Sab.details` (`mode=get_files`; history: the slot's
+  `stage_log` and `fail_message`). Torrents refresh every 5 s while shown. The log comes first, errors in red.
+- Tests click menu items by their text (`T.clickMenu`), not their position.
+
+## Blocklist and Test all connections
+
+- *arr page → Blocklist (`arr/BlocklistPage.qml`): `Arr.blocklist` paged (thousands of entries are normal), the
+  reason (`Arr.blocklistReason`: NZBGet's long status line cut to what failed), a row's menu removes one
+  (`DELETE …/blocklist/{id}`, countdown). No "clear all" (would need every id first).
+- Settings → Test all connections (`ConnectionsPage.qml`): `Logic.test` for every service at once, with home or
+  outside (`Api.isAway`), milliseconds, or the error; "Test again".
+
+## Instant start (cache)
+
+- `Services.cacheRead(name)`, `cacheWrite(name, data)` (a background thread, one file after the other, QSaveFile),
+  `cacheRemove(name)`: JSON files in `~/.cache/harbour-soarr/harbour-soarr/` (CacheLocation; Sailjail allows it).
+  Names letters/digits/`-`/`_` only. `cacheKey(service)`: 16 hex of sha256(url|apiKey|username), stored with the
+  data so data of a service pointed elsewhere (or another key) isn't shown. Never secrets in these files: only what
+  the servers answered; poster addresses (which carry the key) are built when shown, not stored.
+- `lib-<id>`: ArrStore libraries `{key, at, items}`, saved 2 s after a load or change, restored right after the
+  first frame (`cached: true`, real `at`, so the usual max-age rules refresh them). Removed with the service.
+- `overview`: the overview's last line per service `{key, summary, healthy}`, shown instead of "Connecting…".
+- `server`: the server bar's last information, with the services it was for (`ids`).
+
+## Manual import
+
+- Queue row menu "Manual import…" (Sonarr, Radarr, Whisparr: `Arr.canManualImport`, a `downloadId`) →
+  `arr/ManualImportPage.qml`: `Arr.manualImportList` (`GET …/manualimport?downloadId=&filterExistingFiles=true`),
+  each file with its match (`Arr.matchText`) and the reasons it wasn't imported (`Arr.rejectionText`). Selected at
+  first: matched files without a permanent rejection. A tap selects; without a match (or from the menu) it asks:
+  series → season (`OptionPage`, the next picker opens once the previous one is gone: `after()`) → episodes
+  (`arr/EpisodesDialog.qml`, several for a double episode), or the movie. Import: `Arr.manualImport` (command
+  `ManualImport`, `importMode` "auto"; quality, languages, release group as the *arr detected them).
+
+## Backup and restore (of all settings)
+
+- `Services.exportBackup(password, cb)`: every service as stored in memory (keys and logins as entered), every app
+  setting (`prefs/`, except the phone-bound `tmdbKey` cipher: the own TMDB key goes in as entered), as JSON
+  `{format: "soarr-backup", version: 1, created, app, services, prefs, tmdbKey}`, sealed with
+  `SecretStore::sealWithPassword` (PBKDF2-HMAC-SHA256, 100 000 rounds, then the CTR + HMAC scheme) into
+  `~/Downloads/Soarr backup <date>.soarr` (`SOARR_BACKUP_DIR` in the tests). Sealing and opening run on the global
+  thread pool; `backupDone` (queued) calls the callback on the UI thread.
+- `Services.restoreBackup(path, password, cb)` overwrites everything (Dos, 2026-12-17): all services removed, all
+  settings cleared, then the backup's written. Across versions (Dos: compatible with newer versions): a setting the
+  backup doesn't have keeps its default (it isn't there); a service field it doesn't have gets its default
+  (`save()`); settings, fields and top-level keys a version doesn't know are kept or ignored; only `format` is
+  checked, not `version`. The Discover switches are set in memory directly (their setters would move the start
+  page). Tested with hand-made old and newer backups (`backup-versions` in `run_api_tests.sh`).
+- UI: Settings → Backup ("Back up settings…" → `BackupDialog`, the page writes; "Restore settings…" →
+  `RestorePage` → `RestoreDialog`, the page restores and closes). First start: "Restore from a backup" when a file
+  is there. No file picker (would be a new import): the backups are listed from Downloads.
+
+## Since you last looked
+
+- `js/Summary.js`: per *arr `GET …/history/since?date=` (a plain list, all event types). Imported: each episode /
+  album / book / movie once (`itemId`; Lidarr logs every track, Chaptarr every file). Failed: failures with no import
+  of that item after them (the *arrs often grab another release by themselves).
+- `app.lookCheck()` on start and whenever Soarr comes to the front: since the setting `lastLooked` (ms; first time:
+  just set). A short message when something happened, `app.lookShort` / `lookSentence` for the server bar
+  (`ServerPanel.lead` in the bar, `leadFull` on top when opened), then `lastLooked` = now, but only when at least
+  one *arr answered (else the same moment next time).
+- Cover: `refreshLook()` every minute while it shows, the same counts as icons over the top of the posters
+  (`icon-s-installed`, `icon-s-warning` in the error colour); a second `CoverActionList` with "Seen"
+  (`icon-cover-cancel`, moves `lastLooked` to now) while there is something.
+
+## Small helpers on the overview and About
+
+- Hidden services: the service field `hidden` (Edit service "Show on the overview"). `DashboardPage.rebuild` leaves
+  them out; everything else still uses them (server bar, Downloads, Discover, calendar, "Send to"). Settings lists
+  them ("Hidden from the overview"), a tap opens their dialog.
+- Home or away: `Api.isAway(service)` (ApiClient's `preferOutside`): the overview row says "outside" while a
+  service is reached through its outside address. When the outside address doesn't answer either, ApiClient
+  reports "Not reachable at home or outside: is your VPN on?" instead of Qt's network error.
+- Copy log: `LogBuffer::install()` (first thing in `main`) keeps the last 400 lines of Soarr's output in memory and
+  passes them on as before; `Log.text(header)` gives them scrubbed (`LogBuffer::scrub`: logins in addresses,
+  key/password/token pairs, X-Api-Key/Authorization/Cookie headers, query strings). About → "Copy log" puts that
+  on the clipboard, first line "Soarr <version> · <kinds of services>" (no addresses or names).
+
 ## Other services (opened, not managed)
 
 - Types with category `"other"` and auth `"none"` (`ServiceManager::serviceTypes`, `Logic.types`: Plex, Jellyfin,
@@ -187,7 +321,7 @@ A new type ripples through more than its own pages (Dos, 2026-12-11: "the waterf
 ## Server information (bottom of the overview)
 
 `js/ServerInfo.js` `load(api, services, cb)` answers once with `{disks, issues, history, failed}`: the *arrs'
-`/diskspace` (folders with the same free/total space merged into one disk), NZBGet `status` / SABnzbd queue / qBittorrent
+`/diskspace` (folders with the same free/total space merged into one disk), NZBGet `status` / SABnzbd queue / the torrent clients (`Torrent.freeSpace`)
 `sync/maindata` download disks, the *arrs' and Prowlarr's `/health`, and per-day bytes (`DAYS` = 14) from NZBGet's
 history, SABnzbd's history and qBittorrent's completed torrents. `components/ServerPanel.qml` shows it: a bar
 (`ServerInfo.summary`), opening upwards to 70 % of the page. `DashboardPage.loadServer` (when active, max once a minute;
@@ -286,16 +420,24 @@ private (a magnet link has no private flag, so qBittorrent would use DHT).
 ## Downloader pages (`qml/pages/download/`)
 
 - `NzbgetPage` / `SabnzbdPage` (queue, 3 s poll) → `NzbgetHistoryPage` / `SabnzbdHistoryPage`, both →
-  `AddNzbDialog` (`downloader` says which); `QbittorrentPage` (3 s poll) → `AddTorrentDialog`.
-  API semantics in `js/Nzbget.js`, `js/Sab.js` and `js/Qbit.js`; speed-limit choices in `Format.speedLimitChoices()`,
+  `AddNzbDialog` (`downloader` says which); `TorrentPage` (3 s poll; qBittorrent, Transmission, Deluge) →
+  `AddTorrentDialog`. API semantics in `js/Nzbget.js`, `js/Sab.js`, `js/Qbit.js`, `js/Transmission.js` and
+  `js/Deluge.js`; speed-limit choices in `Format.speedLimitChoices()`,
   picked on an `OptionPage`.
 - Polled lists keep a `ListModel` of ids synced in place with `js/Rows.js` (`Rows.sync(model, ids)`);
   delegates read their data from a `byId`/`byHash` map. Never reassign the model on a timer.
 - Actions end with `app.store.touched(service)`: for downloaders that only refreshes the Dashboard row.
-- Links: `.nzb` to NZBGet or SABnzbd, torrents to qBittorrent (`app.handOver`); with several candidates an
+- Links: `.nzb` to NZBGet or SABnzbd, torrents to a torrent client (`app.handOver`); with several candidates an
   `OptionPage` asks, and the downloader page opens only after that picker has closed (`app.pendingAdd`):
   opening it from `picked` would get it closed by the picker's own pop.
 - qBittorrent: `webapiVersion` once per page → `v5` (stop/start) or v4 (pause/resume); labels follow.
+- Torrent clients (`js/Torrent.js`): every screen calls `Torrent.*`, which hands the call to qBittorrent (`Qbit.js`),
+  Transmission (`Transmission.js`), Deluge (`Deluge.js`) or rTorrent (`RTorrent.js`: XML-RPC, which ApiClient
+  writes and reads: `xmlRpcCall` / `xmlRpcAnswer`, plain lists, maps and numbers for JS). The latter two turn their answers into qBittorrent's
+  torrent shape and states, so `Qbit.js`'s filters, sorting and lines, the Downloads page, the server bar, the cover
+  and Prowlarr's "Send to" work for all three. `Torrent.wording` gives `v5` (Transmission "Stop", Deluge "Pause"),
+  `Torrent.hasAltSpeed` (not Deluge). Deluge's web interface is connected to its daemon by `Deluge.js` when it
+  isn't (`daemon()`: connect, then once more).
 
 ## Tests
 

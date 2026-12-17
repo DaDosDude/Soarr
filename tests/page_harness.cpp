@@ -17,6 +17,7 @@
 
 #include "apiclient.h"
 #include "linkhandler.h"
+#include "logbuffer.h"
 #include "networkfactory.h"
 #include "servicemanager.h"
 
@@ -136,6 +137,9 @@ int main(int argc, char **argv)
     engine.rootContext()->setContextProperty(QStringLiteral("Api"), &api);
     LinkHandler links;   // magnet links; the D-Bus side (AppService) is not part of the harness
     engine.rootContext()->setContextProperty(QStringLiteral("Links"), &links);
+    LogBuffer::install();
+    LogBuffer log;
+    engine.rootContext()->setContextProperty(QStringLiteral("Log"), &log);
 
     const QString qmlDir = QStringLiteral(QML_DIR);
     QQmlComponent main(&engine, QUrl::fromLocalFile(qmlDir + QStringLiteral("/harbour-soarr.qml")));
@@ -159,6 +163,8 @@ int main(int argc, char **argv)
     g.setProperty(QStringLiteral("Api"), engine.newQObject(&api));
     g.setProperty(QStringLiteral("Links"), engine.newQObject(&links));
     QQmlEngine::setObjectOwnership(&links, QQmlEngine::CppOwnership);
+    g.setProperty(QStringLiteral("Log"), engine.newQObject(&log));
+    QQmlEngine::setObjectOwnership(&log, QQmlEngine::CppOwnership);
     Shooter shooter(&window);
     g.setProperty(QStringLiteral("Shooter"), engine.newQObject(&shooter));
     QQmlEngine::setObjectOwnership(&shooter, QQmlEngine::CppOwnership);

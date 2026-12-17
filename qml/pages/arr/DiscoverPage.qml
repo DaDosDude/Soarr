@@ -167,6 +167,13 @@ Page {
 
     function loadLibrary() { if (service.id) app.store.loadLibrary(service, 300000) }   // to mark what is there
 
+    // Refresh (pull-down): every row anew, and the library at once (not only when it is older than 5 minutes)
+    function refresh() {
+        if (service.id) app.store.loadLibrary(service, 0)
+        for (var r = 0; r < recentRepeater.count; r++) recentRepeater.itemAt(r).reload()
+        reload()
+    }
+
     function reload() {
         loadLibrary()
         for (var i = 0; i < rows.count; i++) rows.itemAt(i).reload()
@@ -251,6 +258,11 @@ Page {
                 text: qsTr("Downloads")
                 visible: page.hasDownloaders
                 onClicked: app.openDownloads()
+            }
+            MenuItem {          // not the bottom (first) item: that stays "Go to …"
+                text: qsTr("Refresh")
+                visible: page.discoverOn
+                onClicked: page.refresh()
             }
             MenuItem {
                 text: page.books ? qsTr("Go to Chaptarr") : page.music ? qsTr("Go to Lidarr")

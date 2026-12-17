@@ -111,9 +111,60 @@ Page {
     }
 
     function openItem(item) {
+        if (selecting) return toggle(item.id)
         pageStack.push(Qt.resolvedUrl(Arr.detailPage(service)),
                        { service: service, item: item })
     }
+
+    // --- Several at once (pull-down "Select several"): taps select; the pull-down then monitors, unmonitors,
+    // searches or deletes the selection (the *arrs' editor endpoints)
+    property bool selecting: false
+    property var picked: ({})            // id -> true
+    readonly property var pickedIds: Object.keys(picked).map(function(k) { return Number(k) })
+    // The selected records (from the library: Chaptarr's calls need them whole)
+    function pickedItems() { return all.filter(function(x) { return !!page.picked[x.id] }) }
+    function toggle(id) {
+        var c = {}
+        for (var k in picked) c[k] = picked[k]
+        if (c[id]) delete c[id]; else c[id] = true
+        picked = c
+    }
+    function startSelecting() { picked = ({}); selecting = true }
+    function stopSelecting() { selecting = false; picked = ({}) }
+    function selectAllShown() {
+        var c = {}
+        shown.forEach(function(x) { c[x.id] = true })
+        picked = c
+    }
+    function done(okText) {
+        var svc = service
+        return function(ok, st, d, err) {
+            if (!ok) return app.notify(err)
+            app.reportFor(svc, okText)(true)
+            app.store.loadLibrary(svc, 0)
+            if (typeof page !== "undefined" && page) page.stopSelecting()
+        }
+    }
+    function monitorPicked(on) {
+        var items = pickedItems()
+        Arr.monitorMany(Api, service, items, on, done(on ? qsTr("Monitored: %1").arg(items.length) : qsTr("Unmonitored: %1").arg(items.length)))
+    }
+    function searchPicked() {
+        var items = pickedItems()
+        Arr.searchMany(Api, service, items, done(qsTr("Searching: %1").arg(items.length)))
+    }
+    // The dialog asks whether the files go too; the countdown here can still stop it
+    function askDelete() {
+        var d = pageStack.push(Qt.resolvedUrl("DeleteManyDialog.qml"), { count: pickedIds.length, service: service })
+        d.accepted.connect(function() { page.deletePicked(d.deleteFiles) })
+        return d
+    }
+    function deletePicked(withFiles) {
+        var items = pickedItems(), svc = service, cb = done(qsTr("Removed: %1").arg(items.length))
+        manyRemorse.execute(withFiles ? qsTr("Deleting %1 with their files").arg(items.length) : qsTr("Removing %1").arg(items.length),
+                            function() { Arr.deleteMany(Api, svc, items, withFiles, cb) })
+    }
+    RemorsePopup { id: manyRemorse }
 
     onFilterChanged: apply()
     onSortChanged: apply()
@@ -162,7 +213,7 @@ Page {
             width: view.width
 
             PageHeader {
-                title: page.service.name
+                title: page.selecting ? qsTr("%1 selected").arg(page.pickedIds.length) : page.service.name
                 ServiceIcon {      // the service's icon, left of the title
                     type: page.service.type
                     size: Theme.iconSizeMedium
@@ -208,23 +259,68 @@ Page {
         }
 
         PullDownMenu {
+            // Selecting: what to do with the selection; "Done selecting" at the bottom (first)
             MenuItem {
+                visible: page.selecting
+                text: qsTr("Delete selected…")
+                enabled: page.pickedIds.length > 0
+                onClicked: page.askDelete()
+            }
+            MenuItem {
+                visible: page.selecting
+                text: qsTr("Search selected")
+                enabled: page.pickedIds.length > 0
+                onClicked: page.searchPicked()
+            }
+            MenuItem {
+                visible: page.selecting
+                text: qsTr("Unmonitor selected")
+                enabled: page.pickedIds.length > 0
+                onClicked: page.monitorPicked(false)
+            }
+            MenuItem {
+                visible: page.selecting
+                text: qsTr("Monitor selected")
+                enabled: page.pickedIds.length > 0
+                onClicked: page.monitorPicked(true)
+            }
+            MenuItem {
+                visible: page.selecting
+                text: qsTr("Select all shown")
+                onClicked: page.selectAllShown()
+            }
+            MenuItem {
+                visible: page.selecting
+                text: qsTr("Done selecting")
+                onClicked: page.stopSelecting()
+            }
+            MenuItem {
+                visible: !page.selecting
                 text: qsTr("Open web interface")
                 onClicked: app.openWebUi(page.service)
             }
             MenuItem {
+                visible: !page.selecting
+                text: qsTr("Select several")
+                onClicked: page.startSelecting()
+            }
+            MenuItem {
+                visible: !page.selecting
                 text: page.queueCount > 0 ? qsTr("Queue (%1)").arg(page.queueCount) : qsTr("Queue")
                 onClicked: pageStack.push(Qt.resolvedUrl("QueuePage.qml"), { service: page.service })
             }
             MenuItem {
+                visible: !page.selecting
                 text: page.gallery ? qsTr("Show as list") : qsTr("Show as gallery")
                 onClicked: page.setGallery(!page.gallery)
             }
             MenuItem {
+                visible: !page.selecting
                 text: Arr.words(page.service).add
                 onClicked: pageStack.push(Qt.resolvedUrl("AddMediaPage.qml"), { service: page.service })
             }
             MenuItem {
+                visible: !page.selecting
                 text: qsTr("Refresh")
                 onClicked: page.load()
             }
@@ -242,8 +338,17 @@ Page {
             readonly property var entry: page.shown[index] || ({})
             width: view.cellWidth
             height: view.cellHeight
-            opacity: cell.entry.monitored ? 1 : 0.6
+            readonly property bool chosen: page.selecting && !!page.picked[cell.entry.id]
+            opacity: page.selecting ? (chosen ? 1 : 0.45) : (cell.entry.monitored ? 1 : 0.6)
+            highlighted: down || chosen
             onClicked: page.openItem(cell.entry)
+            Icon {         // selected: a check over the poster / at the row's end
+                z: 2
+                visible: cell.chosen
+                source: "image://theme/icon-m-acknowledge"
+                color: Theme.highlightColor
+                anchors { right: parent.right; top: parent.top; margins: Theme.paddingMedium }
+            }
 
             Loader {
                 anchors.fill: parent

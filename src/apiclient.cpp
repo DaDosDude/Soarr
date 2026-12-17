@@ -14,6 +14,11 @@
 #include <QHttpMultiPart>
 #include <QJsonDocument>
 #include <QNetworkCookieJar>
+#include <QNetworkInterface>
+#include <QRegularExpression>
+#include <QUdpSocket>
+#include <QXmlStreamReader>
+#include <QXmlStreamWriter>
 #include <QNetworkReply>
 #include <QNetworkRequest>
 #include <QQmlEngine>
@@ -68,7 +73,6 @@ QByteArray basicAuth(const QString &user, const QString &pass)
     return "Basic " + (user + QLatin1Char(':') + pass).toUtf8().toBase64();
 }
 
-// Strict percent-encoding (QUrlQuery leaves '+' alone, which servers read as space).
 // A file to upload: {name, path} (read from disk), {name, data} (base64url) or {name, zdata} (base64url of
 // qCompress output: 4-byte big-endian size + zlib; the Android link helper sends NZB files that way).
 // The cap keeps a wrong file from being read into memory.
@@ -112,6 +116,175 @@ QVariant plain(const QVariant &v)
     return v.userType() == qMetaTypeId<QJSValue>() ? v.value<QJSValue>().toVariant() : v;
 }
 
+// Qt's error text names the address it failed on, query included: SABnzbd's API key is in it ("…/api?apikey=…").
+// Shown on screen (and in screenshots for support), so the query and any login in the address go.
+QString safeError(const QString &text)
+{
+    static const QRegularExpression query(QStringLiteral("(\\w+://[^\\s?]+)\\?\\S*"));
+    static const QRegularExpression login(QStringLiteral("(\\w+://)[^/\\s@]+@"));
+    QString s = text;
+    s.replace(query, QStringLiteral("\\1"));
+    s.replace(login, QStringLiteral("\\1"));
+    return s;
+}
+
+// --- XML-RPC (rTorrent): a call from {method, params} and its answer as plain values
+// A value: text → <string>, whole numbers → <i8>, other numbers → <double>, true/false → <i8> 1/0 (rTorrent takes
+// numbers), lists → <array>, maps → <struct>, {__upload: file} → <base64> (the file's content).
+bool writeXmlValue(QXmlStreamWriter &w, const QVariant &vIn, QString *error)
+{
+    const QVariant v = plain(vIn);
+    w.writeStartElement(QStringLiteral("value"));
+    if (v.type() == QVariant::Map) {
+        const QVariantMap m = v.toMap();
+        if (m.contains(QStringLiteral("__upload"))) {
+            QByteArray bytes;
+            if (!uploadBytes(plain(m.value(QStringLiteral("__upload"))).toMap(), &bytes, error))
+                return false;
+            w.writeTextElement(QStringLiteral("base64"), QString::fromLatin1(bytes.toBase64()));
+        } else {
+            w.writeStartElement(QStringLiteral("struct"));
+            for (auto it = m.constBegin(); it != m.constEnd(); ++it) {
+                w.writeStartElement(QStringLiteral("member"));
+                w.writeTextElement(QStringLiteral("name"), it.key());
+                if (!writeXmlValue(w, it.value(), error))
+                    return false;
+                w.writeEndElement();
+            }
+            w.writeEndElement();
+        }
+    } else if (v.type() == QVariant::List) {
+        w.writeStartElement(QStringLiteral("array"));
+        w.writeStartElement(QStringLiteral("data"));
+        for (const QVariant &x : v.toList())
+            if (!writeXmlValue(w, x, error))
+                return false;
+        w.writeEndElement();
+        w.writeEndElement();
+    } else if (v.type() == QVariant::Bool) {
+        w.writeTextElement(QStringLiteral("i8"), v.toBool() ? QStringLiteral("1") : QStringLiteral("0"));
+    } else if (v.type() == QVariant::Int || v.type() == QVariant::LongLong || v.type() == QVariant::UInt
+               || v.type() == QVariant::ULongLong) {
+        w.writeTextElement(QStringLiteral("i8"), QString::number(v.toLongLong()));
+    } else if (v.type() == QVariant::Double) {
+        const double d = v.toDouble();
+        if (d == double(qint64(d)))
+            w.writeTextElement(QStringLiteral("i8"), QString::number(qint64(d)));
+        else
+            w.writeTextElement(QStringLiteral("double"), QString::number(d, 'g', 17));
+    } else {
+        w.writeTextElement(QStringLiteral("string"), v.toString());
+    }
+    w.writeEndElement();
+    return true;
+}
+
+QByteArray xmlRpcCall(const QString &method, const QVariantList &params, QString *error)
+{
+    QByteArray out;
+    QXmlStreamWriter w(&out);
+    w.writeStartDocument();
+    w.writeStartElement(QStringLiteral("methodCall"));
+    w.writeTextElement(QStringLiteral("methodName"), method);
+    w.writeStartElement(QStringLiteral("params"));
+    for (const QVariant &p : params) {
+        w.writeStartElement(QStringLiteral("param"));
+        if (!writeXmlValue(w, p, error))
+            return QByteArray();
+        w.writeEndElement();
+    }
+    w.writeEndElement();
+    w.writeEndElement();
+    w.writeEndDocument();
+    return out;
+}
+
+// Reads the <value> the reader stands on (its start element) to its end
+QVariant readXmlValue(QXmlStreamReader &r)
+{
+    QVariant out = QString();
+    bool typed = false;
+    while (!r.atEnd()) {
+        const QXmlStreamReader::TokenType t = r.readNext();
+        if (t == QXmlStreamReader::EndElement && r.name() == QLatin1String("value"))
+            break;
+        if (t == QXmlStreamReader::Characters && !typed && !r.isWhitespace())
+            out = r.text().toString();                       // <value>text</value>: a string
+        if (t != QXmlStreamReader::StartElement)
+            continue;
+        typed = true;
+        const QString n = r.name().toString();
+        if (n == QLatin1String("i4") || n == QLatin1String("i8") || n == QLatin1String("int")) {
+            out = r.readElementText().trimmed().toLongLong();
+        } else if (n == QLatin1String("double")) {
+            out = r.readElementText().trimmed().toDouble();
+        } else if (n == QLatin1String("boolean")) {
+            out = r.readElementText().trimmed() == QLatin1String("1");
+        } else if (n == QLatin1String("string") || n == QLatin1String("dateTime.iso8601")) {
+            out = r.readElementText();
+        } else if (n == QLatin1String("base64")) {
+            out = QString::fromLatin1(r.readElementText().toLatin1());
+        } else if (n == QLatin1String("array")) {
+            QVariantList list;
+            while (!r.atEnd()) {
+                const QXmlStreamReader::TokenType a = r.readNext();
+                if (a == QXmlStreamReader::EndElement && r.name() == QLatin1String("array"))
+                    break;
+                if (a == QXmlStreamReader::StartElement && r.name() == QLatin1String("value"))
+                    list << readXmlValue(r);
+            }
+            out = list;
+        } else if (n == QLatin1String("struct")) {
+            QVariantMap map;
+            QString key;
+            while (!r.atEnd()) {
+                const QXmlStreamReader::TokenType a = r.readNext();
+                if (a == QXmlStreamReader::EndElement && r.name() == QLatin1String("struct"))
+                    break;
+                if (a == QXmlStreamReader::StartElement && r.name() == QLatin1String("name"))
+                    key = r.readElementText();
+                else if (a == QXmlStreamReader::StartElement && r.name() == QLatin1String("value"))
+                    map.insert(key, readXmlValue(r));
+            }
+            out = map;
+        }
+    }
+    return out;
+}
+
+// An XML-RPC answer: *ok false with the fault's text, or the first <param>'s value. Not XML-RPC: *ok false.
+QVariant xmlRpcAnswer(const QByteArray &raw, bool *ok, QString *error)
+{
+    QXmlStreamReader r(raw);
+    bool fault = false, any = false;
+    QVariant value;
+    while (!r.atEnd()) {
+        if (r.readNext() != QXmlStreamReader::StartElement)
+            continue;
+        if (r.name() == QLatin1String("methodResponse"))
+            any = true;
+        else if (r.name() == QLatin1String("fault"))
+            fault = true;
+        else if (r.name() == QLatin1String("value") && any) {
+            value = readXmlValue(r);
+            break;
+        }
+    }
+    if (!any || r.hasError()) {
+        *ok = false;
+        *error = ApiClient::tr("Unexpected answer (is this address the service's own?)");
+        return QVariant();
+    }
+    if (fault) {
+        *ok = false;
+        *error = value.toMap().value(QStringLiteral("faultString")).toString();
+        return QVariant();
+    }
+    *ok = true;
+    return value;
+}
+
+// Strict percent-encoding (QUrlQuery leaves '+' alone, which servers read as space).
 QByteArray formEncode(const QVariantMap &form)
 {
     QByteArray out;
@@ -175,8 +348,33 @@ bool safeToRepeat(const QString &type, const QString &method, const QString &pat
         return m.startsWith(QLatin1String("list")) || m == QLatin1String("status") || m == QLatin1String("history")
                 || m == QLatin1String("version") || m == QLatin1String("config") || m == QLatin1String("log");
     }
+    if (type == QLatin1String("transmission")) {
+        const QString m = body.toMap().value(QStringLiteral("method")).toString();
+        return m == QLatin1String("torrent-get") || m == QLatin1String("session-get")
+                || m == QLatin1String("session-stats") || m == QLatin1String("free-space");
+    }
+    if (type == QLatin1String("unraid")) {                // GraphQL: reading unless it is a mutation
+        return !body.toMap().value(QStringLiteral("query")).toString().trimmed().startsWith(QLatin1String("mutation"));
+    }
+    if (type == QLatin1String("rtorrent")) {
+        const QString m = body.toMap().value(QStringLiteral("method")).toString();
+        return m == QLatin1String("d.multicall2") || m == QLatin1String("f.multicall") || m == QLatin1String("t.multicall")
+                || m == QLatin1String("p.multicall") || m == QLatin1String("system.client_version")
+                || (m.startsWith(QLatin1String("throttle.global_")) && !m.endsWith(QLatin1String(".set")))
+                || m == QLatin1String("directory.default");
+    }
+    if (type == QLatin1String("deluge")) {
+        const QString m = body.toMap().value(QStringLiteral("method")).toString();
+        return m == QLatin1String("web.update_ui") || m == QLatin1String("web.connected")
+                || m == QLatin1String("web.get_hosts") || m == QLatin1String("daemon.get_version")
+                || m.startsWith(QLatin1String("core.get_"));
+    }
     if (method.toUpper() != QLatin1String("GET"))
         return false;
+    if (type == QLatin1String("tautulli")) {           // its actions are GETs too: only stopping a stream changes
+        const QUrlQuery q(path);
+        return !q.queryItemValue(QStringLiteral("cmd")).startsWith(QLatin1String("terminate"));
+    }
     if (type == QLatin1String("sabnzbd")) {
         const QUrlQuery q(path.startsWith(QLatin1Char('?')) ? path.mid(1) : path);
         static const QStringList reading = { QStringLiteral("queue"), QStringLiteral("history"),
@@ -322,6 +520,10 @@ void ApiClient::sendTmdb(const QString &method, const QString &path, const QJSVa
     const QString key = ServiceManager::tmdbKeyIfAllowed();
     if (key.isEmpty()) {
         deliver(callback, false, 0, QVariant(), tr("Online discovery is off (Settings)"));
+        return;
+    }
+    if (!path.startsWith(QLatin1Char('/'))) {               // "@other.host/…" would leave the approved host
+        deliver(callback, false, 0, QVariant(), tr("Invalid TMDB path"));
         return;
     }
     QString base = QString::fromLocal8Bit(qgetenv("SOARR_TMDB_URL"));     // tests: the mock server
@@ -537,6 +739,94 @@ void ApiClient::send(const QVariantMap &service, const QString &methodIn, const 
             payload = formEncode(form);
             req.setHeader(QNetworkRequest::ContentTypeHeader, QStringLiteral("application/x-www-form-urlencoded"));
         }
+    } else if (type == QLatin1String("transmission")) {
+        // RPC {method, arguments}; a torrent file {metainfo: {__upload: file}} goes as its content, base64.
+        // The session code it handed out last goes along (a 409 answer brings a new one: handleFinished).
+        url = QUrl(base + QStringLiteral("/transmission/rpc"));
+        QVariantMap rpc = plain(body).toMap();
+        QVariantMap args = plain(rpc.value(QStringLiteral("arguments"))).toMap();
+        const QVariantMap meta = plain(args.value(QStringLiteral("metainfo"))).toMap();
+        if (meta.contains(QStringLiteral("__upload"))) {
+            QByteArray bytes;
+            QString error;
+            if (!uploadBytes(plain(meta.value(QStringLiteral("__upload"))).toMap(), &bytes, &error)) {
+                deliver(callback, false, 0, QVariant(), error);
+                return;
+            }
+            args.insert(QStringLiteral("metainfo"), QString::fromLatin1(bytes.toBase64()));
+        }
+        rpc.insert(QStringLiteral("arguments"), args);
+        payload = QJsonDocument::fromVariant(rpc).toJson(QJsonDocument::Compact);
+        req.setHeader(QNetworkRequest::ContentTypeHeader, QStringLiteral("application/json"));
+        method = QStringLiteral("POST");
+        if (!user.isEmpty())
+            req.setRawHeader("Authorization", basicAuth(user, pass));
+        const QByteArray sid = m_trSessions.value(base);
+        if (!sid.isEmpty())
+            req.setRawHeader("X-Transmission-Session-Id", sid);
+    } else if (type == QLatin1String("proxmox")) {
+        // Proxmox VE: /api2/json + path; the API token ("user@realm!name=secret") in the Authorization header.
+        // Actions are POSTs without a body (form-encoded, as Proxmox wants it)
+        url = QUrl(base + QStringLiteral("/api2/json") + path);
+        if (!apiKey.isEmpty())
+            req.setRawHeader("Authorization", "PVEAPIToken=" + apiKey.toUtf8());
+        req.setHeader(QNetworkRequest::ContentTypeHeader, QStringLiteral("application/x-www-form-urlencoded"));
+        payload = formEncode(plain(body).toMap());
+    } else if (type == QLatin1String("unraid")) {
+        // Unraid 7 API: GraphQL at /graphql, {query, variables}; the key in x-api-key
+        url = QUrl(base + QStringLiteral("/graphql"));
+        req.setRawHeader("x-api-key", apiKey.toUtf8());
+        req.setHeader(QNetworkRequest::ContentTypeHeader, QStringLiteral("application/json"));
+        payload = QJsonDocument::fromVariant(plain(body)).toJson(QJsonDocument::Compact);
+        method = QStringLiteral("POST");
+    } else if (type == QLatin1String("tautulli")) {
+        // /api/v2?apikey=…&cmd=… (the key in the query, as Tautulli wants it; errors hide queries: safeError)
+        url = QUrl(base + QStringLiteral("/api/v2"));
+        QUrlQuery q(path.startsWith(QLatin1Char('?')) ? path.mid(1) : path);
+        q.addQueryItem(QStringLiteral("apikey"), apiKey);
+        url.setQuery(q);
+        if (!user.isEmpty())
+            req.setRawHeader("Authorization", basicAuth(user, pass));
+    } else if (type == QLatin1String("rtorrent")) {
+        // XML-RPC: {method, params} as a methodCall to <address>/RPC2 (unless the address ends with it already);
+        // basic auth when set (ruTorrent / web server in front)
+        url = QUrl(base.endsWith(QLatin1String("/RPC2"), Qt::CaseInsensitive) ? base : base + QStringLiteral("/RPC2"));
+        const QVariantMap rpc = plain(body).toMap();
+        QString error;
+        payload = xmlRpcCall(rpc.value(QStringLiteral("method")).toString(),
+                             plain(rpc.value(QStringLiteral("params"))).toList(), &error);
+        if (payload.isEmpty()) {
+            deliver(callback, false, 0, QVariant(), error);
+            return;
+        }
+        req.setHeader(QNetworkRequest::ContentTypeHeader, QStringLiteral("text/xml"));
+        req.setRawHeader("Accept", "text/xml");
+        method = QStringLiteral("POST");
+        if (!user.isEmpty())
+            req.setRawHeader("Authorization", basicAuth(user, pass));
+    } else if (type == QLatin1String("deluge")) {
+        // JSON-RPC {method, params, id}; a parameter {__upload: file} goes as the file's content, base64
+        // (core.add_torrent_file). The login is a session cookie (delugeLogin).
+        url = QUrl(base + QStringLiteral("/json"));
+        QVariantMap rpc = plain(body).toMap();
+        QVariantList params = plain(rpc.value(QStringLiteral("params"))).toList();
+        for (int i = 0; i < params.size(); ++i) {
+            const QVariantMap p = plain(params.at(i)).toMap();
+            if (!p.contains(QStringLiteral("__upload")))
+                continue;
+            QByteArray bytes;
+            QString error;
+            if (!uploadBytes(plain(p.value(QStringLiteral("__upload"))).toMap(), &bytes, &error)) {
+                deliver(callback, false, 0, QVariant(), error);
+                return;
+            }
+            params[i] = QString::fromLatin1(bytes.toBase64());
+        }
+        rpc.insert(QStringLiteral("params"), params);
+        rpc.insert(QStringLiteral("id"), 1);
+        payload = QJsonDocument::fromVariant(rpc).toJson(QJsonDocument::Compact);
+        req.setHeader(QNetworkRequest::ContentTypeHeader, QStringLiteral("application/json"));
+        method = QStringLiteral("POST");
     } else {
         // Sonarr / Radarr / Prowlarr / Bazarr
         url = QUrl(base + path);
@@ -733,6 +1023,16 @@ void ApiClient::handleFinished(QNetworkReply *reply, const QVariantMap &service,
         return;
     }
 
+    // Transmission: a missing or old session code. The answer carries the new one: keep it, send once more.
+    if (type == QLatin1String("transmission") && status == 409 && !(retried & SessionId)) {
+        const QByteArray sid = reply->rawHeader("X-Transmission-Session-Id");
+        if (!sid.isEmpty()) {
+            m_trSessions.insert(baseUrl(service), sid);
+            send(service, method, path, body, callback, timeoutMs, retried | SessionId);
+            return;
+        }
+    }
+
     if (type == QLatin1String("qbittorrent") && (status == 401 || status == 403) && !(retried & LoggedIn)) {
         qbitLoginShared(service, [=](bool ok, const QString &err) {
             if (ok)
@@ -765,14 +1065,73 @@ void ApiClient::handleFinished(QNetworkReply *reply, const QVariantMap &service,
             ok = false;
             error = m.value(QStringLiteral("error")).toString();
         }
+    } else if (type == QLatin1String("unraid") && data.type() == QVariant::Map
+               && data.toMap().value(QStringLiteral("errors")).type() == QVariant::List
+               && !data.toMap().value(QStringLiteral("errors")).toList().isEmpty()) {
+        // GraphQL: {errors: [{message}]} (also with HTTP 200, and with a partial data)
+        ok = false;
+        error = data.toMap().value(QStringLiteral("errors")).toList().first().toMap().value(QStringLiteral("message")).toString();
+    } else if (ok && type == QLatin1String("unraid")) {
+        data = data.toMap().value(QStringLiteral("data"));
+    } else if (ok && type == QLatin1String("proxmox")) {
+        data = data.toMap().value(QStringLiteral("data"));       // {data: …}
+    } else if (ok && type == QLatin1String("rtorrent")) {
+        data = xmlRpcAnswer(raw, &ok, &error);
+    } else if (ok && type == QLatin1String("transmission")) {
+        // {result: "success" or what went wrong, arguments}
+        const QVariantMap m = data.toMap();
+        const QString result = m.value(QStringLiteral("result")).toString();
+        if (result == QLatin1String("success")) {
+            data = m.value(QStringLiteral("arguments"));
+        } else {
+            ok = false;
+            error = result.isEmpty() ? tr("Unexpected answer (is this address the service's own?)") : result;
+        }
+    } else if (ok && type == QLatin1String("deluge")) {
+        // {result, error: null or {message, code}}; code 1: not logged in (yet, or the session ran out)
+        const QVariantMap m = data.toMap();
+        const QVariant e = m.value(QStringLiteral("error"));
+        if (!m.contains(QStringLiteral("result")) && !m.contains(QStringLiteral("error"))) {
+            ok = false;
+            error = tr("Unexpected answer (is this address the service's own?)");
+        } else if (e.isValid() && !e.isNull()) {
+            const QVariantMap em = e.toMap();
+            if (em.value(QStringLiteral("code")).toInt() == 1 && !(retried & LoggedIn)) {
+                if (service.value(QStringLiteral("password")).toString().isEmpty()) {
+                    deliver(callback, false, status, QVariant(), tr("Deluge needs its password (edit the service)"));
+                    return;
+                }
+                qbitLoginShared(service, [=](bool lok, const QString &lerr) {
+                    if (lok)
+                        send(service, method, path, body, callback, timeoutMs, retried | LoggedIn);
+                    else
+                        deliver(callback, false, status, QVariant(), lerr);
+                });
+                return;
+            }
+            ok = false;
+            error = em.value(QStringLiteral("message")).toString();
+        } else {
+            data = m.value(QStringLiteral("result"));
+        }
     }
 
     if (!ok && error.isEmpty()) {
-        QString fallback = reply->errorString();
-        if (status == 401 || status == 403)
+        QString fallback = safeError(reply->errorString());
+        if (type == QLatin1String("transmission") && status == 401)
+            fallback = service.value(QStringLiteral("username")).toString().isEmpty()
+                    ? tr("Transmission needs a username and password (edit the service)")
+                    : tr("Transmission login failed (check username / password)");
+        else if (status == 401 || status == 403)
             fallback = tr("Unauthorized (check API key / credentials)");
         else if (reply->error() == QNetworkReply::OperationCanceledError)
             fallback = tr("Request timed out");
+        // Nothing answered at the outside address either (it is tried after home): most often the VPN is off
+        if (status == 0 && service.contains(QStringLiteral("__home"))
+                && (neverSent || maybeSent || failure == QNetworkReply::OperationCanceledError)) {
+            deliver(callback, false, 0, data, tr("Not reachable at home or outside: is your VPN on?"));
+            return;
+        }
         if (type == QLatin1String("tmdb") && data.toMap().contains(QStringLiteral("status_message")))
             fallback = QStringLiteral("TMDB: ") + data.toMap().value(QStringLiteral("status_message")).toString();
         error = extractError(data, fallback);
@@ -794,7 +1153,9 @@ void ApiClient::qbitLoginShared(const QVariantMap &service, std::function<void(b
     waiting << done;
     if (waiting.size() > 1)
         return;                                     // a login for this service is already out
-    qbitLogin(service, [this, key](bool ok, const QString &err) {
+    auto login = service.value(QStringLiteral("type")).toString() == QLatin1String("deluge")
+            ? &ApiClient::delugeLogin : &ApiClient::qbitLogin;
+    (this->*login)(service, [this, key](bool ok, const QString &err) {
         if (ok)
             m_qbitRefused.remove(key);
         const QList<std::function<void(bool, QString)> > all = m_qbitWaiting.take(key);
@@ -863,8 +1224,71 @@ void ApiClient::qbitLogin(const QVariantMap &service, std::function<void(bool, Q
             else if (status == 403)
                 err = tr("qBittorrent refused the login (too many failed attempts: IP banned for a while)");
             else
-                err = reply->errorString();
+                err = safeError(reply->errorString());
             if (raw == "Fails." || status == 401 || status == 403)
+                m_qbitRefused.insert(qbitKey(service), qMakePair(QDateTime::currentMSecsSinceEpoch(), err));
+        }
+        done(ok, err);
+    });
+}
+
+void ApiClient::delugeLogin(const QVariantMap &service, std::function<void(bool, QString)> done)
+{
+    followNetwork();
+    switch (route(service, [=]() { delugeLogin(service, done); })) {
+    case Wait:
+        return;
+    case Outside:
+        delugeLogin(viaOutside(service), done);
+        return;
+    case Primary:
+        break;
+    }
+
+    const QString base = baseUrl(service);
+    QNetworkRequest req(QUrl(base + QStringLiteral("/json")));
+    if (!MdnsResolver::rewrite(req)) {
+        const QString host = req.url().host();
+        const QVariantMap outside = viaOutside(service);
+        if (!outside.isEmpty() && MdnsResolver::missingRecently(host)) {
+            delugeLogin(outside, done);
+            return;
+        }
+        m_mdns.resolve(host, [=](const QString &ip) {
+            if (!ip.isEmpty())
+                delugeLogin(service, done);
+            else if (!outside.isEmpty())
+                delugeLogin(outside, done);
+            else
+                done(false, tr("%1 not found on the local network (mDNS)").arg(host));
+        });
+        return;
+    }
+    req.setHeader(QNetworkRequest::ContentTypeHeader, QStringLiteral("application/json"));
+    req.setRawHeader("Accept", "application/json");
+
+    QVariantMap rpc;
+    rpc.insert(QStringLiteral("method"), QStringLiteral("auth.login"));
+    rpc.insert(QStringLiteral("params"), QVariantList() << service.value(QStringLiteral("password")));
+    rpc.insert(QStringLiteral("id"), 1);
+
+    QNetworkReply *reply = m_nam->post(req, QJsonDocument::fromVariant(rpc).toJson(QJsonDocument::Compact));
+    prepare(reply, service, 20000);
+    connect(reply, &QNetworkReply::finished, this, [this, reply, service, done]() {
+        reply->deleteLater();
+        if (reply->property("soarrNetworkChanged").toBool()) {     // aborted by a network change: log in again there
+            delugeLogin(original(service), done);
+            return;
+        }
+        const int status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+        const QVariantMap m = QJsonDocument::fromJson(reply->readAll()).toVariant().toMap();
+        // {result: true} logged in; {result: false} wrong password
+        const bool answered = reply->error() == QNetworkReply::NoError && status == 200 && m.contains(QStringLiteral("result"));
+        const bool ok = answered && m.value(QStringLiteral("result")).toBool();
+        QString err;
+        if (!ok) {
+            err = answered ? tr("Deluge login failed (check the password)") : safeError(reply->errorString());
+            if (answered)
                 m_qbitRefused.insert(qbitKey(service), qMakePair(QDateTime::currentMSecsSinceEpoch(), err));
         }
         done(ok, err);
@@ -1045,4 +1469,40 @@ void ApiClient::checked(const QString &key, bool home, int gen)
     const QList<std::function<void()> > waiters = m_checks.take(key);
     for (const auto &w : waiters)
         w();
+}
+
+bool ApiClient::isMac(const QString &mac) const
+{
+    static const QRegularExpression re(QStringLiteral("^([0-9A-Fa-f]{2}[:-]){5}[0-9A-Fa-f]{2}$"));
+    return re.match(mac.trimmed()).hasMatch();
+}
+
+bool ApiClient::wakeOnLan(const QString &mac) const
+{
+    if (!isMac(mac))
+        return false;
+    const QByteArray hw = QByteArray::fromHex(mac.trimmed().remove(QLatin1Char(':')).remove(QLatin1Char('-')).toLatin1());
+    QByteArray packet(6, char(0xff));
+    for (int i = 0; i < 16; ++i)
+        packet += hw;
+    const QByteArray portEnv = qgetenv("SOARR_WOL_PORT");
+    const quint16 port = portEnv.isEmpty() ? 9 : quint16(portEnv.toUInt());
+    QUdpSocket sock;
+    QList<QHostAddress> targets;
+    const QByteArray testTarget = qgetenv("SOARR_WOL_TARGET");      // the tests: only there, nothing on the network
+    if (!testTarget.isEmpty())
+        targets << QHostAddress(QString::fromLatin1(testTarget));
+    else
+        targets << QHostAddress(QHostAddress::Broadcast);
+    for (const QNetworkInterface &nif : testTarget.isEmpty() ? QNetworkInterface::allInterfaces() : QList<QNetworkInterface>()) {
+        if (!(nif.flags() & QNetworkInterface::IsUp) || !(nif.flags() & QNetworkInterface::CanBroadcast))
+            continue;
+        for (const QNetworkAddressEntry &e : nif.addressEntries())
+            if (e.ip().protocol() == QAbstractSocket::IPv4Protocol && !e.broadcast().isNull() && !targets.contains(e.broadcast()))
+                targets << e.broadcast();
+    }
+    bool sent = false;
+    for (const QHostAddress &t : targets)
+        sent = sock.writeDatagram(packet, t, port) == packet.size() || sent;
+    return sent;
 }

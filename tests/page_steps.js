@@ -1,6 +1,12 @@
 // Page test steps (tests/run_page_tests.sh). Steps are separated by a line "---";
 // each runs after the previous one had 600 ms to settle. $P = qml/pages URL.
 // Globals: T (state), expect(cond, msg), top(), pageStack, Services, Api, app.
+// A row's context-menu item by its text (positions shift when items are added)
+T.clickMenu = function(row, text) {
+    var items = row.menuItem.items
+    for (var i = 0; i < items.length; i++) if (items[i].text === text) { items[i].clicked(); return true }
+    throw new Error("menu item not found: " + text)
+}
 T.son = Services.services.filter(function(s) { return s.type === "sonarr" })[0]
 T.rad = Services.services.filter(function(s) { return s.type === "radarr" })[0]
 expect(T.son && T.rad, "two mock services")
@@ -190,6 +196,39 @@ while (top() !== T.dash) { top().reject(); pageStack.pop() }
 T.pi.forEach(function(s) { Services.remove(s.id) })
 ---
 expect(Services.services.length === T.n, "test servers removed")
+// Hide a service from the overview: off the overview, listed in Settings, shown again from there
+T.hid = Services.save({ type: "radarr", name: "Hidden Radarr", url: "http://127.0.0.1:8765", apiKey: "k1", hidden: true })
+T.dash.rebuild()
+---
+expect(!T.dash.svcRow(T.hid) && Services.get(T.hid).hidden === true, "hidden service: not on the overview")
+T.set = pageStack.push("$P/SettingsPage.qml")
+---
+expect(T.set.hiddenServices.length === 1 && T.set.hiddenServices[0].id === T.hid, "hidden service: listed in Settings")
+pageStack.pop()
+T.hsd = pageStack.push("$P/ServiceDialog.qml", { service: Services.get(T.hid) })
+---
+expect(T.hsd.collect().hidden === true, "hidden service: the dialog keeps it hidden")
+pageStack.pop()
+T.hs = Services.get(T.hid); T.hs.hidden = false; Services.save(T.hs)
+T.dash.rebuild()
+---
+expect(T.dash.svcRow(T.hid) !== null, "hidden service: shown again")
+Services.remove(T.hid)
+---
+// Copy log: secrets scrubbed, a header with the version and kinds of services
+expect(Log.scrub("GET http://u:pw@nas:8080/api?apikey=abc123&mode=queue X-Api-Key: abcdef password=hunter2 {\"apiKey\":\"k9\"}")
+       === "GET http://***@nas:8080/api?… X-Api-Key: ***", "log: secrets scrubbed: " + Log.scrub("GET http://u:pw@nas:8080/api?apikey=abc123&mode=queue X-Api-Key: abcdef password=hunter2 {\"apiKey\":\"k9\"}"))
+expect(Log.scrub("login password=hunter2, token: xyz {\"apiKey\":\"k9\"}") === "login password=***, token: *** {\"apiKey\":\"***\"}",
+       "log: pairs scrubbed: " + Log.scrub("login password=hunter2, token: xyz {\"apiKey\":\"k9\"}"))
+console.log("Soarr: test line for the log")
+T.ab = pageStack.push("$P/AboutPage.qml")
+---
+T.lt = T.ab.logText()
+expect(T.lt.indexOf("Soarr ") === 0 && T.lt.indexOf("sonarr") > 0 && T.lt.indexOf("test line for the log") > 0, "log: header and lines")
+T.ab.copyLog()
+T.clip = Qt.createQmlObject("import QtQuick 2.0; import Sailfish.Silica 1.0; QtObject { function get() { return Clipboard.text } }", app)
+expect(T.clip.get().indexOf("Soarr ") === 0 && T.clip.get().indexOf("test line for the log") > 0, "log: copied")
+pageStack.pop()
 T.sd = pageStack.push("$P/ServiceDialog.qml", { service: Services.get(T.son.id) })
 ---
 expect(T.sd.typeKey === "sonarr" && T.sd.usesApiKey && !T.sd.typePicker.enabled && T.sd.typePicker.value === "sonarr",
@@ -349,7 +388,7 @@ T.q.load()
 expect(T.qview.currentItem === T.qrow && T.qrow.rec.id === 21, "queue row survives a refresh")
 // Remove via the long-press menu like a user: the menu is destroyed before the countdown ends
 T.qrow.openMenu()
-T.qrow.menuItem.items[1].clicked()   // "Remove and blocklist"
+T.clickMenu(T.qrow, "Remove and blocklist")
 ---
 expect(T.q.records.length === 0, "queue item removed")
 // Shared state: every screen shows the new count without a manual refresh
@@ -562,6 +601,14 @@ T.disc.open(T.disc.recentRow().items[0])
 expect(top().item && top().item.id > 0 && top() !== T.disc, "recently downloaded opens the library page: " + (top().item ? top().item.title : ""))
 pageStack.pop()
 ---
+// Refresh: every row anew (also "Recently downloaded")
+T.disc.row(0).items = []
+T.disc.recentRow().items = []
+T.disc.refresh()
+---
+void 0
+---
+expect(T.disc.row(0).items.length === 2 && T.disc.recentRow().items.length >= 1, "discover: refresh reloads the rows")
 T.disc.syncDownloads()
 expect(T.disc.hasDownloaders && T.disc.canNavigateForward, "Downloads attached after Discover")
 // A tap: the detail page (summary, trailers, cast), add from there
@@ -715,7 +762,7 @@ T.ngv = T.view(T.ng); T.ngv.currentIndex = 1
 T.ngrow = T.ngv.currentItem
 expect(T.ngrow.g.NZBID === 11, "nzbget row 2 is item 11")
 T.ngrow.openMenu()
-T.ngrow.menuItem.items[2].clicked()   // Delete
+T.clickMenu(T.ngrow, "Delete")
 T.ng.load()
 ---
 expect(!T.ng.byId[11] && T.ng.groups.length === 2, "nzbget item deleted")
@@ -777,7 +824,7 @@ T.spv = T.view(T.sp); T.spv.currentIndex = 1
 T.sprow = T.spv.currentItem
 expect(T.sprow.g.nzo_id === "SABnzbd_nzo_a", "sab row 2 is item a")
 T.sprow.openMenu()
-T.sprow.menuItem.items[2].clicked()   // Delete
+T.clickMenu(T.sprow, "Delete")
 T.sp.load()
 ---
 expect(!T.sp.byId["SABnzbd_nzo_a"] && T.sp.slots.length === 2, "sab item deleted")
@@ -798,7 +845,7 @@ pageStack.pop()
 ---
 // --- qBittorrent 5 (phase 3)
 T.qbs = Services.services.filter(function(s) { return s.type === "qbittorrent" })[0]
-T.qp = pageStack.push("$P/download/QbittorrentPage.qml", { service: T.qbs })
+T.qp = pageStack.push("$P/download/TorrentPage.qml", { service: T.qbs })
 ---
 expect(T.qp.all.length === 3 && T.qp.shown === 3 && T.qp.v5 && T.qp.transfer.dl_info_speed > 0, "qbit torrents, v5, transfer")
 T.qp.setFilter("downloading")
@@ -821,7 +868,7 @@ expect(!T.qp.alt && T.qp.transfer.dl_rate_limit === 2097152, "qbit alt speed off
 T.qprow = null; T.qpv = T.view(T.qp)
 for (var i = 0; i < T.qp.shown; i++) { T.qpv.currentIndex = i; if (T.qpv.currentItem.t.hash === "bbb") T.qprow = T.qpv.currentItem }
 T.qprow.openMenu()
-T.qprow.menuItem.items[3].clicked()   // Delete with files
+T.clickMenu(T.qprow, "Delete with files")
 T.qp.load()
 ---
 expect(!T.qp.byHash.bbb && T.qp.all.length === 2, "qbit deleted with files")
@@ -871,6 +918,60 @@ expect(top().input === "magnet:?xt=urn:btih:tapped2" && pageStack.previousPage(t
 expect(Links.takePending().length === 0, "link queue emptied")
 pageStack.pop()
 pageStack.pop()
+---
+// --- Transmission and Deluge: the same torrent page, through Torrent.js
+T.trId = Services.save({ type: "transmission", name: "Transmission", url: "http://127.0.0.1:8765", username: "u", password: "p" })
+T.dlId = Services.save({ type: "deluge", name: "Deluge", url: "http://127.0.0.1:8765", password: "deluge" })
+T.tp = pageStack.push("$P/download/TorrentPage.qml", { service: Services.get(T.trId) })
+---
+void 0
+---
+expect(T.tp.all.length === 3 && T.tp.v5 && T.tp.hasAlt && T.tp.transfer && T.tp.transfer.dl_info_speed === 2000000,
+       "transmission: torrents, Stop wording, alternative speed: " + T.tp.all.length + " " + T.tp.loadError)
+T.tp.setFilter("errored")
+expect(T.tp.shown === 1, "transmission: the errored torrent")
+T.tp.setFilter("all")
+T.tp.stop(["aaa111"])
+---
+void 0
+---
+expect(T.tp.byHash.aaa111.state === "stoppedDL", "transmission: stopped")
+T.tp.toggleAlt()
+---
+void 0
+---
+expect(T.tp.alt, "transmission: alternative speed on")
+pageStack.pop()
+T.dp = pageStack.push("$P/download/TorrentPage.qml", { service: Services.get(T.dlId) })
+---
+void 0
+---
+void 0
+---
+expect(T.dp.all.length === 2 && !T.dp.v5 && !T.dp.hasAlt && T.dp.byHash.eee555.state === "pausedUP",
+       "deluge: logged in, connected, torrents, Pause wording, no alternative speed: " + T.dp.all.length + " " + T.dp.loadError)
+pageStack.pop()
+// Deluge asks for its password only
+T.dsd = pageStack.push("$P/ServiceDialog.qml", { service: Services.get(T.dlId) })
+---
+expect(T.dsd.passwordOnly && T.dsd.collect().username === "" && T.dsd.collect().password === "deluge", "deluge: password only")
+pageStack.pop()
+---
+// A tapped magnet link with several torrent clients: pick one
+Links.open(["magnet:?xt=urn:btih:pickme"])
+---
+expect(top().keys && top().keys.length === 3 && top().keys.indexOf(T.trId) >= 0 && top().keys.indexOf(T.dlId) >= 0,
+       "magnet link: qBittorrent, Transmission and Deluge offered")
+top().picked(T.dlId); pageStack.pop()
+---
+void 0
+---
+expect(top().prefill === "magnet:?xt=urn:btih:pickme" && pageStack.previousPage(top()).service.type === "deluge",
+       "magnet link: Deluge's page with its add dialog")
+pageStack.pop()
+pageStack.pop()
+Services.remove(T.trId)
+Services.remove(T.dlId)
 ---
 // NZB files go to NZBGet: its page opens with the add dialog; categories come from the server config.
 // A torrent opened at the same time still goes to qBittorrent.
@@ -1302,7 +1403,7 @@ T.bd.open(T.bd.bookRow(0).items[0])
 void 0
 ---
 T.bk = top()
-T.bkst = T.bk.states[T.bch] || {}
+T.bkst = T.bk.chaptarrStates[T.bch] || {}
 expect(T.bk.info.description === "A hobbit goes on an adventure." && T.bkst.book && T.bkst.folders.ebook && T.bkst.folders.audiobook,
        "book page: details from Open Library, the book found in Chaptarr by ISBN: " + JSON.stringify(T.bkst.error || ""))
 expect(T.bk.buttonText(Services.get(T.bch), "ebook") === "Add as ebook"
@@ -1339,7 +1440,7 @@ expect(T.bd.results.length === 1 && T.bd.results[0].title === "Atomic Habits" &&
 T.bd.open(T.bd.results[0])
 ---
 T.bk2 = top()
-expect(T.bk2.searchServiceId === T.bch && (T.bk2.states[T.bch] || {}).book && T.bk2.states[T.bch].book.title === "Atomic Habits",
+expect(T.bk2.searchServiceId === T.bch && (T.bk2.chaptarrStates[T.bch] || {}).book && T.bk2.chaptarrStates[T.bch].book.title === "Atomic Habits",
        "search result: the book page uses the Chaptarr book")
 T.bk2.add(Services.get(T.bch), "audiobook", { rootFolderPath: "/audio", qualityProfileId: 2, metadataProfileId: 1, search: false })
 ---
@@ -1544,3 +1645,360 @@ T.bz.open("BazarrProvidersPage.qml", {})
 expect(top().list.length === 1 && top().list[0].status === "TooManyRequests", "bazarr providers with trouble")
 pageStack.pop(); pageStack.pop()
 Services.remove(T.bzId)
+---
+// --- Instant start: the last known data kept in the cache folder
+Services.cacheWrite("test-roundtrip", { a: 1, list: ["x", "y"] })
+---
+void 0
+---
+T.rt = Services.cacheRead("test-roundtrip")
+expect(T.rt && T.rt.a === 1 && T.rt.list.length === 2 && Services.cacheRead("no-such-file") === undefined || Services.cacheRead("no-such-file") === null,
+       "cache: written and read back")
+expect(Services.cacheRead("../escape") === undefined || Services.cacheRead("../escape") === null, "cache: names can't leave the folder")
+Services.cacheRemove("test-roundtrip")
+// A library: saved after loading, restored on the next start (here: forgotten, then restored)
+T.ison = Services.services.filter(function(s) { return s.type === "sonarr" })[0]
+app.store.loadLibrary(T.ison, 0)
+---
+void 0
+---
+T.icount = app.store.library(T.ison.id).items.length
+app.store._save()
+---
+void 0
+---
+T.ilib = Services.cacheRead("lib-" + T.ison.id)
+expect(T.icount > 0 && T.ilib && T.ilib.items.length === T.icount && T.ilib.key === Services.cacheKey(T.ison) && T.ilib.at > 0,
+       "cache: library saved (" + T.icount + ")")
+expect(JSON.stringify(T.ilib).indexOf(T.ison.apiKey) < 0, "cache: no API key in the saved library")
+T.slibs = {}; for (var k in app.store.libraries) if (k !== T.ison.id) T.slibs[k] = app.store.libraries[k]
+app.store.libraries = T.slibs
+app.store.restore()
+expect(app.store.library(T.ison.id).items.length === T.icount && app.store.library(T.ison.id).cached, "cache: library restored at start")
+// Another key: the saved data doesn't belong to it any more
+T.other = JSON.parse(JSON.stringify(T.ison)); T.other.id = ""; T.other.apiKey = "different"
+expect(Services.cacheKey(T.other) !== Services.cacheKey(T.ison), "cache: another key, another fingerprint")
+// The overview: a row's last line shown at once
+T.dash.rowCache[T.ison.id] = { key: Services.cacheKey(T.ison), summary: "from the last run", healthy: true }
+T.dash.rebuild()
+expect(T.dash.svcRow(T.ison.id).summary === "from the last run", "cache: overview line from the last run, before the fresh one")
+---
+void 0
+---
+expect(T.dash.svcRow(T.ison.id).summary !== "from the last run" && T.dash.rowCache[T.ison.id].summary !== "from the last run",
+       "cache: then the fresh line, kept for next time: " + T.dash.svcRow(T.ison.id).summary)
+// A removed service takes its cached library with it
+T.tmpSvc = Services.save({ type: "radarr", name: "Cache test", url: "http://127.0.0.1:8765", apiKey: "k1" })
+Services.cacheWrite("lib-" + T.tmpSvc, { key: "x", at: 1, items: [] })
+---
+void 0
+---
+expect(!!Services.cacheRead("lib-" + T.tmpSvc), "cache: written for the test service")
+Services.remove(T.tmpSvc)
+expect(!Services.cacheRead("lib-" + T.tmpSvc), "cache: removed with its service")
+---
+// --- Since you last looked: on opening (message + server bar), then from now on; the cover's icons and "Seen"
+Services.setSetting("lastLooked", Date.now() - 86400000)
+app.lookCheck()
+---
+void 0
+---
+expect(app.lookSentence.indexOf("imported") >= 0 && app.lookSentence.indexOf("since") > 0 && T.dash.serverBar().lead === app.lookShort,
+       "summary on opening: " + app.lookSentence)
+expect(Date.now() - Number(Services.setting("lastLooked", 0)) < 60000, "summary: the last look is now")
+app.lookCheck()
+---
+void 0
+---
+expect(app.lookShort === "" || app.lookShort.indexOf("imported") >= 0, "summary: next time only what is new: " + app.lookShort)
+Services.setSetting("lastLooked", Date.now() - 86400000)
+T.lcover = Qt.createComponent("$P/../cover/CoverPage.qml").createObject(app)
+T.lcover.refreshLook()
+---
+void 0
+---
+expect(T.lcover.hasLook && T.lcover.look.imported > 0, "cover: icons with counts since the last look")
+T.lcover.seen()
+expect(!T.lcover.hasLook && Date.now() - Number(Services.setting("lastLooked", 0)) < 60000, "cover: Seen clears them")
+T.lcover.destroy()
+---
+// --- Backup and restore: a password-protected file (here in a test folder, not ~/Downloads)
+T.bd = pageStack.push("$P/BackupDialog.qml")
+---
+T.bd.password = "secret1"; T.bd.repeat = "secret2"
+expect(!T.bd.canAccept, "backup: the two passwords must match")
+T.bd.repeat = "secret1"
+expect(T.bd.canAccept, "backup: matching passwords")
+pageStack.pop()
+T.nBefore = Services.services.length
+T.bres = null
+Services.exportBackup("secret1", function(ok, r) { T.bres = [ok, r] })
+---
+void 0
+---
+expect(T.bres && T.bres[0] && T.bres[1].indexOf("Soarr backup ") === 0 && Services.backupFiles().length === 1,
+       "backup: written: " + JSON.stringify(T.bres))
+T.bfile = Services.backupFiles()[0]
+T.rres = null
+Services.restoreBackup(T.bfile.path, "wrong", function(ok, r) { T.rres = [ok, r] })
+---
+void 0
+---
+expect(T.rres && !T.rres[0] && T.rres[1] === "Wrong password, or not a Soarr backup", "backup: wrong password refused: " + JSON.stringify(T.rres))
+// Restore overwrites everything: a server added and a setting changed after the backup are gone again
+T.keyBefore = Services.services.filter(function(s) { return s.type === "sonarr" })[0].apiKey
+T.after = Services.save({ type: "radarr", name: "After the backup", url: "http://127.0.0.1:8765", apiKey: "k1" })
+Services.setSetting("qbit.sort", "name-after-backup")
+T.rp = pageStack.push("$P/RestorePage.qml")
+---
+expect(T.rp.files.length === 1, "restore page: the backup listed")
+T.rd = T.rp.ask(T.rp.files[0])
+---
+T.rd.password = "secret1"
+T.rd.accept()
+---
+void 0
+---
+void 0
+---
+expect(Services.services.length === T.nBefore && !Services.get(T.after).id
+       && Services.services.filter(function(s) { return s.type === "sonarr" })[0].apiKey === T.keyBefore,
+       "restore: servers overwritten, keys back")
+expect(Services.setting("qbit.sort", "") !== "name-after-backup", "restore: settings overwritten too: " + Services.setting("qbit.sort", ""))
+expect(top() !== T.rp, "restore page: closes after restoring")
+---
+// --- Manual import: a stuck download's files, one matched by hand (series → season → episode), then imported
+T.mson = Services.services.filter(function(s) { return s.type === "sonarr" })[0]
+app.store.loadLibrary(T.mson, 0)
+T.mi = pageStack.push("$P/arr/ManualImportPage.qml", { service: T.mson, downloadId: "dl-tv", title: "The Expanse S01E03" })
+---
+void 0
+---
+expect(T.mi.items.length === 2 && T.mi.chosen.length === 0, "manual import: two files, the rejected one not selected")
+T.mi.toggle(0)
+expect(T.mi.chosen.length === 1, "manual import: selected by a tap")
+T.mi.choose(1)
+---
+expect(top().keys && top().keys.indexOf("1") >= 0, "manual import: pick the series")
+top().picked("1"); pageStack.pop()
+---
+void 0
+---
+expect(top().keys && top().keys.indexOf("1") >= 0, "manual import: pick the season: " + (top().keys || []).join(","))
+top().picked("1"); pageStack.pop()
+---
+void 0
+---
+expect(top().episodes && top().episodes.length === 3 && !top().canAccept, "manual import: the season's episodes")
+top().toggle(102)
+top().accept(); pageStack.pop()
+---
+expect(T.mi.chosen.length === 2 && T.mi.items[1].episodes.length === 1 && T.mi.items[1].episodes[0].id === 102, "manual import: matched by hand: " + T.mi.items[1].episodes.map(function(e) { return e.id }).join(","))
+T.mi.doImport()
+---
+void 0
+---
+void 0
+---
+expect(top() !== T.mi, "manual import: started, back to the queue (status " + T.mi.status + ", importing " + T.mi.importing + ")")
+---
+// --- Blocklist: entries with the reason, one removed (after the countdown)
+T.bls = Services.services.filter(function(s) { return s.type === "sonarr" })[0]
+T.blp = pageStack.push("$P/arr/BlocklistPage.qml", { service: T.bls })
+---
+void 0
+---
+expect(T.blp.records.length >= 1 && T.blp.total === T.blp.records.length, "blocklist: entries: " + T.blp.records.length)
+T.blCount = T.blp.records.length
+T.blp.remove(T.blp.records[0])
+---
+void 0
+---
+expect(T.blp.records.length === T.blCount - 1 && T.blp.total === T.blCount - 1, "blocklist: one removed")
+pageStack.pop()
+---
+// --- Test all connections: every service at once, home or outside, how fast, or the error
+T.cp = pageStack.push("$P/ConnectionsPage.qml")
+---
+void 0
+---
+T.cpr = Services.services.map(function(s) { return T.cp.results[s.id] })
+expect(T.cp.running === 0 && T.cpr.length === Services.services.length && T.cpr.every(function(r) { return r && !r.running })
+       && T.cpr.some(function(r) { return r.ok && r.ms >= 0 && r.away === false }),
+       "connections: all tested: " + T.cpr.map(function(r) { return r ? (r.ok ? "ok" : r.message) : "-" }).join(", "))
+pageStack.pop()
+---
+// --- Wake-on-LAN: a MAC address per server (Add server), woken by hand; automatic only when switched on
+T.wsv = T.dash.openAddServer()
+---
+T.wsv.addressText = "wol.lan"
+T.wsv.pick("sonarr", true)
+T.wsv.macText = "aa:bb:cc"
+expect(!T.wsv.canAccept, "wol: a broken MAC address blocks saving")
+T.wsv.macText = "AA:BB:CC:DD:EE:01"
+expect(T.wsv.canAccept, "wol: a MAC address")
+T.wsv.accept(); pageStack.pop()
+T.dash.status = 0; T.dash.status = 2
+---
+while (top() !== T.dash) { if (top().reject) top().reject(); pageStack.pop() }
+---
+expect(T.dash.wolMac("wol.lan") === "AA:BB:CC:DD:EE:01", "wol: kept for the server")
+expect(T.dash.serverBar().wakeHosts.indexOf("wol.lan") >= 0, "wol: offered in the server bar")
+expect(T.dash.wake("wol.lan", true) === true, "wol: wake-up sent by hand")
+expect(T.dash.wake("wol.lan", false) === false, "wol: not automatically again within 5 minutes")
+// Every setting goes into the settings backup: these new ones too (and come back on restore)
+Services.setSetting("wolAuto", true)
+Services.setSetting("webUiIn", "app")
+T.wolSvc = Services.get(Services.services.filter(function(s) { return s.url.indexOf("//wol.lan:") >= 0 })[0].id)
+T.wolSvc.hidden = true; T.wolSvc.webUi = "browser"; Services.save(T.wolSvc)
+T.bk2 = null
+Services.exportBackup("pw-all", function(ok, r) { T.bk2 = [ok, r] })
+---
+void 0
+---
+expect(T.bk2 && T.bk2[0], "backup with the new settings written")
+T.bk2path = Services.backupFiles()[0].path
+Services.setSetting("wolAuto", false); Services.setSetting("webUiIn", "browser"); T.dash.setWol("wol.lan", "")
+T.rs2 = null
+Services.restoreBackup(T.bk2path, "pw-all", function(ok, r) { T.rs2 = [ok, r] })
+---
+void 0
+---
+T.wolBack = Services.services.filter(function(s) { return s.url.indexOf("//wol.lan:") >= 0 })[0]
+expect(T.rs2 && T.rs2[0] && String(Services.setting("wolAuto", false)) === "true" && Services.setting("webUiIn", "") === "app"
+       && T.dash.wolMac("wol.lan") === "AA:BB:CC:DD:EE:01" && T.wolBack && T.wolBack.hidden === true && T.wolBack.webUi === "browser",
+       "backup: Wake-on-LAN, web interfaces and hidden services come back")
+Services.setSetting("wolAuto", false); Services.setSetting("webUiIn", "browser")
+T.wolIds = Services.services.filter(function(s) { return s.url.indexOf("//wol.lan:") >= 0 }).map(function(s) { return s.id })
+T.wolIds.forEach(function(id) { Services.remove(id) })
+T.dash.setWol("wol.lan", "")
+---
+// --- Download details: a torrent's files, trackers and peers; an NZBGet download's log
+T.dq = Services.services.filter(function(s) { return s.type === "qbittorrent" })[0]
+T.ddp = pageStack.push("$P/download/DownloadDetailsPage.qml", { service: T.dq, itemId: "aaa", title: "ubuntu" })
+---
+void 0
+---
+expect(T.ddp.details.files.length === 2 && T.ddp.details.trackers.length === 2 && T.ddp.details.peers.length === 1,
+       "details: torrent files, trackers, peers")
+pageStack.pop()
+T.dn = Services.services.filter(function(s) { return s.type === "nzbget" })[0]
+T.ddn = pageStack.push("$P/download/DownloadDetailsPage.qml", { service: T.dn, itemId: "101", title: "show" })
+---
+void 0
+---
+expect(T.ddn.details.log.length === 2 && T.ddn.details.log[1].kind === "ERROR" && T.ddn.details.files.length === 1,
+       "details: NZBGet log with the error")
+pageStack.pop()
+---
+// --- Select several in the library: taps select instead of opening; monitor, then delete (asked, with a countdown)
+T.selSvc = Services.services.filter(function(s) { return s.type === "sonarr" })[0]     // the mock Radarr is gone by now
+app.store.loadLibrary(T.selSvc, 0)
+T.sel = pageStack.push("$P/arr/MediaListPage.qml", { service: T.selSvc })
+---
+void 0
+---
+void 0
+---
+expect(T.sel.shown.length > 0, "select: the library is there: " + T.sel.shown.length)
+T.sel.startSelecting()
+T.sel.openItem(T.sel.shown[0])
+expect(T.sel.selecting && T.sel.pickedIds.length === 1 && top() === T.sel, "select: a tap selects, doesn't open")
+T.sel.openItem(T.sel.shown[0])
+expect(T.sel.pickedIds.length === 0, "select: a second tap deselects")
+T.sel.selectAllShown()
+expect(T.sel.pickedIds.length === T.sel.shown.length, "select: all shown")
+T.sel.monitorPicked(true)
+---
+void 0
+---
+expect(!T.sel.selecting, "select: monitored, selection ends")
+T.sel.startSelecting(); T.sel.toggle(T.sel.shown[0].id)
+T.dmd = T.sel.askDelete()
+---
+expect(T.dmd.count === 1 && !T.dmd.deleteFiles, "select: delete asks first, files kept by default")
+T.dmd.deleteFiles = true
+T.dmd.accept(); pageStack.pop()
+---
+void 0
+---
+expect(!T.sel.selecting, "select: deleted after the countdown")
+T.sel.stopSelecting()
+pageStack.pop()
+---
+// --- First start after a restore: the welcome dialog's switches show the restored settings, so Start keeps them
+Services.setSetting("webUiIn", "app")
+Services.onlineDiscover = true
+T.wr = pageStack.push("$P/WelcomeDialog.qml")
+---
+T.wr.takeRestored()
+expect(T.wr.online === true && T.wr.webUiInApp === true, "welcome after restore: switches show the restored settings")
+T.wr.accept()
+expect(Services.onlineDiscover === true && Services.setting("webUiIn", "") === "app", "welcome after restore: Start keeps them")
+pageStack.pop()
+Services.onlineDiscover = false; Services.setSetting("webUiIn", "browser")
+app.goDiscover = false
+---
+// --- rTorrent: the same torrent page (XML-RPC), Stop wording, no alternative speed
+T.rtId = Services.save({ type: "rtorrent", name: "rTorrent", url: "http://127.0.0.1:8765" })
+T.rtp = pageStack.push("$P/download/TorrentPage.qml", { service: Services.get(T.rtId) })
+---
+void 0
+---
+expect(T.rtp.all.length >= 1 && T.rtp.v5 && !T.rtp.hasAlt && T.rtp.transfer, "rtorrent: torrents over XML-RPC, Stop wording, no alternative speed: " + T.rtp.all.length + " " + T.rtp.loadError)
+pageStack.pop()
+Services.remove(T.rtId)
+---
+// --- Seerr: pending requests with their titles (from Seerr), approve one
+T.seId = Services.save({ type: "seerr", name: "Seerr", url: "http://127.0.0.1:8765/se", apiKey: "k1" })
+T.sep = pageStack.push("$P/seerr/SeerrPage.qml", { service: Services.get(T.seId) })
+---
+void 0
+---
+expect(T.sep.records.length === 2 && T.sep.counts && T.sep.counts.pending === 2 && T.sep.name(T.sep.records[0]).indexOf("(") > 0,
+       "seerr: pending requests with titles: " + T.sep.records.map(function(r) { return T.sep.name(r) }).join(", "))
+T.sep.setFilter("all")
+---
+void 0
+---
+expect(T.sep.records.length >= 3, "seerr: all requests: " + T.sep.records.length)
+pageStack.pop()
+Services.remove(T.seId)
+---
+// --- Tautulli: now playing (with the image proxy), history, most watched
+T.ttId = Services.save({ type: "tautulli", name: "Tautulli", url: "http://127.0.0.1:8765/tt", apiKey: "k1" })
+T.ttp = pageStack.push("$P/tautulli/TautulliPage.qml", { service: Services.get(T.ttId) })
+---
+void 0
+---
+expect(T.ttp.now && T.ttp.rows.length === 2, "tautulli: now playing: " + T.ttp.rows.length + " " + T.ttp.loadError)
+T.ttp.setView("history")
+---
+void 0
+---
+expect(T.ttp.rows.length === 1 && T.ttp.historyTotal === 1, "tautulli: history")
+T.ttp.setView("stats")
+---
+void 0
+---
+expect(T.ttp.stats.length === 2, "tautulli: most watched (empty lists left out)")
+pageStack.pop()
+Services.remove(T.ttId)
+---
+// --- Proxmox and Unraid (built from their API docs; mock only)
+T.pxId = Services.save({ type: "proxmox", name: "Proxmox", url: "http://127.0.0.1:8765/px", apiKey: "root@pam!soarr=secret" })
+T.pxp = pageStack.push("$P/server/ProxmoxPage.qml", { service: Services.get(T.pxId) })
+---
+void 0
+---
+expect(T.pxp.res && T.pxp.res.nodes.length === 1 && T.pxp.res.guests.length === 2, "proxmox: node and guests (template left out)")
+pageStack.pop()
+Services.remove(T.pxId)
+T.urId = Services.save({ type: "unraid", name: "Unraid", url: "http://127.0.0.1:8765/ur", apiKey: "k1" })
+T.urp = pageStack.push("$P/server/UnraidPage.qml", { service: Services.get(T.urId) })
+---
+void 0
+---
+expect(T.urp.arr && T.urp.arr.disks.length === 2 && T.urp.rows.length >= 2, "unraid: array, disks, containers and VMs: " + T.urp.rows.length + " " + T.urp.vmError)
+pageStack.pop()
+Services.remove(T.urId)

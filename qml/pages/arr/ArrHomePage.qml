@@ -163,6 +163,12 @@ Page {
             }
             NavItem {
                 width: parent.width
+                text: qsTr("Blocklist")
+                icon: "image://theme/icon-m-remove"
+                onClicked: page.open("BlocklistPage.qml")
+            }
+            NavItem {
+                width: parent.width
                 text: Arr.words(page.service).add
                 icon: "image://theme/icon-m-add"
                 onClicked: page.open("AddMediaPage.qml")

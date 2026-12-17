@@ -2,6 +2,7 @@ import QtQuick 2.0
 import Sailfish.Silica 1.0
 import "../../js/Arr.js" as Arr
 import "../../js/Discover.js" as Discover
+import "../../js/Seerr.js" as Seerr
 import "../../components"
 
 // A movie or series from TMDB (Discover, or a person's credits): summary, facts, trailers (open in the
@@ -126,6 +127,19 @@ Page {
             app.notify(qsTr("Added %1").arg(d.title || item.title))
             app.store.putItem(svc.id, d)
             app.store.touched(svc)
+        })
+    }
+
+    // Seerr (Overseerr / Jellyseerr): request the title there instead of adding it straight to Radarr/Sonarr
+    readonly property var seerrs: Services.services.filter(function(x) { return x.type === "seerr" })
+    property bool requesting: false
+    function requestInSeerr() {
+        var svc = seerrs[0], name = (details && details.title) || seed.title || ""
+        requesting = true
+        Seerr.requestTitle(Api, svc, kind, tmdbId, function(ok, st, d, err) {
+            if (typeof page !== "undefined" && page) page.requesting = false
+            app.notify(ok ? qsTr("Requested in %1: %2").arg(svc.name).arg(name) : err)
+            if (ok) app.store.touched(svc)
         })
     }
 
@@ -262,6 +276,15 @@ Page {
                       : page.service.id ? qsTr("Add to %1").arg(page.service.name)
                       : (page.movies ? qsTr("Add to Radarr") : qsTr("Add to Sonarr"))
                 onClicked: page.libraryItem ? page.openLibrary() : page.startAdd()
+            }
+            // Seerr: ask for it the way the people using the media server do (it adds it when approved)
+            Button {
+                anchors.horizontalCenter: parent.horizontalCenter
+                preferredWidth: Theme.buttonWidthLarge
+                visible: !page.libraryItem && page.seerrs.length > 0
+                enabled: !page.requesting
+                text: page.requesting ? qsTr("Requesting…") : qsTr("Request in %1").arg(page.seerrs.length ? page.seerrs[0].name : "")
+                onClicked: page.requestInSeerr()
             }
 
             Label {

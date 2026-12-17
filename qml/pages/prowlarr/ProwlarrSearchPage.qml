@@ -5,7 +5,7 @@ import "../../js/Arr.js" as Arr
 import "../../js/Format.js" as Format
 import "../../js/Nzbget.js" as Nzbget
 import "../../js/Sab.js" as Sab
-import "../../js/Qbit.js" as Qbit
+import "../../js/Torrent.js" as Torrent
 
 // Search all of Prowlarr's indexers at once. A result's menu: "Grab with Prowlarr" (its own download client), or
 // "Send to <downloader>": the release's link straight to one of the user's downloaders of the right kind.
@@ -35,15 +35,15 @@ Page {
         })
     }
 
-    // The release's link to one of the user's downloaders (NZBGet / SABnzbd fetch the NZB, qBittorrent the torrent
-    // or magnet link)
+    // The release's link to one of the user's downloaders (NZBGet / SABnzbd fetch the NZB, a torrent client the
+    // torrent or magnet link)
     function send(r, dl) {
         var link = Prowlarr.linkFor(Api.webUrl(service), r)
         if (!link) return app.notify(qsTr("This result has no download link"))
         var done = app.reportFor(dl, qsTr("Sent to %1: %2").arg(dl.name).arg(r.title))
         if (dl.type === "nzbget") Nzbget.appendUrl(Api, dl, link, r.title, "", done)
         else if (dl.type === "sabnzbd") Sab.addUrl(Api, dl, link, r.title, "", done)
-        else Qbit.add(Api, dl, false, link, null, false, done)
+        else Torrent.add(Api, dl, false, link, null, false, done)
     }
 
     function grab(r) {
@@ -56,7 +56,7 @@ Page {
         var p = [r.indexer || "", Format.bytes(r.size || 0)]
         var age = r.ageHours !== undefined ? Format.age(r.ageHours) : ""
         if (age) p.push(age)
-        if (r.protocol === "torrent" && r.seeders !== undefined) p.push(qsTr("%1 seeders").arg(r.seeders))
+        if (r.protocol === "torrent" && r.seeders !== undefined) p.push(r.seeders === 1 ? qsTr("1 seeder") : qsTr("%1 seeders").arg(r.seeders))
         return p.filter(function(x) { return x }).join(" · ")
     }
 

@@ -1,5 +1,5 @@
 import json, http.server, urllib.parse, socket, struct, threading
-import mock_arr, mock_dl, mock_lidarr, mock_whisparr, mock_chaptarr, mock_pb
+import mock_arr, mock_dl, mock_lidarr, mock_whisparr, mock_chaptarr, mock_pb, mock_torrent, mock_seerr, mock_tautulli, mock_servers
 from email.parser import BytesParser
 from email.policy import HTTP
 class H(http.server.BaseHTTPRequestHandler):
@@ -35,6 +35,9 @@ class H(http.server.BaseHTTPRequestHandler):
         if u.path.startswith("/tmdb3/"): return self.tmdb(u, q)
         if u.path.startswith("/lb/"): return mock_lidarr.listenbrainz(self, u, q)
         if u.path.startswith("/ol/"): return mock_chaptarr.openlibrary(self, u, q)
+        if u.path == "/tt/api/v2": return mock_tautulli.handle(self, u, q)
+        if u.path.startswith("/px/"): return mock_servers.proxmox(self, "GET", u, None)
+        if u.path.startswith("/se/"): return mock_seerr.handle(self, "GET", u, q, None)
         if u.path.startswith("/pr/"): return mock_pb.prowlarr(self, "GET", u, q, None)
         if u.path.startswith("/bz/"): return mock_pb.bazarr(self, "GET", u, q, None)
         if u.path.startswith("/ch/"): return mock_chaptarr.handle(self, "GET", u, q, None)
@@ -42,6 +45,7 @@ class H(http.server.BaseHTTPRequestHandler):
         if u.path.startswith("/api/v3/"): return mock_arr.handle(self, "GET", u, q, None)
         if u.path.startswith("/api/v1/"): return mock_lidarr.handle(self, "GET", u, q, None)
         if u.path == "/api": 
+            if q.get("mode")==["boom"]: return self.send(500, "<html>Internal Server Error</html>", "text/html")
             if q.get("apikey")==["sab"] and q.get("output")==["json"]:
                 self.server.log.append({"method": "GET", "path": "/api", "query": u.query, "body": ""})
                 return self.send(200, mock_dl.sab(q, []))
@@ -49,7 +53,7 @@ class H(http.server.BaseHTTPRequestHandler):
         if u.path.startswith("/api/v2/"):
             if not self.qbit_authed(): return self.send(403,"Forbidden","text/plain")
             return mock_dl.qbit(self, "GET", u.path, q, {})
-        if u.path == "/__reset": mock_dl.reset(); mock_dl.sab_reset(); mock_lidarr.reset(); mock_chaptarr.reset(); mock_pb.reset(); return self.send(200, {})
+        if u.path == "/__reset": mock_dl.reset(); mock_dl.sab_reset(); mock_lidarr.reset(); mock_chaptarr.reset(); mock_pb.reset(); mock_torrent.reset(); mock_seerr.reset(); mock_tautulli.reset(); mock_servers.reset(); return self.send(200, {})
         self.send(404,{"message":"NotFound"})
     # TMDB (SOARR_TMDB_URL=http://127.0.0.1:8765/tmdb3): v3 key "tk" in the query, or a v4 token as Bearer
     def tmdb(self, u, q):
@@ -128,11 +132,18 @@ class H(http.server.BaseHTTPRequestHandler):
             if f.get("password")==["p+ss w&rd"]: return self.send(200,"Ok.","text/plain",{"Set-Cookie":"SID=abc; path=/"})
             return self.send(200,"Fails.","text/plain")
         u = urllib.parse.urlparse(self.path)
+        if u.path == "/transmission/rpc": return mock_torrent.transmission(self, raw)
+        if u.path == "/json": return mock_torrent.deluge(self, raw)
+        if u.path == "/RPC2": return mock_torrent.rtorrent(self, raw)
+        if u.path.startswith("/px/"): return mock_servers.proxmox(self, "POST", u, body)
+        if u.path == "/ur/graphql": return mock_servers.unraid(self, raw)
+        if u.path == "/__unraid_vms_broken": mock_servers.UNRAID_VMS_BROKEN = True; return self.send(200, {})
         if u.path == "/api":      # SABnzbd mode=addfile: the NZB as a multipart file part "name"
             q = urllib.parse.parse_qs(u.query)
             if q.get("apikey") != ["sab"]: return self.send(200, {"status": False, "error": "API Key Incorrect"})
             self.server.log.append({"method": "POST", "path": "/api", "query": u.query, "body": body})
             return self.send(200, mock_dl.sab(q, [v for v in self.form(raw).get("name", []) if isinstance(v, tuple)]))
+        if u.path.startswith("/se/"): return mock_seerr.handle(self, "POST", u, urllib.parse.parse_qs(u.query), body)
         if u.path.startswith("/pr/"): return mock_pb.prowlarr(self, "POST", u, urllib.parse.parse_qs(u.query), body)
         if u.path.startswith("/bz/"): return mock_pb.bazarr(self, "POST", u, urllib.parse.parse_qs(u.query), body)
         if u.path.startswith("/ch/"): return mock_chaptarr.handle(self, "POST", u, urllib.parse.parse_qs(u.query), body)
@@ -176,6 +187,7 @@ class H(http.server.BaseHTTPRequestHandler):
         self.send(404,"")
     def do_DELETE(self):
         u = urllib.parse.urlparse(self.path); b = self.body()
+        if u.path.startswith("/se/"): return mock_seerr.handle(self, "DELETE", u, urllib.parse.parse_qs(u.query), b)
         if u.path.startswith("/pr/"): return mock_pb.prowlarr(self, "DELETE", u, urllib.parse.parse_qs(u.query), b)
         if u.path.startswith("/bz/"): return mock_pb.bazarr(self, "DELETE", u, urllib.parse.parse_qs(u.query), b)
         if u.path.startswith("/ch/"): return mock_chaptarr.handle(self, "DELETE", u, urllib.parse.parse_qs(u.query), b)

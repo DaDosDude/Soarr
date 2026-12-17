@@ -155,3 +155,24 @@ function historyStatus(h) {
     if (sub && sub !== "ALL" && sub !== "GOOD") text += " (" + sub.toLowerCase() + ")"
     return { kind: kind, text: text }
 }
+
+// Details of one download (queue or history): its files and its own log (what went wrong in post-processing):
+// cb(ok, {files: [{name, size, progress}], log: [{kind (INFO/WARNING/ERROR/DETAIL), time (s), text}]}, error)
+function details(api, svc, id, cb) {
+    var out = { files: [], log: [] }, left = 2, failed = ""
+    function done() { if (--left === 0) cb(!failed || out.log.length > 0, out, failed) }
+    rpc(api, svc, "listfiles", [0, 0, Number(id)], function(ok, st, d, err) {
+        if (ok && Array.isArray(d))
+            out.files = d.map(function(f) {
+                var size = (f.FileSizeMB || 0) * MB, left = (f.RemainingSizeMB || 0) * MB
+                return { name: f.Filename || "", size: size, progress: size > 0 ? 1 - left / size : 0 }
+            })
+        else if (!ok) failed = failed || err
+        done()
+    })
+    rpc(api, svc, "loadlog", [Number(id), 0, 200], function(ok, st, d, err) {
+        if (ok && Array.isArray(d)) out.log = d.map(function(m) { return { kind: m.Kind || "", time: m.Time || 0, text: m.Text || "" } })
+        else if (!ok) failed = failed || err
+        done()
+    })
+}

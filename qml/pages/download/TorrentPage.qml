@@ -1,13 +1,14 @@
 import QtQuick 2.0
 import Sailfish.Silica 1.0
 import "../../js/Qbit.js" as Qbit
+import "../../js/Torrent.js" as Torrent
 import "../../js/Format.js" as Format
 import "../../js/Rows.js" as Rows
 import "../../components"
 
-// qBittorrent: torrent list with filter and sort, start/stop, recheck, delete (± files),
-// alternative speed, speed limit, add magnet. Refreshes every 3 s while visible; rows are a
-// ListModel of hashes synced in place (Rows.sync), so remorse timers and menus survive it.
+// A torrent client (qBittorrent, Transmission, Deluge, rTorrent; Torrent.js): torrent list with filter and sort,
+// start/stop, recheck, delete (± files), alternative speed (not Deluge, rTorrent), speed limit, add magnet. Refreshes every 3 s while
+// visible; rows are a ListModel of hashes synced in place (Rows.sync), so remorse timers and menus survive it.
 Page {
     id: page
     allowedOrientations: Orientation.All
@@ -17,7 +18,8 @@ Page {
     property var byHash: ({})
     property var transfer: null
     property bool alt: false
-    property bool v5: true          // stop/start (WebAPI >= 2.11); set from webapiVersion
+    property bool v5: true          // "Stop"/"Start" (qBittorrent ≥ 5, Transmission) or "Pause"/"Resume" (Torrent.wording)
+    readonly property bool hasAlt: Torrent.hasAltSpeed(service.type)
     property string filter: Services.setting("qbit.filter", "all")
     property string sort: Services.setting("qbit.sort", "added")
     property int shown: 0
@@ -38,14 +40,15 @@ Page {
             loading = false
             loadError = failed
         }
-        Qbit.torrents(Api, service, function(ok, st, d, err) {
+        Torrent.torrents(Api, service, function(ok, st, d, err) {
             if (!alive(gen)) return
-            if (ok) setTorrents(d && d.forEach ? d : []); else failed = failed || err
+            if (ok && !d) failed = failed || qsTr("Unexpected answer (is this address the service's own?)")
+            else if (ok) setTorrents(d); else failed = failed || err
             done()
         })
-        Qbit.transfer(Api, service, function(ok, st, d, err) {
+        Torrent.transfer(Api, service, function(ok, st, d, err) {
             if (!alive(gen)) return
-            if (ok) transfer = d; else failed = failed || err
+            if (ok && d) { transfer = d; if (d.alt !== undefined) alt = !!d.alt } else if (!ok) failed = failed || err
             done()
         })
     }
@@ -53,15 +56,14 @@ Page {
     // Once per page: API flavour and alternative speed state.
     function loadOnce() {
         var gen = generation
-        Qbit.webapiVersion(Api, service, function(ok, st, d) {
-            if (alive(gen) && ok) v5 = Qbit.isV5(d)
-        })
+        Torrent.wording(Api, service, function(isV5) { if (alive(gen)) v5 = isV5 })
         loadAlt()
     }
 
     function loadAlt() {
+        if (!hasAlt) return
         var gen = generation
-        Qbit.altSpeed(Api, service, function(ok, st, d) {
+        Torrent.altSpeed(Api, service, function(ok, st, d) {
             if (alive(gen) && ok) alt = Number(d) === 1
         })
     }
@@ -99,15 +101,15 @@ Page {
         }
     }
 
-    function start(hashes) { Qbit.start(Api, service, v5, hashes, after("")) }
-    function stop(hashes) { Qbit.stop(Api, service, v5, hashes, after("")) }
-    function recheck(hash) { Qbit.recheck(Api, service, [hash], after(qsTr("Recheck started"))) }
+    function start(hashes) { Torrent.start(Api, service, v5, hashes, after("")) }
+    function stop(hashes) { Torrent.stop(Api, service, v5, hashes, after("")) }
+    function recheck(hash) { Torrent.recheck(Api, service, [hash], after(qsTr("Recheck started"))) }
     function remove(hash, withFiles) {
-        Qbit.remove(Api, service, [hash], withFiles, after(withFiles ? qsTr("Deleted with files") : qsTr("Deleted")))
+        Torrent.remove(Api, service, [hash], withFiles, after(withFiles ? qsTr("Deleted with files") : qsTr("Deleted")))
     }
     function toggleAlt() {
         var svc = service
-        Qbit.toggleAltSpeed(Api, svc, function(ok, st, d, err) {
+        Torrent.toggleAltSpeed(Api, svc, function(ok, st, d, err) {
             if (!ok) return app.notify(err)
             if (typeof page === "undefined" || !page) return
             page.alt = !page.alt
@@ -117,11 +119,11 @@ Page {
         })
     }
     function setLimit(bps) {
-        Qbit.setLimit(Api, service, bps, after(bps > 0 ? qsTr("Speed limit %1").arg(Format.speed(bps))
+        Torrent.setLimit(Api, service, bps, after(bps > 0 ? qsTr("Speed limit %1").arg(Format.speed(bps))
                                                        : qsTr("Speed limit off")))
     }
     function add(urls, files, stopped) {
-        Qbit.add(Api, service, v5, urls, files, stopped, after(qsTr("Torrent added")))
+        Torrent.add(Api, service, v5, urls, files, stopped, after(qsTr("Torrent added")))
     }
 
     function openLimits() {
@@ -221,6 +223,7 @@ Page {
                 onClicked: app.openWebUi(page.service)
             }
             MenuItem {
+                visible: page.hasAlt
                 text: page.alt ? qsTr("Alternative speed off") : qsTr("Alternative speed on")
                 onClicked: page.toggleAlt()
             }
@@ -246,7 +249,7 @@ Page {
 
         ViewPlaceholder {
             enabled: !page.loading && rows.count === 0
-            text: page.loadError ? qsTr("Can't reach qBittorrent")
+            text: page.loadError ? qsTr("Can't reach %1").arg(page.service.name)
                                  : (page.all.length ? qsTr("No torrents match the filter") : qsTr("No torrents"))
             hintText: page.loadError
         }
@@ -259,6 +262,10 @@ Page {
 
             menu: Component {
                 ContextMenu {
+                    MenuItem {
+                        text: qsTr("Details")
+                        onClicked: pageStack.push(Qt.resolvedUrl("DownloadDetailsPage.qml"), { service: page.service, itemId: rid, title: row.t.name || "" })
+                    }
                     MenuItem {
                         text: row.stopped ? (page.v5 ? qsTr("Start") : qsTr("Resume"))
                                           : (page.v5 ? qsTr("Stop") : qsTr("Pause"))

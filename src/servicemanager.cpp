@@ -1,9 +1,21 @@
 #include "servicemanager.h"
 #include "secretstore.h"
 
+#include <QCryptographicHash>
+#include <QCoreApplication>
+#include <QDateTime>
+#include <QJsonObject>
+#include <QMetaObject>
 #include <QDebug>
 #include <QJSValue>
+#include <QJSEngine>
+#include <QJsonDocument>
 #include <QDir>
+#include <QFileInfo>
+#include <QFile>
+#include <QRegularExpression>
+#include <QRunnable>
+#include <QSaveFile>
 #include <QMutex>
 #include <QMutexLocker>
 #include <QSet>
@@ -61,6 +73,7 @@ QString normalizeUrl(QString url)
 ServiceManager::ServiceManager(QObject *parent)
     : QObject(parent)
 {
+    m_cacheWriter.setMaxThreadCount(1);         // cache files written one after the other, in order
     load();
     loadTmdb();
 }
@@ -77,18 +90,23 @@ QVariantList ServiceManager::serviceTypes() const
         << typeEntry("nzbget", "NZBGet", "download", "userpass", "http://nas:6789")
         << typeEntry("sabnzbd", "SABnzbd", "download", "apikey", "http://nas:8080")
         << typeEntry("qbittorrent", "qBittorrent", "download", "userpass", "http://nas:8080")
+        << typeEntry("transmission", "Transmission", "download", "userpass", "http://nas:9091")
+        << typeEntry("deluge", "Deluge", "download", "password", "http://nas:8112")
+        << typeEntry("rtorrent", "rTorrent", "download", "userpass", "http://nas:8000")
         << typeEntry("prowlarr", "Prowlarr", "indexer", "apikey", "http://nas:9696")
         << typeEntry("bazarr", "Bazarr", "subtitles", "apikey", "http://nas:6767")
+        << typeEntry("seerr", "Seerr (Overseerr, Jellyseerr)", "requests", "apikey", "http://nas:5055")
         // Other services: only opened (in the browser or inside Soarr), nothing managed; no key
         << typeEntry("plex", "Plex", "other", "none", "http://nas:32400")
         << typeEntry("jellyfin", "Jellyfin", "other", "none", "http://nas:8096")
         << typeEntry("emby", "Emby", "other", "none", "http://nas:8096")
         << typeEntry("overseerr", "Overseerr", "other", "none", "http://nas:5055")
         << typeEntry("jellyseerr", "Jellyseerr", "other", "none", "http://nas:5055")
-        << typeEntry("tautulli", "Tautulli", "other", "none", "http://nas:8181")
+        << typeEntry("tautulli", "Tautulli", "monitoring", "apikey", "http://nas:8181")
         << typeEntry("homeassistant", "Home Assistant", "other", "none", "http://nas:8123")
         << typeEntry("portainer", "Portainer", "other", "none", "https://nas:9443")
-        << typeEntry("unraid", "Unraid", "other", "none", "http://nas")
+        << typeEntry("unraid", "Unraid", "server", "apikey", "http://nas")
+        << typeEntry("proxmox", "Proxmox VE", "server", "apikey", "https://nas:8006")
         << typeEntry("synology", "Synology DSM", "other", "none", "http://nas:5000")
         << typeEntry("ugreen", "UGREEN NAS", "other", "none", "http://nas:9999")
         << typeEntry("web", "Other web page", "other", "none", "http://nas:8080");
@@ -144,6 +162,8 @@ QString ServiceManager::save(const QVariantMap &in)
     // Managed services: where "Open web interface" opens them: "" as in Settings (webUiIn), "browser" or "app"
     const QString webUi = in.value(QStringLiteral("webUi")).toString();
     m.insert(QStringLiteral("webUi"), webUi == QLatin1String("app") || webUi == QLatin1String("browser") ? webUi : QString());
+    // Left off the overview (still used everywhere else: server bar, Downloads, Discover, "Send to")
+    m.insert(QStringLiteral("hidden"), in.value(QStringLiteral("hidden")).toBool());
     // A secret that couldn't be decrypted at load is kept as its cipher until a new one is entered; saving the
     // service for something else (e.g. Edit server changing its address) must not throw it away.
     if (!m.value(QStringLiteral("apiKey")).toString().isEmpty())
@@ -163,11 +183,248 @@ QString ServiceManager::save(const QVariantMap &in)
     return id;
 }
 
+namespace {
+QString cacheFile(const QString &name)
+{
+    static const QRegularExpression ok(QStringLiteral("^[A-Za-z0-9_-]{1,80}$"));
+    if (!ok.match(name).hasMatch())
+        return QString();
+    const QString dir = QStandardPaths::writableLocation(QStandardPaths::CacheLocation);
+    return dir.isEmpty() ? QString() : dir + QLatin1Char('/') + name + QStringLiteral(".json");
+}
+
+class CacheWrite : public QRunnable
+{
+public:
+    CacheWrite(const QString &path, const QJsonDocument &doc) : m_path(path), m_doc(doc) {}
+    void run() override
+    {
+        QDir().mkpath(QFileInfo(m_path).absolutePath());
+        QSaveFile f(m_path);
+        if (!f.open(QIODevice::WriteOnly))
+            return;
+        f.write(m_doc.toJson(QJsonDocument::Compact));
+        f.commit();
+    }
+private:
+    QString m_path;
+    QJsonDocument m_doc;
+};
+}
+
+ServiceManager::~ServiceManager()
+{
+    QThreadPool::globalInstance()->waitForDone(10000);
+    m_cacheWriter.waitForDone(10000);
+}
+
+QVariant ServiceManager::cacheRead(const QString &name) const
+{
+    const QString path = cacheFile(name);
+    QFile f(path);
+    if (path.isEmpty() || !f.open(QIODevice::ReadOnly))
+        return QVariant();
+    const QJsonDocument doc = QJsonDocument::fromJson(f.readAll());
+    return doc.isNull() ? QVariant() : doc.toVariant();
+}
+
+void ServiceManager::cacheWrite(const QString &name, const QVariant &data)
+{
+    const QString path = cacheFile(name);
+    if (path.isEmpty())
+        return;
+    const QVariant v = data.userType() == qMetaTypeId<QJSValue>() ? data.value<QJSValue>().toVariant() : data;
+    m_cacheWriter.start(new CacheWrite(path, QJsonDocument::fromVariant(v)));
+}
+
+void ServiceManager::cacheRemove(const QString &name)
+{
+    const QString path = cacheFile(name);
+    if (!path.isEmpty())
+        QFile::remove(path);
+}
+
+QString ServiceManager::cacheKey(const QVariantMap &service) const
+{
+    const QVariantMap s = get(service.value(QStringLiteral("id")).toString()).isEmpty() ? service
+                        : get(service.value(QStringLiteral("id")).toString());
+    const QByteArray raw = (s.value(QStringLiteral("url")).toString() + QLatin1Char('|')
+                            + s.value(QStringLiteral("apiKey")).toString() + QLatin1Char('|')
+                            + s.value(QStringLiteral("username")).toString()).toUtf8();
+    return QString::fromLatin1(QCryptographicHash::hash(raw, QCryptographicHash::Sha256).toHex().left(16));
+}
+
+// --- Backup and restore
+
+int ServiceManager::backupIterations = 100000;
+
+QString ServiceManager::backupDir()
+{
+    // The tests point it elsewhere (Qt's test mode doesn't move Downloads)
+    const QByteArray testDir = qgetenv("SOARR_BACKUP_DIR");
+    return testDir.isEmpty() ? QStandardPaths::writableLocation(QStandardPaths::DownloadLocation)
+                             : QString::fromLocal8Bit(testDir);
+}
+
+QVariantList ServiceManager::backupFiles() const
+{
+    QVariantList out;
+    const QDir dir(backupDir());
+    const QFileInfoList files = dir.entryInfoList(QStringList() << QStringLiteral("*.soarr"), QDir::Files, QDir::Time);
+    for (const QFileInfo &f : files) {
+        QVariantMap m;
+        m.insert(QStringLiteral("name"), f.completeBaseName());
+        m.insert(QStringLiteral("path"), f.absoluteFilePath());
+        m.insert(QStringLiteral("date"), double(f.lastModified().toMSecsSinceEpoch()));
+        out << m;
+    }
+    return out;
+}
+
+namespace {
+// Seals or opens a backup off the UI thread; the answer goes to ServiceManager::backupDone (queued: UI thread)
+class BackupJob : public QRunnable
+{
+public:
+    BackupJob(QObject *target, int job, bool seal, const QByteArray &data, const QString &path, const QString &password)
+        : m_target(target), m_job(job), m_seal(seal), m_data(data), m_path(path), m_password(password) {}
+    void run() override
+    {
+        bool ok = false;
+        QVariant result;
+        QString error;
+        if (m_seal) {
+            const QByteArray sealed = SecretStore::sealWithPassword(m_data, m_password, ServiceManager::backupIterations);
+            QDir().mkpath(QFileInfo(m_path).absolutePath());
+            QSaveFile f(m_path);
+            if (sealed.isEmpty())
+                error = QCoreApplication::translate("ServiceManager", "Could not protect the backup");
+            else if (!f.open(QIODevice::WriteOnly) || f.write(sealed) != sealed.size() || !f.commit())
+                error = QCoreApplication::translate("ServiceManager", "Could not write %1").arg(QFileInfo(m_path).fileName());
+            else { ok = true; result = QFileInfo(m_path).fileName(); }
+        } else {
+            QFile f(m_path);
+            QByteArray plain;
+            if (!f.open(QIODevice::ReadOnly) || f.size() > 16 * 1024 * 1024)
+                error = QCoreApplication::translate("ServiceManager", "Could not read %1").arg(QFileInfo(m_path).fileName());
+            else if (!SecretStore::openWithPassword(f.readAll(), m_password, &plain))
+                error = QCoreApplication::translate("ServiceManager", "Wrong password, or not a Soarr backup");
+            else {
+                const QVariantMap data = QJsonDocument::fromJson(plain).toVariant().toMap();
+                if (data.value(QStringLiteral("format")).toString() != QLatin1String("soarr-backup"))
+                    error = QCoreApplication::translate("ServiceManager", "Not a Soarr backup");
+                else { ok = true; result = data; }
+            }
+        }
+        QMetaObject::invokeMethod(m_target, "backupDone", Qt::QueuedConnection, Q_ARG(int, m_job), Q_ARG(bool, ok),
+                                  Q_ARG(QVariant, result), Q_ARG(QString, error));
+    }
+private:
+    QObject *m_target;
+    int m_job;
+    bool m_seal;
+    QByteArray m_data;
+    QString m_path;
+    QString m_password;
+};
+}
+
+void ServiceManager::exportBackup(const QString &password, const QJSValue &callback)
+{
+    QVariantMap data;
+    data.insert(QStringLiteral("format"), QStringLiteral("soarr-backup"));
+    data.insert(QStringLiteral("version"), 1);
+    data.insert(QStringLiteral("created"), QDateTime::currentDateTimeUtc().toString(Qt::ISODate));
+    data.insert(QStringLiteral("app"), QCoreApplication::applicationVersion());
+    data.insert(QStringLiteral("services"), m_services);            // with their keys and logins, as entered
+    QVariantMap prefs;
+    {
+        QSettings s(settingsPath(), QSettings::IniFormat);
+        s.beginGroup(QStringLiteral("prefs"));
+        for (const QString &k : s.childKeys())
+            if (k != QLatin1String("tmdbKey"))          // bound to this phone's key: as entered, below
+                prefs.insert(k, s.value(k));
+    }
+    data.insert(QStringLiteral("prefs"), prefs);
+    {
+        // The user's own TMDB key (stored encrypted with this phone's key): in the backup as entered
+        const QString own = SecretStore::decrypt(setting(QStringLiteral("tmdbKey")).toString());
+        if (!own.isEmpty())
+            data.insert(QStringLiteral("tmdbKey"), own);
+    }
+    const QString name = QStringLiteral("Soarr backup %1.soarr")
+            .arg(QDateTime::currentDateTime().toString(QStringLiteral("yyyy-MM-dd HH-mm")));
+    const int job = ++m_backupJob;
+    m_backupJobs.insert(job, callback);
+    QThreadPool::globalInstance()->start(new BackupJob(this, job, true, QJsonDocument::fromVariant(data).toJson(QJsonDocument::Compact),
+                                                       backupDir() + QLatin1Char('/') + name, password));
+}
+
+void ServiceManager::restoreBackup(const QString &path, const QString &password, const QJSValue &callback)
+{
+    const int job = ++m_backupJob;
+    m_backupJobs.insert(job, callback);
+    m_backupRestoring.insert(job, true);
+    QThreadPool::globalInstance()->start(new BackupJob(this, job, false, QByteArray(), path, password));
+}
+
+void ServiceManager::backupDone(int job, bool ok, const QVariant &result, const QString &error)
+{
+    QJSValue cb = m_backupJobs.take(job);
+    const bool restoring = m_backupRestoring.take(job);
+    QVariant answer = result;
+    if (ok && restoring)
+        answer = applyBackup(result.toMap());
+    if (cb.isCallable()) {
+        QJSValue a = cb.engine() ? cb.engine()->toScriptValue(answer) : QJSValue();
+        const QJSValue r = cb.call(QJSValueList() << QJSValue(ok) << (ok ? a : QJSValue(error)));
+        if (r.isError())
+            qWarning() << "Soarr: backup callback error:" << r.toString();
+    }
+}
+
+// Overwrites everything: services and settings become the backup's
+QVariantMap ServiceManager::applyBackup(const QVariantMap &data)
+{
+    const QVariantList old = m_services;
+    for (const QVariant &v : old)
+        remove(v.toMap().value(QStringLiteral("id")).toString());
+    int added = 0;
+    for (const QVariant &v : data.value(QStringLiteral("services")).toList()) {
+        const QVariantMap svc = v.toMap();
+        if (svc.value(QStringLiteral("type")).toString().isEmpty() || svc.value(QStringLiteral("url")).toString().isEmpty())
+            continue;
+        save(svc);
+        ++added;
+    }
+    {
+        QSettings s(settingsPath(), QSettings::IniFormat);
+        s.remove(QStringLiteral("prefs"));                  // every setting goes; the backup's take their place
+        s.sync();
+    }
+    const QVariantMap prefs = data.value(QStringLiteral("prefs")).toMap();
+    for (auto it = prefs.constBegin(); it != prefs.constEnd(); ++it)
+        if (it.key() != QLatin1String("tmdbKey"))
+            setSetting(it.key(), it.value());
+    {   // The Discover switches are also kept in memory (not through their setters: those move the start page)
+        QMutexLocker lock(&g_tmdbMutex);
+        g_onlineDiscover = prefs.value(QStringLiteral("onlineDiscover")).toBool();
+        g_onlineMusic = prefs.value(QStringLiteral("onlineMusic")).toBool();
+        g_onlineBooks = prefs.value(QStringLiteral("onlineBooks")).toBool();
+    }
+    setTmdbKey(data.value(QStringLiteral("tmdbKey")).toString());     // the own TMDB key, or none
+    emit prefsChanged();
+    QVariantMap out;
+    out.insert(QStringLiteral("services"), added);
+    return out;
+}
+
 void ServiceManager::remove(const QString &id)
 {
     const int i = indexOf(id);
     if (i < 0)
         return;
+    cacheRemove(QStringLiteral("lib-") + id);       // its cached library goes with it
     m_services.removeAt(i);
     m_keepCipher.remove(id + QStringLiteral("/apiKey"));
     m_keepCipher.remove(id + QStringLiteral("/password"));
@@ -225,6 +482,7 @@ void ServiceManager::load()
         m.insert(QStringLiteral("openIn"), s.value(QStringLiteral("openIn"), QStringLiteral("browser")).toString());
         m.insert(QStringLiteral("keepLogins"), s.value(QStringLiteral("keepLogins"), false).toBool());
         m.insert(QStringLiteral("webUi"), s.value(QStringLiteral("webUi")).toString());
+        m.insert(QStringLiteral("hidden"), s.value(QStringLiteral("hidden"), false).toBool());
         for (const char *field : {"apiKey", "password"}) {
             const QString key = QLatin1String(field);
             const QString cipher = s.value(key).toString();
@@ -264,6 +522,7 @@ void ServiceManager::persist() const
         s.setValue(QStringLiteral("openIn"), m.value(QStringLiteral("openIn")));
         s.setValue(QStringLiteral("keepLogins"), m.value(QStringLiteral("keepLogins")));
         s.setValue(QStringLiteral("webUi"), m.value(QStringLiteral("webUi")));
+        s.setValue(QStringLiteral("hidden"), m.value(QStringLiteral("hidden")));
         for (const char *field : {"apiKey", "password"}) {
             const QString key = QLatin1String(field);
             const QString keep = m_keepCipher.value(id + QLatin1Char('/') + key);

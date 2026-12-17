@@ -9,6 +9,18 @@ Page {
 
     readonly property string projectUrl: "https://github.com/DaDosDude/Soarr"
 
+    // The log with a first line saying which version and which kinds of services (no addresses or names)
+    function logText() {
+        var types = {}
+        Services.services.forEach(function(s) { types[s.type] = (types[s.type] || 0) + 1 })
+        var kinds = Object.keys(types).sort().map(function(t) { return types[t] > 1 ? t + " ×" + types[t] : t })
+        return Log.text("Soarr " + Qt.application.version + (kinds.length ? " · " + kinds.join(", ") : ""))
+    }
+    function copyLog() {
+        Clipboard.text = logText()
+        app.notify(qsTr("Log copied: paste it into your bug report"))
+    }
+
     SilicaFlickable {
         anchors.fill: parent
         contentHeight: column.height + Theme.paddingLarge
@@ -63,6 +75,23 @@ Page {
             Label {
                 anchors.horizontalCenter: parent.horizontalCenter
                 text: "github.com/DaDosDude/Soarr"
+                font.pixelSize: Theme.fontSizeExtraSmall
+                color: Theme.secondaryColor
+            }
+
+            // For bug reports: Soarr's recent log (kept in memory only), API keys, passwords and tokens left out
+            Button {
+                anchors.horizontalCenter: parent.horizontalCenter
+                text: qsTr("Copy log")
+                onClicked: page.copyLog()
+            }
+            Label {
+                x: Theme.horizontalPageMargin
+                width: parent.width - 2 * Theme.horizontalPageMargin
+                horizontalAlignment: Text.AlignHCenter
+                wrapMode: Text.Wrap
+                text: qsTr("For a bug report: copies what Soarr logged recently. API keys and passwords are left out; "
+                           + "server names stay, so check it before posting it publicly.")
                 font.pixelSize: Theme.fontSizeExtraSmall
                 color: Theme.secondaryColor
             }

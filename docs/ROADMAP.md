@@ -33,9 +33,9 @@ phase it says so.
 - [x] Service icons in front of the names (own icons, bundled; no fetching) (2026-12-14): dashboard-icons by Homarr
   Labs (Apache-2.0, license next to them, credited on About and in the README), 128 px, on the overview, in the type
   picker, in Add server and in each service page's header (`components/ServiceIcon.qml`).
-- [ ] nzb360-style home: Movies and Series tabs with popular titles, add to Radarr/Sonarr in one tap.
-  Overlaps Phase 4 "Popular / discover". Privacy rule: lists come through Dos's own Radarr/Sonarr (import
-  lists, e.g. an IMDb list configured there), never from IMDb/TMDB directly on the phone.
+- [x] nzb360-style home: Movies and Series tabs with popular titles, add to Radarr/Sonarr in one tap (done through
+  Discover, Dos 2026-12-16): Movies and Series tabs (Trending, Coming soon, Top rated) from TMDB, approved 2026-12-06,
+  opt-in; details and adding through Radarr/Sonarr; a swipe from the overview.
 - [x] Home as swipeable screens (2026-12-07): overview ← Discover → Downloads (without Discover: overview →
   Downloads). Downloads: every downloader in one list (a section each; qBittorrent: unfinished torrents only),
   pause/resume/delete per item, pause/resume all; a status line per downloader on top opens its page.
@@ -128,7 +128,7 @@ The core four work after phase 3; this makes Soarr pleasant for daily use.
   UGREEN) or "Other web page", also in Add server. Per service: open in the browser or inside Soarr (Sailfish
   WebView, exception in docs/DEVELOPMENT.md), and in Soarr "Remember logins" or private (nothing kept after closing). No
   reachability status on the overview (Dos). Icons: with "service icons".
-- [ ] Unraid Connect (and Proxmox, which nzb360 is getting).
+- [x] Unraid Connect (and Proxmox): built 2026-12-17, see "More services" below (Unraid through the server's own API).
 
 ## Phase 5: nzb360 parity
 Order: cheapest first (Dos, 2026-12-07).
@@ -166,6 +166,73 @@ Order: cheapest first (Dos, 2026-12-07).
 - Transmission, Deluge, rTorrent
 - Notifications via on-device polling (no push service)
 - Tablet layout
+
+## More services (Dos, 2026-12-16: nzb360's list compared; order by Dos)
+nzb360 lists 21 services (nzb360.com, 2026-12-16); these are the ones worth adding. Order (Dos): people's own
+downloaders first, then Seerr and Tautulli, then the server systems. Skipped: Sick Beard, µTorrent, Newznab (hardly
+used any more); NZBHydra2, Jackett, Tracearr, Synology Download Station, Flood, Aria2, JDownloader not now; debrid left
+out (Dos, 2026-12-17). Each new type: the full checklist in ARCHITECTURE.md
+"Adding a service type"; test servers in Docker on this machine.
+1. [x] Transmission (2026-12-16): the torrent page shared with qBittorrent and Deluge (`TorrentPage`, `Torrent.js`):
+   list, filter, sort, start/stop, recheck, delete (± files), speed limit, alternative speed, add magnet links and
+   .torrent files; in Downloads, the cover, the server bar (free and total space), link hand-over and Prowlarr's
+   "Send to". Session code handled in ApiClient.
+2. [x] Deluge (2026-12-16): as Transmission, without alternative speed; password-only login (ApiClient), the web
+   interface connected to its daemon when it isn't (Deluge.js).
+3. [x] rTorrent / ruTorrent (Dos, 2026-12-17; built 2026-12-17): the fourth client on the shared torrent page
+   (`RTorrent.js`, XML-RPC in ApiClient); no alternative speed; "Delete with files" needs ruTorrent's erasedata
+   plugin (as ruTorrent's own does).
+4. [x] Seerr (Overseerr / Jellyseerr) (built 2026-12-17; tested against Seerr 3.5.2 with a Jellyfin test server, which
+   may look titles up on TMDB: allowed by Dos for the test containers): a "Seerr" type under "Requests" (the "other"
+   Overseerr/Jellyseerr entries still only open); requests with titles from Seerr, approve, decline, delete; counts
+   on the overview; "Request in Seerr" on Discover's detail page. No posters (would come from TMDB's image server).
+5. [x] Tautulli (built 2026-12-17; the "tautulli" type became managed: with an API key its page, without one it still
+   only opens, as before): now playing (stop a stream), history, most watched; pictures through Tautulli's own image
+   proxy. Checked against Tautulli 2.19.2 on Dos's Plex (a real stream; bit rates in Mbps, as Plex shows them).
+6. [x] Unraid (asked on the forum; built 2026-12-17, the "unraid" type managed with an API key, opening without):
+   array, disks, Docker containers and VMs (start, stop) through the Unraid 7 API (GraphQL), each part asked on its
+   own. From the API docs only: users' reports are the test (Dos).
+7. [x] Proxmox VE (asked on the forum; built 2026-12-17): nodes, VMs and containers (start, shut down, reboot, stop)
+   with an API token. From the API docs only: users' reports are the test (Dos).
+
+## Usability (Dos, 2026-12-17)
+1. [x] Instant start (built 2026-12-17: `Services.cacheRead/Write`, ArrStore, overview lines, server bar): the last known data (libraries, queue counts, the overview's lines, server bar) kept on the
+   phone and shown at once, refreshed in the background; also helps on a slow connection or a VPN still coming up.
+   No passwords, keys or other secrets in it.
+2. [x] Backup and restore of all settings (built 2026-12-17: Settings → Backup, first start, `RestorePage`; Dos: all
+   settings, restoring overwrites everything; works across versions, what a backup lacks gets its default): an export file protected by a password the user picks (secrets
+   encrypted with it, not with the phone's own key), restored on a new phone or after a reinstall.
+3. [x] Manual import (built 2026-12-17 for Sonarr, Radarr, Whisparr: queue → "Manual import…", `ManualImportPage`;
+   Lidarr and Chaptarr still through their web interface: tracks/releases and editions match differently): an import stuck in the *arr queue (no eligible files, wrong episode or movie guessed) fixed
+   from the phone: pick the right series/episode, movie, album or book and import.
+4. [x] "Since you last looked" (built 2026-12-17: `js/Summary.js`, app.lookCheck, server bar, cover): on opening Soarr (or when the server is reachable again), a short summary of what
+   happened since then ("3 imported · 1 failed since yesterday"), from the *arrs' and downloaders' own history, so
+   nothing is missed while the phone was offline or away. No background checking.
+   On the cover as pictograms (Dos, 2026-12-17): under the posters a row of theme icons with counts (imported,
+   failed/stuck in red only when there is one, downloading with the speed); a cover action "Seen" clears the
+   counts (opening Soarr too). The full sentence on the overview (server bar). Updates while Soarr runs.
+5. [x] Copy log (Dos, 2026-12-17; built 2026-12-17: `src/logbuffer.*`, About → "Copy log"): Soarr keeps its own recent log (no passwords, keys or other secrets), and a
+   button copies it for a bug report on the forum or GitHub (under Sailjail users can't easily get the logs).
+6. [x] Download details (Dos, 2026-12-17; built 2026-12-17: "Details" in every downloader's row menu): per download, what the line doesn't show: a torrent's files, trackers
+   and peers; NZBGet's and SABnzbd's log/messages for one item (why it is stuck in post-processing).
+7. [x] Wake-on-LAN (Dos, 2026-12-17; built 2026-12-17: MAC in Add/Edit server, row menu and server bar, Settings switch): wake a sleeping server (its MAC address per server, a magic packet on the home
+   network only; nothing outside). Not on start by default: a "Wake server" button (in the server bar and/or the
+   server's menu on the overview). Automatic waking only when the user switches it on in Settings.
+8. [x] Where Soarr connects, and a hint when it can't (Dos, 2026-12-17; built 2026-12-17: "outside" on the
+   overview row, `Api.isAway`): the overview shows per server whether it is
+   reached at home or through its outside address (VPN); when neither answers, a plain message ("Not reachable at
+   home or outside: is your VPN on?") instead of a network error.
+9. [x] "Test all connections" (Dos, 2026-12-17; built 2026-12-17: Settings → Connections): one screen testing every service: home or away, how fast it
+   answers, the last error. For support ("send a screenshot of this").
+10. [x] Select several at once (Dos, 2026-12-17; built 2026-12-17: library pull-down "Select several"): monitor/unmonitor, search or delete several series, movies,
+   artists or books together.
+11. [x] Blocklist (Dos, 2026-12-17; built 2026-12-17: *arr page → Blocklist): per *arr, what is blocklisted, and remove an entry.
+12. [x] Hide a service from the overview without removing it (Dos, 2026-12-17; built 2026-12-17: Edit service
+   "Show on the overview", Settings lists the hidden ones); it still counts for the server bar
+   and Prowlarr's "Send to".
+- Not a priority (Dos): live notifications (Sailfish can't wake an app; the server isn't always reachable).
+- Maybe (Dos unsure): other cover actions (pause/resume all downloads).
+- Not a priority (Dos): one search over all libraries.
 
 ## Phase 6: Release
 - Device testing, Harbour validator, decide Jolla Store vs OpenRepos/Chum; licence: GPLv3 or later (Dos, 2026-12-06; LICENSE, spec, README)

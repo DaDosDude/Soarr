@@ -9,11 +9,13 @@
 #include "apiclient.h"
 #include "appservice.h"
 #include "linkhandler.h"
+#include "logbuffer.h"
 #include "networkfactory.h"
 #include "servicemanager.h"
 
 int main(int argc, char *argv[])
 {
+    LogBuffer::install();           // Soarr's recent log for "Copy log" (About), kept in memory only
     QScopedPointer<QGuiApplication> app(SailfishApp::application(argc, argv));
     // Must match [X-Sailjail] in the .desktop file.
     app->setOrganizationName(QStringLiteral("harbour-soarr"));
@@ -39,6 +41,8 @@ int main(int argc, char *argv[])
     engine->rootContext()->setContextProperty(QStringLiteral("Services"), &services);
     engine->rootContext()->setContextProperty(QStringLiteral("Api"), &api);
     engine->rootContext()->setContextProperty(QStringLiteral("Links"), &links);
+    LogBuffer log;
+    engine->rootContext()->setContextProperty(QStringLiteral("Log"), &log);
 
     view->setSource(SailfishApp::pathToMainQml());
     view->show();

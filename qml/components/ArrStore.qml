@@ -6,6 +6,9 @@ import "../js/Arr.js" as Arr
 //   queueCounts[sid]  queue size (Dashboard, overview, library pull-down, queue page)
 //   libraries[sid]    {items, loading, error, at}: series/movies (library, detail pages, add)
 // Pages bind to these; changes go through setQueueCount/putItem/removeItem; actions call touched().
+// Instant start: libraries are kept in the cache folder (Services.cacheWrite "lib-<id>", only the servers' own
+// records and when they were loaded) and restored right after the first frame, so a library opens at once and
+// refreshes as usual (`at` keeps its real age; `cached` marks data from the last run).
 QtObject {
     id: store
 
@@ -41,7 +44,36 @@ QtObject {
         target: Services
         onServicesChanged: store.prune()
     }
-    Component.onCompleted: prune()
+    Component.onCompleted: { prune(); _restoreTimer.start() }
+
+    // --- instant start
+    property Timer _restoreTimer: Timer { interval: 0; onTriggered: store.restore() }
+    function restore() {
+        var all = {}, restored = []
+        for (var s in libraries) all[s] = libraries[s]
+        Services.services.forEach(function(svc) {
+            if (!Arr.isArr(svc) || all[svc.id]) return
+            var c = Services.cacheRead("lib-" + svc.id)
+            if (!c || c.key !== Services.cacheKey(svc) || !Array.isArray(c.items)) return
+            all[svc.id] = { items: c.items, loading: false, error: "", at: c.at || 0, cached: true }
+            restored.push(svc.id)
+        })
+        if (!restored.length) return
+        libraries = all
+        restored.forEach(function(sid) { store.changed(sid, "library") })
+    }
+    property var _dirty: ({})
+    property Timer _saveTimer: Timer { interval: 2000; onTriggered: store._save() }
+    function _markDirty(sid) { _dirty[sid] = true; _saveTimer.restart() }
+    function _save() {
+        var dirty = _dirty
+        _dirty = {}
+        for (var sid in dirty) {
+            var lib = libraries[sid], svc = Services.get(sid)
+            if (!lib || !svc.id || !Array.isArray(lib.items) || !lib.at) continue
+            Services.cacheWrite("lib-" + sid, { key: Services.cacheKey(svc), at: lib.at, items: lib.items })
+        }
+    }
 
     // --- library
     function library(sid) {
@@ -74,7 +106,7 @@ QtObject {
                 if (store.library(svc.id).token === token) store._setLibrary(svc.id, { loading: false })
                 return
             }
-            if (ok) store._setLibrary(svc.id, { items: d, loading: false, error: "", at: Date.now() })
+            if (ok) { store._setLibrary(svc.id, { items: d, loading: false, error: "", at: Date.now(), cached: false }); store._markDirty(svc.id) }
             else store._setLibrary(svc.id, { loading: false, error: err })
             store.changed(svc.id, "library")
         })
@@ -88,12 +120,14 @@ QtObject {
             if (items[i].id === item.id) { items[i] = item; found = true }
         if (!found) items.push(item)
         _setLibrary(sid, { items: items })
+        _markDirty(sid)
         changed(sid, "library")
     }
 
     function removeItem(sid, id) {
         if (!libraries[sid]) return
         _setLibrary(sid, { items: library(sid).items.filter(function(i) { return i.id !== id }) })
+        _markDirty(sid)
         changed(sid, "library")
     }
 

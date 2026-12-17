@@ -83,9 +83,9 @@ function grab(api, svc, release, cb) {
 }
 
 // --- Send a result straight to one of the user's downloaders (without Prowlarr's own download client)
-// Which downloaders fit a result: usenet → NZBGet, SABnzbd; torrent → qBittorrent
+// Which downloaders fit a result: usenet → NZBGet, SABnzbd; torrent → qBittorrent, Transmission, Deluge, rTorrent
 function downloadersFor(services, release) {
-    var types = release.protocol === "torrent" ? ["qbittorrent"] : ["nzbget", "sabnzbd"]
+    var types = release.protocol === "torrent" ? ["qbittorrent", "transmission", "deluge", "rtorrent"] : ["nzbget", "sabnzbd"]
     return (services || []).filter(function(s) { return types.indexOf(s.type) >= 0 })
 }
 

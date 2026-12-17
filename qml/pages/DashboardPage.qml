@@ -16,6 +16,26 @@ Page {
     // sid -> true while a summary request is out; a slow or unreachable
     // server must not pile up a request per timer tick.
     property var pending: ({})
+
+    // --- Wake-on-LAN: a MAC address per server (setting "wol.<host>", Add/Edit server); woken by hand from a row's
+    // menu or the server bar, and automatically only when switched on in Settings ("wolAuto"): a server that doesn't
+    // answer gets a wake-up, at most every 5 minutes
+    function setWol(host, mac) { if (host) Services.setSetting("wol." + host.toLowerCase(), String(mac || "").trim()) }
+    function wolMac(host) { return host ? String(Services.setting("wol." + host.toLowerCase(), "") || "") : "" }
+    property var woken: ({})             // host -> ms of the last wake-up
+    function wake(host, byHand) {
+        var mac = wolMac(host)
+        if (!mac) return false
+        if (!byHand && woken[host] && Date.now() - woken[host] < 300000) return false
+        woken[host] = Date.now()
+        var ok = Api.wakeOnLan(mac)
+        app.notify(ok ? qsTr("Wake-up sent to %1").arg(host) : qsTr("Couldn't send the wake-up to %1").arg(host))
+        return ok
+    }
+    // Instant start: each row's last line (Services.cacheRead "overview": sid -> {key, summary, healthy}), shown until
+    // the fresh one comes; a service pointed elsewhere since (other key) starts with "Connecting…"
+    property var rowCache: Services.cacheRead("overview") || ({})
+    Timer { id: rowCacheSave; interval: 3000; onTriggered: Services.cacheWrite("overview", page.rowCache) }
     // Attached to the right (swipe right-to-left): Discover when it is on (Downloads then hangs off Discover),
     // else Downloads when there is a downloader.
     readonly property bool discoverOn: app.discoverOn
@@ -63,7 +83,8 @@ Page {
         generation++
         pending = {}
         svcModel.clear()
-        var list = Services.services.slice(0)
+        // Hidden services (Edit service) stay off the overview; Settings lists them
+        var list = Services.services.filter(function(s) { return !s.hidden })
         // Stable sort by category, keeps the user's order inside a category.
         list = list.map(function(s, i) { return { s: s, i: i } })
         list.sort(function(a, b) {
@@ -71,10 +92,12 @@ Page {
         })
         for (var i = 0; i < list.length; i++) {
             var s = list[i].s
+            var c = rowCache[s.id]
+            var known = !!c && c.key === Services.cacheKey(s) && typeof c.summary === "string"
             svcModel.append({
                 sid: s.id, stype: s.type, name: s.name || Logic.typeLabel(s.type),
                 category: Logic.categoryLabel(s.type),
-                summary: qsTr("Connecting…"), healthy: true
+                summary: known ? c.summary : qsTr("Connecting…"), healthy: known ? !!c.healthy : true, away: false
             })
         }
         refresh()
@@ -98,6 +121,12 @@ Page {
                 if (idx < svcModel.count && svcModel.get(idx).sid === svc.id) {
                     svcModel.setProperty(idx, "summary", text)
                     svcModel.setProperty(idx, "healthy", ok)
+                    // Reached through its outside address (away, e.g. over a VPN): the row says so
+                    svcModel.setProperty(idx, "away", ok && Api.isAway(svc))
+                    page.rowCache[svc.id] = { key: Services.cacheKey(svc), summary: text, healthy: ok }
+                    if (!ok && Logic.unreachable(text) && String(Services.setting("wolAuto", false)) === "true")
+                        page.wake(Logic.hostOf(svc.url), false)
+                    rowCacheSave.restart()
                 }
             })
         })(i, Services.get(sid), generation)
@@ -116,13 +145,18 @@ Page {
     property int setupTotal: 0
     function openAddServer() {
         var d = pageStack.push(Qt.resolvedUrl("ServerDialog.qml"))
-        d.accepted.connect(function() { page.addServer(d.collect()) })
+        d.accepted.connect(function() { page.setWol(Logic.parseServer(d.addressText).host, d.macText); page.addServer(d.collect()) })
         return d
     }
     // Edit server: every service on that host at once (address, outside address, which services)
     function openEditServer(host) {
         var d = pageStack.push(Qt.resolvedUrl("ServerDialog.qml"), { editHost: host })
-        d.accepted.connect(function() { page.saveServer(d.plan()) })
+        d.accepted.connect(function() {
+            var newHost = Logic.parseServer(d.addressText).host
+            if (newHost.toLowerCase() !== host.toLowerCase()) page.setWol(host, "")
+            page.setWol(newHost, d.macText)
+            page.saveServer(d.plan())
+        })
         return d
     }
     // Updates at once; removals after a countdown, and the new services' dialogs only after that (not on top of
@@ -181,7 +215,14 @@ Page {
     }
     function removeService(id) { Services.remove(id) }
 
-    Component.onCompleted: { app.dashboardPage = page; rebuild() }
+    // Instant start: the server bar's last information, if it was for the same services (refreshed as usual)
+    function serverIds() { return Services.services.map(function(s) { return s.id + ":" + Services.cacheKey(s) }).sort().join(",") }
+    function restoreServer() {
+        var c = Services.cacheRead("server")
+        if (c && c.info && c.ids === serverIds() && !serverInfo) serverInfo = c.info
+    }
+
+    Component.onCompleted: { app.dashboardPage = page; restoreServer(); rebuild() }
 
     Connections {
         target: Services
@@ -222,6 +263,7 @@ Page {
             serverPanel.loading = false
             serverAt = Date.now()
             serverInfo = info
+            Services.cacheWrite("server", { ids: page.serverIds(), info: info })
         })
     }
     onHasServerInfoChanged: { serverGen++; serverPanel.loading = false; serverInfo = null; serverAt = 0; loadServer(0) }
@@ -281,8 +323,9 @@ Page {
 
         ViewPlaceholder {
             enabled: svcModel.count === 0
-            text: qsTr("No services yet")
-            hintText: qsTr("Pull down and pick Add server: enter its address once and tick what runs on it")
+            text: Services.services.length ? qsTr("All services are hidden") : qsTr("No services yet")
+            hintText: Services.services.length ? qsTr("Show them again in Settings")
+                                              : qsTr("Pull down and pick Add server: enter its address once and tick what runs on it")
         }
 
         delegate: ListItem {
@@ -294,6 +337,11 @@ Page {
                 MenuItem {
                     text: qsTr("Edit")
                     onClicked: pageStack.push(Qt.resolvedUrl("ServiceDialog.qml"), { service: Services.get(sid) })
+                }
+                MenuItem {
+                    text: qsTr("Wake server")
+                    visible: page.wolMac(Logic.hostOf(Services.get(sid).url)).length > 0
+                    onClicked: page.wake(Logic.hostOf(Services.get(sid).url), true)
                 }
                 MenuItem {
                     text: qsTr("Edit server")
@@ -335,7 +383,7 @@ Page {
                 }
                 Label {
                     width: parent.width
-                    text: Logic.typeLabel(stype) + " · " + summary
+                    text: Logic.typeLabel(stype) + (away ? " · " + qsTr("outside") : "") + " · " + summary
                     font.pixelSize: Theme.fontSizeExtraSmall
                     truncationMode: TruncationMode.Fade
                     color: healthy ? (row.highlighted ? Theme.secondaryHighlightColor : Theme.secondaryColor)
@@ -344,7 +392,7 @@ Page {
             }
 
             // Other services open their web page (browser or inside Soarr); the rest their own pages
-            onClicked: Logic.isOther(stype) ? app.openOther(Services.get(sid))
+            onClicked: Logic.opensOnly(Services.get(sid)) ? app.openOther(Services.get(sid))
                                             : pageStack.push(Qt.resolvedUrl(Logic.pageFor(stype)), { service: Services.get(sid) })
         }
 
@@ -361,6 +409,9 @@ Page {
         anchors { left: parent.left; right: parent.right; bottom: parent.bottom }
         visible: page.hasServerInfo
         info: page.serverInfo
+        lead: app.lookShort
+        onWake: page.wake(host, true)
+        leadFull: app.lookSentence
         expandedHeight: page.height * 0.7
         onOpened: page.loadServer(0)            // opening it: always fresh (an issue fixed meanwhile is gone)
     }

@@ -137,6 +137,14 @@ Page {
 
             menu: Component {
                 ContextMenu {
+                    // Stuck (import pending or blocked, or a problem): import it by hand, choosing what it is
+                    MenuItem {
+                        visible: Arr.canManualImport(page.service) && !!row.rec.downloadId
+                        text: qsTr("Manual import…")
+                        onClicked: pageStack.push(Qt.resolvedUrl("ManualImportPage.qml"),
+                                                  { service: page.service, downloadId: row.rec.downloadId,
+                                                    title: Arr.queueTitle(page.service, row.rec) })
+                    }
                     MenuItem {
                         text: qsTr("Remove")
                         onClicked: {

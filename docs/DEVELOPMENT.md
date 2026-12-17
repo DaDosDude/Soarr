@@ -99,16 +99,18 @@ what comes next.
 ```
 src/apiclient.*        All HTTP: auth per type, timeouts, SSL opt-in, qBit cookie login, home/outside address, network
                        changes (fresh manager, reading requests sent again), JSON → JS callback; TMDB, ListenBrainz and Open Library
-src/servicemanager.*   Service instances (CRUD, ordering), persisted with encrypted secrets; app settings
+src/servicemanager.*   Service instances (CRUD, ordering), persisted with encrypted secrets; cache files (instant start); app settings
                        (setupDone, startPage, onlineDiscover, onlineMusic, onlineBooks, music and book genres, TMDB key encrypted,
                        webUiIn and webUiLogins: where web interfaces open)
-src/secretstore.*      Encrypt/decrypt secrets (random 0600 key file in AppDataLocation, CTR keystream + HMAC)
+src/secretstore.*      Encrypt/decrypt secrets (random 0600 key file in AppDataLocation, CTR keystream + HMAC); backups sealed
+                       with a password (PBKDF2)
 src/mdnsresolver.*     *.local names via own mDNS query (Sailfish has no nss-mdns, all interfaces); remembered IPs; rewrite to IP;
                        networkGeneration() (the phone's networks changed)
 src/networkfactory.*   NAM for QML Image (mDNS rewrite, honours per-host "accept invalid certificates", resets on a network change)
 src/appservice.*       org.freedesktop.Application on D-Bus (magnet links from the browser, Activate)
 src/linkhandler.*      Queues incoming links for QML (context property `Links`)
-src/main.cpp           Exposes context properties `Services`, `Api` and `Links`
+src/logbuffer.*        Soarr's recent log in memory, scrubbed of secrets, for "Copy log" on About (context property `Log`)
+src/main.cpp           Exposes context properties `Services`, `Api`, `Links` and `Log`
 qml/harbour-soarr.qml  ApplicationWindow
 qml/js/Logic.js        Per-type registry: labels, categories, page routing, test(), summary(); Add/Edit server plans
 qml/js/Arr.js          Sonarr/Radarr/Lidarr/Whisparr/Chaptarr API semantics + list/filter/sort/presentation helpers
@@ -119,15 +121,22 @@ qml/js/Music.js        Discover music: ListenBrainz lists (online, opt-in), genr
 qml/js/Books.js        Discover books: Open Library lists, details and covers (online, opt-in), genres; adding through Chaptarr
 qml/js/Downloads.js    The Downloads page: everything downloading on all downloaders
 qml/js/ServerInfo.js   The overview's server bar: disk space, *arr issues, download history per day
+qml/js/Summary.js      "Since you last looked": imported / failed since the last look (*arr history), message, server bar, cover
 qml/js/Prowlarr.js, Bazarr.js  Prowlarr (indexers, search, stats, history) and Bazarr (wanted subtitles, history, providers)
 qml/pages/prowlarr/, bazarr/   Their pages
+qml/js/Seerr.js, pages/seerr/   Seerr (Overseerr, Jellyseerr): requests, approve/decline, request from Discover
+qml/js/Tautulli.js, pages/tautulli/   Tautulli: now playing, history, most watched
+qml/js/Proxmox.js, Unraid.js, pages/server/   Proxmox VE and Unraid: state, disks, VMs and containers
 qml/pages/             DashboardPage, ServerDialog (Add/Edit server), ServiceDialog, ServicePage (placeholder),
                        web/WebServicePage (an other service inside Soarr: Sailfish.WebView, private or keeping logins),
-                       SettingsPage, AboutPage, WelcomeDialog (first start: Discover options, then Add server)
-qml/pages/arr/         Sonarr, Radarr, Lidarr, Whisparr and Chaptarr pages (shared, branch on Arr.isSonarr / isLidarr /
+                       SettingsPage, AboutPage, WelcomeDialog (first start: Discover options, then Add server),
+                       BackupDialog, RestorePage + RestoreDialog (backup and restore of all settings), ConnectionsPage (test all)
+qml/pages/arr/         Sonarr, Radarr, Lidarr, Whisparr and Chaptarr pages (incl. ManualImportPage, BlocklistPage, DeleteManyDialog; shared, branch on Arr.isSonarr / isLidarr /
                        isChaptarr), Discover, Calendar
-qml/pages/download/    NZBGet and SABnzbd (queue, history) and qBittorrent pages, AddTorrentDialog, AddNzbDialog
+qml/pages/download/    NZBGet and SABnzbd (queue, history) and TorrentPage (qBittorrent, Transmission, Deluge, rTorrent),
+                       AddTorrentDialog, AddNzbDialog
 qml/js/Nzbget.js, Sab.js, Qbit.js  Downloader API semantics; Rows.js syncs polled ListModels in place
+qml/js/Torrent.js      The torrent clients behind one set of calls; Transmission.js, Deluge.js, RTorrent.js answer in Qbit's shape
 qml/components/        ArrStore (app.store: shared queue counts + libraries), Notifier (toast, via app.notify),
                        NavItem, ThinProgress, PosterImage, InfoLabel, ChoiceButton + OptionPage, DiscoverRow
 qml/cover/             CoverPage (posters of the latest imports + total download speed)

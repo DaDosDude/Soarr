@@ -21,18 +21,18 @@ Page {
     // Re-read when services change
     readonly property var chaptarrs: Services.services.filter(function(s) { return Arr.isChaptarr(s) })
     // service id -> {loading, error, options, book, folders: {ebook, audiobook}}
-    property var states: ({})
+    property var chaptarrStates: ({})
     property var life: ({ dead: false })
     Component.onDestruction: life.dead = true
 
     function setState(sid, patch) {
         var all = {}
-        for (var k in states) all[k] = states[k]
+        for (var k in chaptarrStates) all[k] = chaptarrStates[k]
         var cur = all[sid] || {}, next = {}
         for (var a in cur) next[a] = cur[a]
         for (var p in patch) next[p] = patch[p]
         all[sid] = next
-        states = all
+        chaptarrStates = all
     }
 
     function author() { return seed.author || (info.authors && info.authors[0]) || "" }
@@ -70,7 +70,7 @@ Page {
     // The library author of a Chaptarr for "open": the author Chaptarr's own lookup gave (by Goodreads id or
     // name, Arr.markKnownAuthors), else by the name Open Library gives
     function libraryAuthor(svc) {
-        var st = states[svc.id] || {}
+        var st = chaptarrStates[svc.id] || {}
         var lib = app.store.library(svc.id).items || []
         var known = Arr.markKnownAuthors([(st.book && st.book.author) || { authorName: author() }], lib)[0]
         if (known && known.id > 0) return known
@@ -101,7 +101,7 @@ Page {
     }
 
     function askAdd(svc, kind) {
-        var st = states[svc.id]
+        var st = chaptarrStates[svc.id]
         if (!st || !st.book || !st.options) return
         var d = pageStack.push(Qt.resolvedUrl("AuthorOptionsDialog.qml"),
                                { service: svc, item: { title: st.book.title }, options: st.options, fixedKind: kind })
@@ -110,7 +110,7 @@ Page {
 
     // The page owns the request (the dialog is gone by then)
     function add(svc, kind, o) {
-        var st = states[svc.id], l = life
+        var st = chaptarrStates[svc.id], l = life
         Books.addBook(Api, svc, Books.bookPayload(st.book, kind, o), function(ok, status, d, err) {
             if (!ok) return app.notify(err)
             app.notify(d.queued ? d.message : (kind === "ebook" ? qsTr("Added %1 as an ebook").arg(seed.title)
@@ -120,11 +120,11 @@ Page {
             if (l.dead) return
             if (d.queued) {                          // Chaptarr adds it later: no second add meanwhile
                 var q = {}
-                for (var k in (page.states[svc.id].queued || {})) q[k] = page.states[svc.id].queued[k]
+                for (var k in (page.chaptarrStates[svc.id].queued || {})) q[k] = page.chaptarrStates[svc.id].queued[k]
                 q[kind] = true
                 return page.setState(svc.id, { queued: q })
             }
-            var b = Arr.copy(page.states[svc.id].book)
+            var b = Arr.copy(page.chaptarrStates[svc.id].book)
             var key = kind === "ebook" ? "localEbookBooks" : "localAudiobookBooks"
             b[key] = (b[key] || []).concat([{ id: d.id, monitored: true, hasFiles: false, mediaType: kind }])
             page.setState(svc.id, { book: b })
@@ -132,7 +132,7 @@ Page {
     }
 
     function buttonText(svc, kind) {
-        var st = states[svc.id] || {}
+        var st = chaptarrStates[svc.id] || {}
         if (st.queued && st.queued[kind]) return kind === "ebook" ? qsTr("Ebook queued for import") : qsTr("Audiobook queued for import")
         var s = Books.kindState(st.book, kind)
         if (s === "files") return kind === "ebook" ? qsTr("Ebook downloaded: open author") : qsTr("Audiobook downloaded: open author")
@@ -141,7 +141,7 @@ Page {
     }
 
     function pressed(svc, kind) {
-        var st = states[svc.id] || {}
+        var st = chaptarrStates[svc.id] || {}
         if (st.queued && st.queued[kind]) return app.notify(qsTr("Chaptarr adds it when it can"))
         if (Books.kindState(st.book, kind)) openAuthor(svc)
         else askAdd(svc, kind)
@@ -227,7 +227,7 @@ Page {
                     width: column.width
                     spacing: Theme.paddingSmall
                     readonly property var svc: modelData
-                    readonly property var st: page.states[modelData.id] || ({ loading: true })
+                    readonly property var st: page.chaptarrStates[modelData.id] || ({ loading: true })
                     readonly property var kinds: ["ebook", "audiobook"].filter(function(k) {
                         return !!(block.st.folders && block.st.folders[k])
                     })

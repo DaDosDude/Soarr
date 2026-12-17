@@ -114,3 +114,9 @@ function speedLimitKey(bps) {
     })
     return "" + best * 1024
 }
+
+// "1 seed, 3 peers" (torrent lines)
+function seedsPeers(seeds, peers) {
+    return (seeds === 1 ? qsTr("1 seed") : qsTr("%1 seeds").arg(seeds)) + ", "
+         + (peers === 1 ? qsTr("1 peer") : qsTr("%1 peers").arg(peers))
+}

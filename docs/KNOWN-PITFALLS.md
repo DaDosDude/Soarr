@@ -383,7 +383,7 @@ Threadfish history reviewed: all 37 commits up to `a48e766` (2026-12-03). Lemmy/
   delegates read their data from an id map. Never reassign the model on a timer.
   `ListModel.setProperty` (Dashboard) is fine too.
 - Applies in Soarr: QueuePage — **fixed**, step "queue row survives a refresh". NzbgetPage,
-  NzbgetHistoryPage, QbittorrentPage use `js/Rows.js` (`Rows.sync`) from the start; their page steps
+  NzbgetHistoryPage, TorrentPage (was QbittorrentPage) use `js/Rows.js` (`Rows.sync`) from the start; their page steps
   delete through the row menu with a refresh during the countdown.
 
 ## Remorse callback from a ContextMenu loses its context (`page` is undefined)
@@ -684,3 +684,31 @@ Threadfish history reviewed: all 37 commits up to `a48e766` (2026-12-03). Lemmy/
   `qmllint` (syntax only) doesn't notice; the page test does.
 - Fix: spacer `Item`s, or `height: implicitHeight + …` on a Label.
 - Applies to: all QML in Soarr (found in `components/ServerPanel.qml`).
+
+## Desktop Qt hides a missing `#include` that the Sailfish build needs
+
+- Symptom: `tests/compile_check.sh` builds, but `sfdk build` stops with "has initializer but incomplete type"
+  (here `QRegularExpression` in `src/apiclient.cpp`, for Wake-on-LAN).
+- Cause: newer desktop Qt headers pull in other headers along the way; Sailfish's Qt 5.6 doesn't, so a class used
+  without its own `#include` is only declared there.
+- Fix: include every Qt class a file uses itself; and always run the real `sfdk build` before calling a change done.
+- Applies to: all C++ in Soarr.
+
+## Qt's network error text contains the address, with SABnzbd's API key
+
+- Symptom: a failed request (server error, dropped connection) shows "Error transferring
+  http://nas:8080/api?apikey=…&mode=queue - server replied: …" in a placeholder or message; a screenshot for support
+  shows the API key.
+- Cause: `QNetworkReply::errorString()` names the full URL; SABnzbd takes its key in the query.
+- Fix: `safeError()` in `src/apiclient.cpp` drops the query and any login in an address before an error is shown;
+  "Copy log" scrubs the same (`LogBuffer::scrub`). Test: "no key in errors" in `run_api_tests.sh`.
+- Applies to: every error text that comes from Qt's network layer.
+
+## A page property named like one every QML Item has (`data`, `states`)
+
+- Symptom: the property never takes the value it is given; bindings on it are `undefined` ("Cannot read property
+  'length' of undefined"). Found in the Proxmox page (`property var data`).
+- Cause: `data` (an Item's children) and `states` (its visual states) already exist on every Item; a page property
+  with that name clashes with them.
+- Fix: other names (`res`, `chaptarrStates`); the page test fails on the warnings it causes.
+- Applies to: every page and component.

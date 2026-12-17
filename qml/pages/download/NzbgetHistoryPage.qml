@@ -97,6 +97,10 @@ Page {
             menu: Component {
                 ContextMenu {
                     MenuItem {
+                        text: qsTr("Details and log")
+                        onClicked: pageStack.push(Qt.resolvedUrl("DownloadDetailsPage.qml"), { service: page.service, itemId: String(rid), title: row.h.Name || "" })
+                    }
+                    MenuItem {
                         text: qsTr("Download again")
                         onClicked: page.redownload(rid)
                     }

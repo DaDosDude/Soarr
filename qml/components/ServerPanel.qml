@@ -2,12 +2,25 @@ import QtQuick 2.0
 import Sailfish.Silica 1.0
 import "../js/Format.js" as Format
 import "../js/ServerInfo.js" as ServerInfo
+import "../js/Logic.js" as Logic
 
 // The bar at the bottom of the overview: one line (the fullest disk's free space, issues). A tap opens it upwards:
 // disk space per disk, the issues the *arrs report, and what the downloaders downloaded per day (ServerInfo.js).
 Item {
     id: panel
     property var info: null                 // ServerInfo.load's answer
+    property string lead: ""                // "3 imported · 1 failed" since the last look (app.lookShort), first in the bar
+    property string leadFull: ""            // the same with "since yesterday", on top when opened
+    signal wake(string host)                // Wake-on-LAN by hand (servers with a MAC address)
+    // The servers with a MAC address for Wake-on-LAN (setting "wol.<host>")
+    readonly property var wakeHosts: {
+        var out = []
+        Services.services.forEach(function(s) {
+            var h = Logic.hostOf(s.url)
+            if (h && out.indexOf(h) < 0 && String(Services.setting("wol." + h, "") || "")) out.push(h)
+        })
+        return out
+    }
     property bool loading: false
     property bool expanded: false
     signal opened()                         // the user opened it: load fresh data
@@ -52,7 +65,8 @@ Item {
                 right: busy.left; rightMargin: Theme.paddingMedium
                 verticalCenter: parent.verticalCenter
             }
-            text: qsTr("Server") + (panel.info ? " · " + ServerInfo.summary(panel.info) : "")
+            text: qsTr("Server") + (panel.lead ? " · " + panel.lead : "")
+                  + (panel.info && ServerInfo.summary(panel.info) ? " · " + ServerInfo.summary(panel.info) : "")
             truncationMode: TruncationMode.Fade
             font.pixelSize: Theme.fontSizeSmall
             color: panel.info && panel.info.issues.some(function(i) { return i.type === "error" }) ? Theme.errorColor
@@ -75,6 +89,35 @@ Item {
         Column {
             id: details
             width: parent.width
+
+            SectionHeader { text: qsTr("Since you last looked"); visible: panel.leadFull.length > 0 }
+            Label {
+                x: Theme.horizontalPageMargin
+                width: details.width - 2 * Theme.horizontalPageMargin
+                visible: panel.leadFull.length > 0
+                text: panel.leadFull
+                wrapMode: Text.Wrap
+                font.pixelSize: Theme.fontSizeSmall
+                color: Theme.highlightColor
+            }
+
+            SectionHeader { text: qsTr("Wake-on-LAN"); visible: panel.wakeHosts.length > 0 }
+            Repeater {
+                model: panel.wakeHosts
+                BackgroundItem {
+                    width: details.width
+                    height: Theme.itemSizeSmall
+                    onClicked: panel.wake(modelData)
+                    Label {
+                        x: Theme.horizontalPageMargin
+                        width: parent.width - 2 * Theme.horizontalPageMargin
+                        anchors.verticalCenter: parent.verticalCenter
+                        text: qsTr("Wake %1").arg(modelData)
+                        truncationMode: TruncationMode.Fade
+                        color: parent.highlighted ? Theme.highlightColor : Theme.primaryColor
+                    }
+                }
+            }
 
             SectionHeader { text: qsTr("Disk space") }
             Label {

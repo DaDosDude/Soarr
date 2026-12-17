@@ -204,6 +204,10 @@ Page {
             menu: Component {
                 ContextMenu {
                     MenuItem {
+                        text: qsTr("Details and log")
+                        onClicked: pageStack.push(Qt.resolvedUrl("DownloadDetailsPage.qml"), { service: page.service, itemId: String(rid), title: row.g.NZBName || "" })
+                    }
+                    MenuItem {
                         text: row.paused ? qsTr("Resume") : qsTr("Pause")
                         onClicked: row.paused ? page.resume(rid) : page.pause(rid)
                     }

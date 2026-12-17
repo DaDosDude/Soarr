@@ -16,7 +16,7 @@ Dialog {
     property bool stopped: false
     property alias input: field.text
     property string prefill: ""
-    readonly property string downloader: "qbittorrent"   // app.openLinks() hands matching links to an open dialog
+    readonly property string downloader: "qbittorrent"   // app.openLinks() hands torrents to an open dialog (any torrent client's)
 
     function clean(text) {
         return String(text || "").split(/\s+/).filter(function(u) { return u.length > 0 }).join("\n")
