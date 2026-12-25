@@ -38,7 +38,9 @@ def reset():
         {"id": 13, "artistId": 1, "title": "New One", "albumType": "EP", "releaseDate": iso(20),
          "monitored": True, "duration": 0, "images": images("album", 13), "statistics": stats(0, 12, 12)},
         {"id": 21, "artistId": 2, "title": "Abbey Road", "albumType": "Album", "releaseDate": "1969-09-26T00:00:00Z",
-         "monitored": False, "duration": 2840000, "images": images("album", 21), "statistics": stats(0, 0, 14)}]
+         "monitored": False, "duration": 2840000, "images": images("album", 21), "statistics": stats(0, 0, 14),
+         "releases": [{"id": 210, "albumId": 21, "monitored": False, "title": "Abbey Road", "trackCount": 17},
+                      {"id": 211, "albumId": 21, "monitored": True, "title": "Abbey Road", "trackCount": 17}]}]
     TRACKS = [{"id": 100 + n, "albumId": 11, "artistId": 1, "trackNumber": str(n), "absoluteTrackNumber": n,
                "mediumNumber": 1 if n <= 5 else 2, "title": "Track %d" % n, "duration": 200000 + n * 1000,
                "hasFile": n <= 3, "explicit": False} for n in range(1, 11)]
@@ -59,6 +61,8 @@ def listenbrainz(h, u, q):
     h.server.log.append({"method": "GET", "path": u.path, "query": u.query, "body": ""})
     one = lambda k, d=None: (q.get(k) or [d])[0]
     p = u.path[len("/lb"):]
+    if p == "/1/__browser_check":       # what ListenBrainz at times sends every app instead of data
+        return h.send(200, "<!DOCTYPE html><html><body>Verifying your browser</body></html>", "text/html")
     if p == "/1/stats/sitewide/artists":
         if one("offset") != "0": return h.send(200, {"payload": {"artists": [], "count": 0, "offset": int(one("offset"))}})
         return h.send(200, {"payload": {"count": 3, "offset": 0, "range": "week", "artists": [
@@ -127,7 +131,25 @@ def handle(h, method, u, q, body):
         if path == "/album":
             aid = int(one("artistId", 0))
             return h.send(200, [a for a in ALBUMS if not aid or a["artistId"] == aid])
+        if path == "/track" and one("albumReleaseId"):      # one release's tracks (manual import)
+            if one("albumReleaseId") != "211": return h.send(200, [])
+            return h.send(200, [{"id": 2112, "albumId": 21, "mediumNumber": 1, "absoluteTrackNumber": 2, "trackNumber": "2",
+                                 "title": "Something"},
+                                {"id": 2111, "albumId": 21, "mediumNumber": 1, "absoluteTrackNumber": 1, "trackNumber": "1",
+                                 "title": "Come Together"}])
         if path == "/track": return h.send(200, [t for t in TRACKS if t["albumId"] == int(one("albumId", 0))])
+        if path == "/manualimport":         # a stuck download's files (downloadId "dl-music"), as Lidarr 3.1 answers
+            if one("downloadId") != "dl-music": return h.send(200, [])
+            beatles = dict(ARTISTS[1]); road = {"id": 21, "artistId": 2, "title": "Abbey Road"}
+            q = {"quality": {"id": 6, "name": "FLAC"}, "revision": {"version": 1, "real": 0}}
+            return h.send(200, [
+                {"id": 1, "path": "/dl/Abbey Road/01 Come Together.flac", "name": "01 Come Together", "size": 30000000,
+                 "artist": beatles, "album": road, "albumReleaseId": 211, "quality": q, "releaseGroup": "", "indexerFlags": 0,
+                 "downloadId": "dl-music", "disableReleaseSwitching": False,
+                 "tracks": [{"id": 2111, "albumId": 21, "trackNumber": "1", "title": "Come Together"}],
+                 "rejections": [{"reason": "Album match is not close enough: 79.1 % vs 80 %", "type": "permanent"}]},
+                {"id": 2, "path": "/dl/Abbey Road/02 track.flac", "name": "02 track", "size": 20000000, "quality": q,
+                 "downloadId": "dl-music", "tracks": [], "rejections": [{"reason": "Unknown Artist", "type": "permanent"}]}])
         if path == "/queue":
             recs = [dict(r) for r in QUEUE]
             if one("includeArtist") == "true":

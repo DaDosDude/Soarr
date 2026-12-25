@@ -37,13 +37,16 @@ function activity(api, svc, cb) {
     })
 }
 
-// Watch history, newest first: cb(ok, records, total, error)
+// Watch history, newest first, a page at a time: cb(ok, records, total, error, next (null: no more)).
+// next: the page number (null for the first); as Tracearr.history, whose pages go by a cursor
 var PAGE = 25
-function history(api, svc, page, cb) {
+function history(api, svc, next, cb) {
+    var page = Number(next) || 1
     cmd(api, svc, "get_history", { start: (page - 1) * PAGE, length: PAGE, order_column: "date", order_dir: "desc" },
         function(ok, st, d, err) {
-            if (!ok) return cb(false, [], 0, err)
-            cb(true, (d && d.data) || [], (d && (d.recordsFiltered || d.recordsTotal)) || 0, "")
+            if (!ok) return cb(false, [], 0, err, null)
+            var recs = (d && d.data) || [], total = (d && (d.recordsFiltered || d.recordsTotal)) || 0
+            cb(true, recs, total, "", (page - 1) * PAGE + recs.length < total ? page + 1 : null)
         }, 60000)
 }
 
@@ -88,6 +91,18 @@ function streamLine(s) {
 function stateLabel(s) {
     return s.state === "paused" ? qsTr("Paused") : s.state === "buffering" ? qsTr("Buffering") : qsTr("Playing")
 }
+
+// 0..1; transcoding; a history row's parts (user, player, how much) and when (ISO)
+function progress(s) { return (Number(s.progress_percent) || 0) / 100 }
+function transcoding(s) { return s.transcode_decision === "transcode" }
+function historyParts(s) {
+    return [s.friendly_name || s.user || "", s.player || s.platform || "",
+            s.percent_complete !== undefined ? s.percent_complete + " %" : ""]
+}
+function historyDate(s) { return s.date ? new Date(s.date * 1000).toISOString() : "" }
+
+// A row's poster (a show's for an episode) through Tautulli's image proxy
+function poster(base, svc, s, width) { return image(base, svc, s.grandparent_thumb || s.thumb, width) }
 
 // A picture through Tautulli's image proxy (the user's own server). base: Api.webUrl(service) (outside address
 // when away, .local as its IP); key in the query, as for the *arr posters.

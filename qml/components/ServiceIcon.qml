@@ -10,7 +10,7 @@ Image {
     property real size: Theme.iconSizeMedium
 
     readonly property bool lightAmbience: Theme.colorScheme === Theme.DarkOnLight
-    readonly property var onLight: ({ portainer: true })
+    readonly property var onLight: ({ portainer: true, jackett: true })
     readonly property string file: type === "whisparr3" ? "whisparr" : type
 
     width: size
@@ -23,5 +23,6 @@ Image {
     visible: type !== ""
     source: !type ? ""
           : type === "web" ? "image://theme/icon-m-website"
+          : type === "newznab" ? "image://theme/icon-m-search"
           : Qt.resolvedUrl("../images/services/" + file + (lightAmbience && onLight[file] ? "-onlight" : "") + ".png")
 }

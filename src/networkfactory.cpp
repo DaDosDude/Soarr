@@ -49,6 +49,10 @@ protected:
                 || host == QLatin1String("archive.org") || host.endsWith(QLatin1String(".archive.org")))
                 && !ServiceManager::booksAllowed())
             req.setUrl(QUrl());              // fails at once, never sent
+        // ComicVine's covers only while comic discovery is on (approved for Discover comics only, 2026-12-25)
+        if ((host == QLatin1String("comicvine.gamespot.com") || host.endsWith(QLatin1String(".comicvine.gamespot.com")))
+                && !ServiceManager::comicsAllowed())
+            req.setUrl(QUrl());
         if (!MdnsResolver::rewrite(req)) {
             // Image loading runs in its own thread, so a short blocking lookup
             // is fine there; never on the GUI thread.

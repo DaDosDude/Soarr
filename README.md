@@ -1,13 +1,16 @@
 # Soarr
 
-Native Sailfish OS app to manage your self-hosted media stack: Sonarr, Radarr, Lidarr, Whisparr, Chaptarr, NZBGet,
-SABnzbd, qBittorrent, Transmission, Deluge and rTorrent, Prowlarr, Bazarr, Seerr and Tautulli, Proxmox and Unraid. Talks only to your own servers (Discover's online lists only
+Native Sailfish OS app to manage your self-hosted media stack: Sonarr, Radarr, Lidarr, Whisparr, Chaptarr, Mylar3, NZBGet,
+SABnzbd, qBittorrent, Transmission, Deluge and rTorrent, Prowlarr, Jackett and Newznab / Torznab indexers, Bazarr, Seerr, Tautulli
+and Tracearr, Proxmox and Unraid. Talks only to your own servers (Discover's online lists only
 when you switch them on).
 
 - Library, details, monitoring, interactive search, add, queue, wanted, history
 - Lidarr: artists, albums with covers, tracks per disc; add artists, search albums
 - Whisparr v2 (sites, years, scenes) and v3 (movies and scenes); kept off the cover and out of Discover
 - Chaptarr: authors and their books, each an ebook or an audiobook; add an author as ebooks, audiobooks or both
+- Mylar3: your comics and their issues (want and search, skip), pause, refresh or delete a comic, wanted, this
+  week's issues, history, and adding a comic (Mylar3 finds it on ComicVine)
 - Calendar of upcoming episodes, movie, album and book releases
 - Discover (optional, off by default; each tab only when you have the service it adds to): trending, coming soon and top rated movies and series from TMDB; each
   title with summary, ratings (TMDB, plus IMDb, Rotten Tomatoes and Metacritic from your Radarr), trailers,
@@ -18,7 +21,9 @@ when you switch them on).
 - Discover books (optional, off by default): trending books and popular books in the genres you pick, with covers
   and descriptions, from Open Library; add a book to your Chaptarr as ebook or audiobook (a button for each kind
   your Chaptarr keeps)
-- Discover starts with "Recently downloaded": what your Radarr, Sonarr, Lidarr or Chaptarr imported lately
+- Discover comics (optional, off by default, with your own free ComicVine key): new issues this week, new series and
+  new issues from the publishers you pick, with covers and descriptions, from ComicVine; add a series to your Mylar3
+- Discover starts with "Recently downloaded": what your Radarr, Sonarr, Lidarr, Chaptarr or Mylar3 got lately
 - Downloads: one swipe from the overview, everything downloading on all your downloaders
 - Server information at the bottom of the overview: free disk space and issues at a glance; a tap shows disk space per
   disk, the issues your *arr services report, and what was downloaded per day over the last two weeks
@@ -30,13 +35,19 @@ when you switch them on).
   and `.nzb` files; details per download (a torrent's files, trackers and peers; NZBGet's log of why post-processing
   failed)
 - Seerr (Overseerr, Jellyseerr): the requests, approve or decline them; request a title from Discover
-- Tautulli: what is playing on Plex now (stop a stream), the watch history and the most watched
+- Tautulli and Tracearr: what is playing on Plex (Tracearr: also Jellyfin and Emby) now (stop a stream), the watch
+  history and the most watched
+- Jackett: its indexers (test them) and a search across all of them; a Newznab or Torznab indexer of its own (or one
+  of Prowlarr's or Jackett's as a feed) searched from Soarr; results sent straight to your downloader
 - Proxmox VE and Unraid: the server's state, its disks, and its VMs and containers, started and stopped from the phone
-- Manual import of a download stuck in the queue (Sonarr, Radarr, Whisparr): pick the series and episodes or the movie
+- Manual import of a download stuck in the queue (Sonarr, Radarr, Whisparr, Lidarr, Chaptarr): pick the series and
+  episodes, the movie, the album and track, or the book
+- Search all libraries at once (series, movies, artists, authors) from the overview's pull-down menu
 - Blocklist per *arr service: see why a release was blocked, take it off the list
 - Select several series, movies, artists or authors at once: monitor, unmonitor, search or delete them
 - "Since you last looked": what was imported or failed since you last opened Soarr, on opening, in the server bar
   and as icons on the cover
+- Pause or resume every download on all downloaders from the cover
 - Opens at once with what it knew last time, then refreshes
 - Backup and restore of all settings (servers with their keys and logins included) in one password-protected file;
   a new phone can start from it
@@ -52,7 +63,7 @@ when you switch them on).
 
 ## Status
 
-Version 0.6.0. Built for Sailfish OS 5.1 and later (aarch64); tested on a Jolla Phone 2026 with Sailfish OS
+Version 0.7.0. Built for Sailfish OS 5.1 and later (aarch64); tested on a Jolla Phone 2026 with Sailfish OS
 5.2. Passes the Harbour validator but is not in the Jolla Store yet.
 
 | Service | State |
@@ -61,12 +72,15 @@ Version 0.6.0. Built for Sailfish OS 5.1 and later (aarch64); tested on a Jolla 
 | Lidarr | Artists, albums, tracks, search, add, queue, wanted, history, calendar, Discover music |
 | Whisparr v2, v3 | Library, details, search, add, queue, wanted, history, calendar |
 | Chaptarr | Authors, books (ebook / audiobook), search, add, queue, wanted, history, calendar, Discover books |
+| Mylar3 | Comics and their issues (want, skip, search), pause, refresh, delete, wanted, this week, history, add, Discover comics |
 | NZBGet, SABnzbd | Queue, history (retry), speed limit, add `.nzb` |
 | qBittorrent, Transmission, Deluge, rTorrent | List, start/stop, recheck, delete, speed limits, add magnet links and `.torrent` |
 | Prowlarr | Indexers (status, enable/disable, test), search across all indexers and grab or send to your downloader, statistics, history |
+| Jackett | Indexers (last error, test one or all), search across all indexers and send to your downloader |
+| Newznab / Torznab indexer | Search one indexer (its categories), send to your downloader |
 | Bazarr | Wanted subtitles (episodes, movies) and search, history, providers, health |
 | Seerr (Overseerr, Jellyseerr) | Requests (approve, decline, delete), request from Discover |
-| Tautulli | Now playing (stop a stream), history, most watched |
+| Tautulli, Tracearr | Now playing (stop a stream), history, most watched |
 | Proxmox VE, Unraid | Nodes / array and disks, VMs and containers (start, stop); built from their API docs: please report issues |
 | Other services | Opened from the overview, in the browser or inside Soarr |
 

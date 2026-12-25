@@ -53,6 +53,8 @@ QMutex g_tmdbMutex;
 bool g_onlineDiscover = false;
 bool g_onlineMusic = false;               // ListenBrainz for Discover music (same mutex)
 bool g_onlineBooks = false;               // Open Library for Discover books (same mutex)
+bool g_onlineComics = false;              // ComicVine for Discover comics (same mutex)
+QString g_comicVineKey;                   // the user's own ComicVine key (same mutex)
 QString g_tmdbKey;
 
 #ifndef SOARR_TMDB_KEY
@@ -87,6 +89,7 @@ QVariantList ServiceManager::serviceTypes() const
         << typeEntry("whisparr", "Whisparr v2", "media", "apikey", "http://nas:6969")
         << typeEntry("whisparr3", "Whisparr v3", "media", "apikey", "http://nas:6969")
         << typeEntry("chaptarr", "Chaptarr", "media", "apikey", "http://nas:8789")
+        << typeEntry("mylar3", "Mylar3", "media", "apikey", "http://nas:8090")
         << typeEntry("nzbget", "NZBGet", "download", "userpass", "http://nas:6789")
         << typeEntry("sabnzbd", "SABnzbd", "download", "apikey", "http://nas:8080")
         << typeEntry("qbittorrent", "qBittorrent", "download", "userpass", "http://nas:8080")
@@ -94,6 +97,8 @@ QVariantList ServiceManager::serviceTypes() const
         << typeEntry("deluge", "Deluge", "download", "password", "http://nas:8112")
         << typeEntry("rtorrent", "rTorrent", "download", "userpass", "http://nas:8000")
         << typeEntry("prowlarr", "Prowlarr", "indexer", "apikey", "http://nas:9696")
+        << typeEntry("jackett", "Jackett", "indexer", "apikey", "http://nas:9117")
+        << typeEntry("newznab", "Newznab / Torznab indexer", "indexer", "apikey", "https://api.indexer.example")
         << typeEntry("bazarr", "Bazarr", "subtitles", "apikey", "http://nas:6767")
         << typeEntry("seerr", "Seerr (Overseerr, Jellyseerr)", "requests", "apikey", "http://nas:5055")
         // Other services: only opened (in the browser or inside Soarr), nothing managed; no key
@@ -103,6 +108,7 @@ QVariantList ServiceManager::serviceTypes() const
         << typeEntry("overseerr", "Overseerr", "other", "none", "http://nas:5055")
         << typeEntry("jellyseerr", "Jellyseerr", "other", "none", "http://nas:5055")
         << typeEntry("tautulli", "Tautulli", "monitoring", "apikey", "http://nas:8181")
+        << typeEntry("tracearr", "Tracearr", "monitoring", "apikey", "http://nas:3000")
         << typeEntry("homeassistant", "Home Assistant", "other", "none", "http://nas:8123")
         << typeEntry("portainer", "Portainer", "other", "none", "https://nas:9443")
         << typeEntry("unraid", "Unraid", "server", "apikey", "http://nas")
@@ -342,7 +348,7 @@ void ServiceManager::exportBackup(const QString &password, const QJSValue &callb
         QSettings s(settingsPath(), QSettings::IniFormat);
         s.beginGroup(QStringLiteral("prefs"));
         for (const QString &k : s.childKeys())
-            if (k != QLatin1String("tmdbKey"))          // bound to this phone's key: as entered, below
+            if (k != QLatin1String("tmdbKey") && k != QLatin1String("comicVineKey"))   // bound to this phone's key: as entered, below
                 prefs.insert(k, s.value(k));
     }
     data.insert(QStringLiteral("prefs"), prefs);
@@ -351,6 +357,9 @@ void ServiceManager::exportBackup(const QString &password, const QJSValue &callb
         const QString own = SecretStore::decrypt(setting(QStringLiteral("tmdbKey")).toString());
         if (!own.isEmpty())
             data.insert(QStringLiteral("tmdbKey"), own);
+        const QString cv = SecretStore::decrypt(setting(QStringLiteral("comicVineKey")).toString());
+        if (!cv.isEmpty())
+            data.insert(QStringLiteral("comicVineKey"), cv);
     }
     const QString name = QStringLiteral("Soarr backup %1.soarr")
             .arg(QDateTime::currentDateTime().toString(QStringLiteral("yyyy-MM-dd HH-mm")));
@@ -404,15 +413,17 @@ QVariantMap ServiceManager::applyBackup(const QVariantMap &data)
     }
     const QVariantMap prefs = data.value(QStringLiteral("prefs")).toMap();
     for (auto it = prefs.constBegin(); it != prefs.constEnd(); ++it)
-        if (it.key() != QLatin1String("tmdbKey"))
+        if (it.key() != QLatin1String("tmdbKey") && it.key() != QLatin1String("comicVineKey"))
             setSetting(it.key(), it.value());
     {   // The Discover switches are also kept in memory (not through their setters: those move the start page)
         QMutexLocker lock(&g_tmdbMutex);
         g_onlineDiscover = prefs.value(QStringLiteral("onlineDiscover")).toBool();
         g_onlineMusic = prefs.value(QStringLiteral("onlineMusic")).toBool();
         g_onlineBooks = prefs.value(QStringLiteral("onlineBooks")).toBool();
+        g_onlineComics = prefs.value(QStringLiteral("onlineComics")).toBool();
     }
     setTmdbKey(data.value(QStringLiteral("tmdbKey")).toString());     // the own TMDB key, or none
+    setComicVineKey(data.value(QStringLiteral("comicVineKey")).toString());
     emit prefsChanged();
     QVariantMap out;
     out.insert(QStringLiteral("services"), added);
@@ -596,7 +607,8 @@ void ServiceManager::setSetupDone(bool done)
 QString ServiceManager::startPage() const
 {
     // Not picked yet: Discover while it is on, else the services overview
-    return setting(QStringLiteral("startPage"), onlineDiscover() || onlineMusic() || onlineBooks() ? QStringLiteral("discover")
+    return setting(QStringLiteral("startPage"), onlineDiscover() || onlineMusic() || onlineBooks() || onlineComics()
+                                                ? QStringLiteral("discover")
                                                                                   : QStringLiteral("dashboard")).toString();
 }
 
@@ -633,7 +645,7 @@ void ServiceManager::discoverStartPage(bool on)
     const QString start = startPage();
     if (on && start == QLatin1String("dashboard"))
         setSetting(QStringLiteral("startPage"), QStringLiteral("discover"));
-    else if (!onlineDiscover() && !onlineMusic() && !onlineBooks() && start == QLatin1String("discover"))
+    else if (!onlineDiscover() && !onlineMusic() && !onlineBooks() && !onlineComics() && start == QLatin1String("discover"))
         setSetting(QStringLiteral("startPage"), QStringLiteral("dashboard"));
 }
 
@@ -687,6 +699,57 @@ bool ServiceManager::booksAllowed()
     return g_onlineBooks;
 }
 
+bool ServiceManager::onlineComics() const
+{
+    QMutexLocker lock(&g_tmdbMutex);
+    return g_onlineComics;
+}
+
+void ServiceManager::setOnlineComics(bool on)
+{
+    if (on == onlineComics())
+        return;
+    setSetting(QStringLiteral("onlineComics"), on);
+    {
+        QMutexLocker lock(&g_tmdbMutex);
+        g_onlineComics = on;
+    }
+    discoverStartPage(on);
+    emit prefsChanged();
+}
+
+bool ServiceManager::comicsAllowed()
+{
+    QMutexLocker lock(&g_tmdbMutex);
+    return g_onlineComics;
+}
+
+bool ServiceManager::hasComicVineKey() const
+{
+    QMutexLocker lock(&g_tmdbMutex);
+    return !g_comicVineKey.isEmpty();
+}
+
+void ServiceManager::setComicVineKey(const QString &keyIn)
+{
+    const QString key = keyIn.trimmed();
+    const QString cipher = key.isEmpty() ? QString() : SecretStore::encrypt(key);
+    if (!key.isEmpty() && cipher.isEmpty())
+        qWarning() << "Soarr: no secret key available, the ComicVine key is kept for this session only";
+    setSetting(QStringLiteral("comicVineKey"), cipher);
+    {
+        QMutexLocker lock(&g_tmdbMutex);
+        g_comicVineKey = key;
+    }
+    emit prefsChanged();
+}
+
+QString ServiceManager::comicVineKeyIfAllowed()
+{
+    QMutexLocker lock(&g_tmdbMutex);
+    return g_onlineComics ? g_comicVineKey : QString();
+}
+
 bool ServiceManager::builtinTmdbKey() const
 {
     return !QString::fromLatin1(SOARR_TMDB_KEY).isEmpty();
@@ -723,7 +786,13 @@ void ServiceManager::loadTmdb()
     const QString key = SecretStore::decrypt(cipher);
     if (!cipher.isEmpty() && key.isEmpty())
         qWarning() << "Soarr: can't decrypt the TMDB key - re-enter it";
+    const QString cvCipher = setting(QStringLiteral("comicVineKey")).toString();
+    const QString cvKey = SecretStore::decrypt(cvCipher);
+    if (!cvCipher.isEmpty() && cvKey.isEmpty())
+        qWarning() << "Soarr: can't decrypt the ComicVine key - re-enter it";
     QMutexLocker lock(&g_tmdbMutex);
+    g_onlineComics = setting(QStringLiteral("onlineComics"), false).toBool();
+    g_comicVineKey = cvKey;
     g_onlineDiscover = setting(QStringLiteral("onlineDiscover"), false).toBool();
     g_onlineMusic = setting(QStringLiteral("onlineMusic"), false).toBool();
     g_onlineBooks = setting(QStringLiteral("onlineBooks"), false).toBool();

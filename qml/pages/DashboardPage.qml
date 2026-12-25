@@ -2,6 +2,7 @@ import QtQuick 2.0
 import Sailfish.Silica 1.0
 import "../js/Logic.js" as Logic
 import "../js/Downloads.js" as Downloads
+import "../js/Indexers.js" as Indexers
 import "../js/Arr.js" as Arr
 import "../js/ServerInfo.js" as ServerInfo
 import "../components"
@@ -78,6 +79,7 @@ Page {
     }
 
     readonly property bool hasArr: Services.services.some(function(s) { return Arr.isArr(s) })
+    readonly property bool hasIndexers: Indexers.all(Services.services).length > 0
 
     function rebuild() {
         generation++
@@ -308,6 +310,16 @@ Page {
                 text: qsTr("Calendar")
                 visible: page.hasArr
                 onClicked: app.openCalendar()
+            }
+            MenuItem {
+                text: qsTr("Search libraries")
+                visible: page.hasArr
+                onClicked: pageStack.push(Qt.resolvedUrl("arr/LibrarySearchPage.qml"))
+            }
+            MenuItem {
+                text: qsTr("Search indexers")
+                visible: page.hasIndexers
+                onClicked: pageStack.push(Qt.resolvedUrl("IndexerSearchPage.qml"), { several: true })
             }
             MenuItem {
                 text: qsTr("Downloads")

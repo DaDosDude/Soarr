@@ -125,13 +125,15 @@ qml/js/Summary.js      "Since you last looked": imported / failed since the last
 qml/js/Prowlarr.js, Bazarr.js  Prowlarr (indexers, search, stats, history) and Bazarr (wanted subtitles, history, providers)
 qml/pages/prowlarr/, bazarr/   Their pages
 qml/js/Seerr.js, pages/seerr/   Seerr (Overseerr, Jellyseerr): requests, approve/decline, request from Discover
-qml/js/Tautulli.js, pages/tautulli/   Tautulli: now playing, history, most watched
+qml/js/Tautulli.js, Tracearr.js, pages/tautulli/   Tautulli and Tracearr: now playing, history, most watched
+qml/js/Mylar.js, Comics.js, pages/mylar/   Mylar3 (comics: library, issues, wanted, add) and Discover comics (ComicVine, opt-in)
+qml/js/Jackett.js, Newznab.js, pages/jackett/   Jackett (indexers, search) and one Newznab / Torznab indexer (search; IndexerSearchPage)
 qml/js/Proxmox.js, Unraid.js, pages/server/   Proxmox VE and Unraid: state, disks, VMs and containers
 qml/pages/             DashboardPage, ServerDialog (Add/Edit server), ServiceDialog, ServicePage (placeholder),
                        web/WebServicePage (an other service inside Soarr: Sailfish.WebView, private or keeping logins),
                        SettingsPage, AboutPage, WelcomeDialog (first start: Discover options, then Add server),
                        BackupDialog, RestorePage + RestoreDialog (backup and restore of all settings), ConnectionsPage (test all)
-qml/pages/arr/         Sonarr, Radarr, Lidarr, Whisparr and Chaptarr pages (incl. ManualImportPage, BlocklistPage, DeleteManyDialog; shared, branch on Arr.isSonarr / isLidarr /
+qml/pages/arr/         Sonarr, Radarr, Lidarr, Whisparr and Chaptarr pages (incl. ManualImportPage, BlocklistPage, DeleteManyDialog, LibrarySearchPage; shared, branch on Arr.isSonarr / isLidarr /
                        isChaptarr), Discover, Calendar
 qml/pages/download/    NZBGet and SABnzbd (queue, history) and TorrentPage (qBittorrent, Transmission, Deluge, rTorrent),
                        AddTorrentDialog, AddNzbDialog

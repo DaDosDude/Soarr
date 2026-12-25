@@ -541,6 +541,16 @@ T.wlid = Services.save({ type: "lidarr", name: "Lidarr", url: "http://127.0.0.1:
 T.wel2 = pageStack.push("$P/WelcomeDialog.qml")
 ---
 T.wel2.music = true
+// The genre / publisher pickers under their switches: what is picked there is saved (MusicGenresPage saves at once)
+T.wgp = pageStack.push("$P/arr/MusicGenresPage.qml", { picked: [], genreList: [["Marvel", "Marvel"], ["Image", "Image"]], settingKey: "comicPublishers", title: "Publishers" })
+---
+T.wgp.toggle("Marvel")
+expect(Services.setting("comicPublishers", "") === '["Marvel"]', "welcome: a publisher picked and saved")
+pageStack.pop()
+Services.setSetting("comicPublishers", "[]")
+---
+expect(top() === T.wel2 && T.wel2.publishers !== undefined && T.wel2.musicGenres !== undefined && T.wel2.bookGenres !== undefined,
+       "welcome: genre and publisher pickers there")
 T.wel2.accept()
 expect(Services.onlineMusic && !Services.onlineDiscover && app.goDiscover, "welcome: music on with a Lidarr: Discover next")
 app.goDiscover = false
@@ -1560,8 +1570,8 @@ pageStack.pop()
 Services.setSetting("webUiIn", "browser"); Services.setSetting("webUiLogins", false)
 Services.remove(T.sonApp)
 ---
-// --- Service icons: every type has one that loads (bundled PNG; "web" uses the theme's icon, not checked here)
-T.icons = Services.serviceTypes.filter(function(t) { return t.type !== "web" }).map(function(t) {
+// --- Service icons: every type has one that loads (bundled PNG; "web" and "newznab" use theme icons, not checked here)
+T.icons = Services.serviceTypes.filter(function(t) { return t.type !== "web" && t.type !== "newznab" }).map(function(t) {
     return Qt.createQmlObject('import "$P/../components"; ServiceIcon { type: "' + t.type + '"; asynchronous: false }', app)
 })
 ---
@@ -1597,7 +1607,7 @@ void 0
 expect(T.pr.list[2].enable === true, "prowlarr: indexer enabled")
 T.pr.test(T.pr.list[1])
 ---
-T.ps = pageStack.push("$P/prowlarr/ProwlarrSearchPage.qml", { service: Services.get(T.prId) })
+T.ps = pageStack.push("$P/IndexerSearchPage.qml", { service: Services.get(T.prId) })
 ---
 T.ps.search("ubuntu")
 ---
@@ -1802,6 +1812,84 @@ void 0
 ---
 expect(top() !== T.mi, "manual import: started, back to the queue (status " + T.mi.status + ", importing " + T.mi.importing + ")")
 ---
+// --- Manual import, Lidarr: the unmatched file matched by hand (artist → album → track on its monitored release)
+T.milId = Services.save({ type: "lidarr", name: "Lidarr MI", url: "http://127.0.0.1:8765", apiKey: "k1" })
+T.mil = Services.get(T.milId)
+app.store.loadLibrary(T.mil, 0)
+T.mi = pageStack.push("$P/arr/ManualImportPage.qml", { service: T.mil, downloadId: "dl-music", title: "Abbey Road" })
+---
+void 0
+---
+expect(T.mi.items.length === 2 && T.mi.chosen.length === 0 && T.mi.chooseText === "Choose album and track…",
+       "lidarr manual import: two files, the rejected one not selected")
+T.mi.choose(1)
+---
+expect(top().keys && top().keys.indexOf("2") >= 0, "lidarr manual import: pick the artist: " + (top().keys || []).join(","))
+top().picked("2"); pageStack.pop()
+---
+void 0
+---
+expect(top().keys && top().keys.indexOf("21") >= 0, "lidarr manual import: pick the album: " + (top().keys || []).join(","))
+top().picked("21"); pageStack.pop()
+---
+void 0
+---
+expect(top().keys && top().keys.join(",") === "2111,2112" && top().labels["2112"] === "2. Something",
+       "lidarr manual import: the release's tracks: " + (top().keys || []).join(","))
+top().picked("2112"); pageStack.pop()
+---
+expect(T.mi.chosen.length === 1 && T.mi.items[1].albumReleaseId === 211 && T.mi.items[1].tracks[0].id === 2112
+       && T.mi.items[1].disableReleaseSwitching === true, "lidarr manual import: matched by hand")
+T.mi.doImport()
+---
+void 0
+---
+expect(top() !== T.mi, "lidarr manual import: started")
+Services.remove(T.milId)
+---
+// --- Manual import, Chaptarr: the audiobook matched by hand (author → audiobook; its monitored audiobook edition)
+T.micId = Services.save({ type: "chaptarr", name: "Chaptarr MI", url: "http://127.0.0.1:8765/ch", apiKey: "k1" })
+T.mic = Services.get(T.micId)
+app.store.loadLibrary(T.mic, 0)
+T.mi = pageStack.push("$P/arr/ManualImportPage.qml", { service: T.mic, downloadId: "dl-book", title: "Books" })
+---
+void 0
+---
+expect(T.mi.items.length === 2 && T.mi.chosen.length === 1, "chaptarr manual import: the matched ebook selected")
+T.mi.choose(1)
+---
+expect(top().keys && top().keys.indexOf("1") >= 0, "chaptarr manual import: pick the author")
+top().picked("1"); pageStack.pop()
+---
+void 0
+---
+expect(top().keys && top().keys.indexOf("12") >= 0 && top().keys.indexOf("11") < 0,
+       "chaptarr manual import: only audiobooks offered: " + (top().keys || []).join(","))
+top().picked("12"); pageStack.pop()
+---
+void 0
+---
+expect(T.mi.chosen.length === 2 && T.mi.items[1].editionId === 122, "chaptarr manual import: the audiobook edition: " + T.mi.items[1].editionId)
+pageStack.pop()
+Services.remove(T.micId)
+---
+// --- Search libraries (overview pull-down): titles from every library, under their service
+T.ls = pageStack.push("$P/arr/LibrarySearchPage.qml")
+---
+void 0
+---
+T.ls.search = "the"
+---
+void 0
+---
+expect(T.ls.found > 0 && T.ls.arrs.length > 0, "search libraries: found " + T.ls.found + " in " + T.ls.arrs.length + " libraries")
+T.ls.search = "zzzz-nothing"
+---
+void 0
+---
+expect(T.ls.found === 0, "search libraries: nothing found")
+pageStack.pop()
+---
 // --- Blocklist: entries with the reason, one removed (after the countdown)
 T.bls = Services.services.filter(function(s) { return s.type === "sonarr" })[0]
 T.blp = pageStack.push("$P/arr/BlocklistPage.qml", { service: T.bls })
@@ -1984,6 +2072,175 @@ void 0
 expect(T.ttp.stats.length === 2, "tautulli: most watched (empty lists left out)")
 pageStack.pop()
 Services.remove(T.ttId)
+---
+// --- Tracearr: the same page as Tautulli (now playing, history by cursor with "Load more", most watched)
+T.taId = Services.save({ type: "tracearr", name: "Tracearr", url: "http://127.0.0.1:8765/ta", apiKey: "trr_pub_k1" })
+T.tap = pageStack.push("$P/tautulli/TautulliPage.qml", { service: Services.get(T.taId) })
+---
+void 0
+---
+expect(T.tap.tracearr && T.tap.now && T.tap.rows.length >= 1, "tracearr: now playing: " + T.tap.rows.length + " " + T.tap.loadError)
+T.tap.setView("history")
+---
+void 0
+---
+expect(T.tap.rows.length === 2 && T.tap.historyMore && T.tap.historyLine(T.tap.rows[0]).indexOf("soarr · Test phone") === 0,
+       "tracearr: history, a page and more: " + T.tap.rows.length)
+T.tap.load()
+---
+void 0
+---
+expect(T.tap.rows.length === 3 && !T.tap.historyMore, "tracearr: history, the next page: " + T.tap.rows.length)
+T.tap.setView("stats")
+---
+void 0
+---
+expect(T.tap.stats.length === 1 && T.tap.stats[0].rows.length === 2, "tracearr: most watched (the empty shows list left out)")
+pageStack.pop()
+Services.remove(T.taId)
+---
+// --- Jackett: indexers (an error shown), test all one by one, search with "Didn't answer"
+T.jkId = Services.save({ type: "jackett", name: "Jackett", url: "http://127.0.0.1:8765/jk", apiKey: "k1", password: "jpw" })
+T.jkp = pageStack.push("$P/jackett/JackettPage.qml", { service: Services.get(T.jkId) })
+---
+void 0
+---
+expect(T.jkp.list.length === 2 && T.jkp.list[1].last_error === "Request timed out", "jackett: indexers: " + T.jkp.list.length + " " + T.jkp.loadError)
+T.jkp.testAll()
+---
+void 0
+---
+expect(T.jkp.testing === 0, "jackett: tested all")
+T.jks = pageStack.push("$P/IndexerSearchPage.qml", { service: Services.get(T.jkId) })
+---
+T.jks.search("debian")
+---
+void 0
+---
+expect(T.jks.results.length === 2 && T.jks.failedIndexers.length === 1 && T.jks.line(T.jks.results[1]).indexOf("40 seeders") > 0
+       && T.jks.results[0].title.indexOf("Ubuntu") === 0,
+       "jackett search: " + T.jks.results.length + " " + T.jks.searchError)
+pageStack.pop(); pageStack.pop()
+Services.remove(T.jkId)
+---
+// --- One Newznab feed: the search page with its categories; usenet grabs and torrent seeders in the line
+T.nzId = Services.save({ type: "newznab", name: "NZBgeek", url: "http://127.0.0.1:8765/nz", apiKey: "k1" })
+T.nzs = pageStack.push("$P/IndexerSearchPage.qml", { service: Services.get(T.nzId) })
+---
+void 0
+---
+expect(T.nzs.oneNewznab && T.nzs.categories.keys.join(",") === ",2000,2040,7000,7020", "newznab: its own categories: " + T.nzs.categories.keys.join(","))
+T.nzs.category = "7000"
+T.nzs.search("debian")
+---
+void 0
+---
+expect(T.nzs.results.length === 2 && T.nzs.line(T.nzs.results[0]).indexOf("22 grabs") > 0
+       && T.nzs.line(T.nzs.results[1]).indexOf("9 seeders") > 0, "newznab search: " + T.nzs.results.length + " " + T.nzs.searchError)
+pageStack.pop()
+Services.remove(T.nzId)
+---
+// --- Search indexers (overview): all at once (two Newznab indexers and Jackett), then one indexer (its own
+// categories, remembered)
+T.si1 = Services.save({ type: "newznab", name: "Geek", url: "http://127.0.0.1:8765/nz", apiKey: "k1" })
+T.si2 = Services.save({ type: "newznab", name: "Finder", url: "http://localhost:8765/nz", apiKey: "k1" })
+T.si3 = Services.save({ type: "jackett", name: "Jackett S", url: "http://127.0.0.1:8765/jk", apiKey: "k1", password: "jpw" })
+Services.setSetting("indexerSearchIn", "all")
+T.sip = pageStack.push("$P/IndexerSearchPage.qml", { several: true })
+---
+void 0
+---
+expect(T.sip.targets.length >= 4 && T.sip.target === "all" && T.sip.sources.length >= 3 && T.sip.categories.keys.indexOf("7020") > 0,
+       "search indexers: all, targets " + T.sip.targets.length + ", categories: " + T.sip.categories.keys.join(","))
+T.sip.category = "2000"
+T.sip.search("debian")
+---
+void 0
+---
+expect(!T.sip.searching && T.sip.results.length === 4 && T.sip.failedIndexers.join(";").indexOf("SlowTracker") >= 0,
+       "search indexers: merged, the same releases from both Newznab indexers once: " + T.sip.results.length + " " + T.sip.failedIndexers.join(";"))
+T.sip.setTarget(T.si2)
+---
+void 0
+---
+expect(T.sip.sources.length === 1 && T.sip.sources[0].id === T.si2 && T.sip.results.length === 2
+       && T.sip.categories.keys.join(",") === ",2000,2040,7000,7020" && Services.setting("indexerSearchIn", "") === T.si2,
+       "search indexers: one indexer, its categories, remembered: " + T.sip.results.length + " " + T.sip.categories.keys.join(","))
+pageStack.pop()
+Services.setSetting("indexerSearchIn", "all")
+Services.remove(T.si1); Services.remove(T.si2); Services.remove(T.si3)
+---
+// --- Mylar3: library, a comic (want an issue, pause), wanted / this week / history, add a comic
+T.myId = Services.save({ type: "mylar3", name: "Mylar3", url: "http://127.0.0.1:8765/my", apiKey: "k1" })
+T.myp = pageStack.push("$P/mylar/MylarPage.qml", { service: Services.get(T.myId) })
+---
+void 0
+---
+expect(T.myp.all.length === 2 && T.myp.loadError === "", "mylar3: library: " + T.myp.all.length + " " + T.myp.loadError)
+T.myc = pageStack.push("$P/mylar/MylarComicPage.qml", { service: Services.get(T.myId), comicId: "160511", comic: T.myp.all[0] })
+---
+void 0
+---
+expect(T.myc.issues.length === 4 && T.myc.comic.publisher === "DC Comics", "mylar3: comic and its issues: " + T.myc.issues.length)
+T.myc.issueAction(T.myc.issues[1], true)
+---
+void 0
+---
+expect(T.myc.issues[1].status === "Wanted", "mylar3: an issue wanted: " + T.myc.issues[1].status)
+T.myc.comicAction(function(a, s, id, cb) { a.call(s, "GET", "?cmd=pauseComic&id=" + id, null, cb) }, "Paused")
+---
+void 0
+---
+expect(T.myc.paused, "mylar3: paused")
+pageStack.pop()
+T.myl = pageStack.push("$P/mylar/MylarListPage.qml", { service: Services.get(T.myId), view: "wanted" })
+---
+void 0
+---
+expect(T.myl.rows.length >= 1 && T.myl.title(T.myl.rows[0]).indexOf("#27") > 0, "mylar3: wanted: " + T.myl.rows.length)
+T.myl.setView("history")
+---
+void 0
+---
+expect(T.myl.rows.length === 1 && T.myl.line(T.myl.rows[0]).indexOf("NZBgeek") > 0, "mylar3: history: " + T.myl.line(T.myl.rows[0] || {}))
+T.myl.setView("upcoming")
+---
+void 0
+---
+expect(T.myl.rows.length === 1, "mylar3: this week")
+pageStack.pop()
+T.mya = pageStack.push("$P/mylar/MylarAddPage.qml", { service: Services.get(T.myId) })
+---
+T.mya.search("saga")
+---
+void 0
+---
+expect(T.mya.results.length === 2 && T.mya.have["49901"] === true, "mylar3: find, Saga marked in the library: " + T.mya.results.length)
+T.mya.add(T.mya.results[1])
+---
+void 0
+---
+expect(T.mya.have["83140"] === true, "mylar3: added")
+pageStack.pop(); pageStack.pop()
+---
+// --- Discover comics: ComicVine rows (with the key), a series' details, add to Mylar3
+Services.onlineComics = true
+Services.setComicVineKey("cvkey")
+T.cdp = pageStack.push("$P/mylar/ComicDetailPage.qml", { seed: { volumeId: "160511", title: "Absolute Wonder Woman" }, serviceId: T.myId })
+---
+void 0
+---
+expect(T.cdp.info && T.cdp.info.publisher === "DC Comics" && T.cdp.info.description.indexOf("Second & last.") > 0, "comics: details " + T.cdp.loadError)
+T.cdp.add()
+---
+void 0
+---
+expect(T.cdp.added, "comics: added to Mylar3")
+pageStack.pop()
+expect(app.discoverKinds.indexOf("comics") >= 0, "comics: a Discover tab with a Mylar3 and the switch on: " + app.discoverKinds.join(","))
+Services.onlineComics = false
+Services.setComicVineKey("")
+Services.remove(T.myId)
 ---
 // --- Proxmox and Unraid (built from their API docs; mock only)
 T.pxId = Services.save({ type: "proxmox", name: "Proxmox", url: "http://127.0.0.1:8765/px", apiKey: "root@pam!soarr=secret" })

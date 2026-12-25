@@ -7,11 +7,18 @@ def reset():
     LOG = []
     INDEXERS = [
         {"id": 1, "name": "NZBgeek", "enable": True, "protocol": "usenet", "privacy": "private", "priority": 25,
-         "implementation": "Newznab", "fields": [], "tags": []},
+         "implementation": "Newznab", "fields": [], "tags": [],
+         # as Prowlarr 3.2 lists them: standard ones with subCategories, the indexer's own (100000+) on their own
+         "capabilities": {"categories": [{"id": 2000, "name": "Movies", "subCategories": [{"id": 2040, "name": "Movies/HD", "subCategories": []}]},
+                                         {"id": 101035, "name": "Console/Switch", "subCategories": []},
+                                         {"id": 102040, "name": "Movies/HD", "subCategories": []}]}},
         {"id": 2, "name": "1337x", "enable": True, "protocol": "torrent", "privacy": "public", "priority": 25,
-         "implementation": "Cardigann", "fields": [], "tags": []},
+         "implementation": "Cardigann", "fields": [], "tags": [],
+         "capabilities": {"categories": [{"id": 5000, "name": "TV", "subCategories": []},
+                                         {"id": 100045, "name": "Movies/x264/720p", "subCategories": []}]}},
         {"id": 3, "name": "OldTracker", "enable": False, "protocol": "torrent", "privacy": "semiPrivate", "priority": 50,
-         "implementation": "Cardigann", "fields": [], "tags": []}]
+         "implementation": "Cardigann", "fields": [], "tags": [],
+         "capabilities": {"categories": [{"id": 3000, "name": "Audio", "subCategories": []}]}}]
 reset()
 
 def iso(sec): return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() + sec))

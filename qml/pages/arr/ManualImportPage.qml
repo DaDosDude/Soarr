@@ -3,10 +3,11 @@ import Sailfish.Silica 1.0
 import "../../js/Arr.js" as Arr
 import "../../js/Format.js" as Format
 
-// Manual import of a download the *arr couldn't import by itself (Sonarr, Radarr, Whisparr; from the queue): its
-// files with what the *arr matched them to and why it didn't import them. A tap selects a file (or, without a match,
-// asks what it is: series → season → episodes, or the movie); the row's menu changes the match. Pull-down: import
-// the selected files (the ManualImport command, "auto": moved or copied as the *arr is set up to).
+// Manual import of a download the *arr couldn't import by itself (from the queue; Arr.canManualImport): its files
+// with what the *arr matched them to and why it didn't import them. A tap selects a file (or, without a match, asks
+// what it is: series → season → episodes; the movie; artist → album → track; author → book, whose edition of the
+// file's kind is taken); the row's menu changes the match. Pull-down: import the selected files (the ManualImport
+// command, "auto": moved or copied as the *arr is set up to).
 Page {
     id: page
     allowedOrientations: Orientation.All
@@ -20,6 +21,14 @@ Page {
     property string loadError: ""
     property bool importing: false
     readonly property bool sonarr: Arr.isSonarr(service)
+    readonly property bool lidarr: Arr.isLidarr(service)
+    readonly property bool chaptarr: Arr.isChaptarr(service)
+    readonly property string chooseText: sonarr ? qsTr("Choose series and episodes…") : lidarr ? qsTr("Choose album and track…")
+                                         : chaptarr ? qsTr("Choose book…") : qsTr("Choose movie…")
+    readonly property string unmatchedText: sonarr ? qsTr("Not matched: tap to choose the series and episodes")
+                                            : lidarr ? qsTr("Not matched: tap to choose the album and track")
+                                            : chaptarr ? qsTr("Not matched: tap to choose the book")
+                                            : qsTr("Not matched: tap to choose the movie")
     readonly property var chosen: items.filter(function(it, i) { return page.selected[i] && Arr.importMatched(page.service, it) })
 
     function permanent(it) { return (it.rejections || []).some(function(r) { return r.type === "permanent" }) }
@@ -93,17 +102,98 @@ Page {
         var o = libraryOptions()
         if (!o.keys.length) return app.notify(qsTr("The library isn't loaded yet; try again in a moment"))
         var it = items[i]
-        var cur = sonarr ? (it.series ? String(it.series.id) : "") : (it.movie ? String(it.movie.id) : "")
+        var now = sonarr ? it.series : lidarr ? it.artist : chaptarr ? it.author : it.movie
         var p = pageStack.push(Qt.resolvedUrl("../../components/OptionPage.qml"),
-                               { title: sonarr ? qsTr("Which series?") : qsTr("Which movie?"),
-                                 keys: o.keys, labels: o.labels, current: cur })
+                               { title: sonarr ? qsTr("Which series?") : lidarr ? qsTr("Which artist?")
+                                        : chaptarr ? qsTr("Which author?") : qsTr("Which movie?"),
+                                 keys: o.keys, labels: o.labels, current: now && now.id ? String(now.id) : "" })
         p.picked.connect(function(key) {
             var item = o.byId(key)
             if (!item) return
-            if (!page.sonarr) return page.setMatch(i, { movie: item })
-            page.after(p, function() { page.chooseSeason(i, item) })
+            if (page.sonarr) page.after(p, function() { page.chooseSeason(i, item) })
+            else if (page.lidarr) page.after(p, function() { page.chooseAlbum(i, item) })
+            else if (page.chaptarr) page.after(p, function() { page.chooseBook(i, item) })
+            else page.setMatch(i, { movie: item })
         })
         return p
+    }
+
+    // Lidarr: the artist's album, then the track on the release the file goes to (Arr.importRelease)
+    function chooseAlbum(i, artist) {
+        Arr.loadAlbums(Api, service, artist.id, function(ok, st, albums, err) {
+            if (typeof page === "undefined" || !page) return
+            if (!ok) return app.notify(err)
+            if (!Array.isArray(albums) || !albums.length) return app.notify(qsTr("%1 has no albums").arg(artist.title))
+            var keys = [], labels = {}
+            albums.forEach(function(a) {
+                keys.push(String(a.id))
+                labels[String(a.id)] = a.title + (a.releaseDate ? " (" + String(a.releaseDate).substring(0, 4) + ")" : "")
+            })
+            var it = page.items[i]
+            var p = pageStack.push(Qt.resolvedUrl("../../components/OptionPage.qml"),
+                                   { title: artist.title, keys: keys, labels: labels,
+                                     current: it.album && it.album.id ? String(it.album.id) : "" })
+            p.picked.connect(function(key) {
+                var album = albums.filter(function(a) { return String(a.id) === key })[0]
+                if (album) page.after(p, function() { page.chooseTrack(i, artist, album) })
+            })
+        })
+    }
+
+    function chooseTrack(i, artist, album) {
+        var it = items[i], release = Arr.importRelease(album, it)
+        if (!release) return app.notify(qsTr("%1 has no release to import to").arg(album.title))
+        Arr.loadReleaseTracks(Api, service, release, function(ok, st, tracks, err) {
+            if (typeof page === "undefined" || !page) return
+            if (!ok) return app.notify(err)
+            if (!tracks.length) return app.notify(qsTr("%1 has no tracks").arg(album.title))
+            var keys = [], labels = {}
+            tracks.forEach(function(t) {
+                keys.push(String(t.id))
+                labels[String(t.id)] = (t.mediumNumber > 1 ? t.mediumNumber + "-" : "") + (t.trackNumber || t.absoluteTrackNumber || "")
+                                       + ". " + (t.title || "")
+            })
+            var cur = it.album && it.album.id === album.id && it.tracks && it.tracks.length ? String(it.tracks[0].id) : ""
+            var p = pageStack.push(Qt.resolvedUrl("../../components/OptionPage.qml"),
+                                   { title: album.title, keys: keys, labels: labels, current: cur })
+            p.picked.connect(function(key) {
+                var track = tracks.filter(function(t) { return String(t.id) === key })[0]
+                // The release chosen here stays: Lidarr may not switch it to another one while importing
+                if (track) page.setMatch(i, { artist: artist, album: album, albumReleaseId: release, tracks: [track],
+                                              disableReleaseSwitching: true })
+            })
+        })
+    }
+
+    // Chaptarr: the author's book of the file's kind (ebook or audiobook); its edition of that kind goes with it
+    function chooseBook(i, author) {
+        var kind = Arr.fileKind(items[i])
+        Arr.loadBooks(Api, service, author.id, function(ok, st, books, err) {
+            if (typeof page === "undefined" || !page) return
+            if (!ok) return app.notify(err)
+            var fit = books.filter(function(b) { return !kind || !b.mediaType || b.mediaType === kind })
+            if (!fit.length) return app.notify(qsTr("%1 has no books of this kind").arg(author.title))
+            var keys = [], labels = {}
+            fit.forEach(function(b) {
+                keys.push(String(b.id))
+                labels[String(b.id)] = b.title + (b.releaseDate ? " (" + String(b.releaseDate).substring(0, 4) + ")" : "")
+            })
+            var it = page.items[i]
+            var p = pageStack.push(Qt.resolvedUrl("../../components/OptionPage.qml"),
+                                   { title: author.title, keys: keys, labels: labels,
+                                     current: it.book && it.book.id ? String(it.book.id) : "" })
+            p.picked.connect(function(key) {
+                var book = fit.filter(function(b) { return String(b.id) === key })[0]
+                if (!book) return
+                Arr.loadEditions(Api, page.service, book.id, function(ok2, st2, eds, err2) {
+                    if (typeof page === "undefined" || !page) return
+                    if (!ok2) return app.notify(err2)
+                    var e = Arr.importEdition(eds, kind || book.mediaType || "")
+                    if (!e) return app.notify(qsTr("%1 has no edition of this kind").arg(book.title))
+                    page.setMatch(i, { author: author, book: book, editionId: e.id, edition: e, disableReleaseSwitching: true })
+                })
+            })
+        })
     }
 
     function chooseSeason(i, series) {
@@ -188,7 +278,7 @@ Page {
             menu: Component {
                 ContextMenu {
                     MenuItem {
-                        text: page.sonarr ? qsTr("Choose series and episodes…") : qsTr("Choose movie…")
+                        text: page.chooseText
                         onClicked: page.choose(index)
                     }
                 }
@@ -218,9 +308,7 @@ Page {
                 }
                 Label {
                     width: parent.width
-                    text: row.matched ? Arr.matchText(page.service, row.it)
-                                      : (page.sonarr ? qsTr("Not matched: tap to choose the series and episodes")
-                                                     : qsTr("Not matched: tap to choose the movie"))
+                    text: row.matched ? Arr.matchText(page.service, row.it) : page.unmatchedText
                     font.pixelSize: Theme.fontSizeExtraSmall
                     truncationMode: TruncationMode.Fade
                     color: row.matched ? Theme.secondaryHighlightColor : Theme.errorColor

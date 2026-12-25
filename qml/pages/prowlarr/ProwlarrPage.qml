@@ -107,7 +107,7 @@ Page {
             }
             MenuItem {
                 text: qsTr("Search all indexers")
-                onClicked: pageStack.push(Qt.resolvedUrl("ProwlarrSearchPage.qml"), { service: page.service })
+                onClicked: pageStack.push(Qt.resolvedUrl("../IndexerSearchPage.qml"), { service: page.service })
             }
         }
 

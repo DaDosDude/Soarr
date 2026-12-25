@@ -9,13 +9,17 @@ BackgroundItem {
     property var labels: ({})
     property string value
     property bool serviceIcons: false        // keys are service types: icons in the list
+    property var rowLabels: ({})             // optional: the list's own text per row and levels (OptionPage)
+    property var levels: ({})
+    property var descriptions: ({})          // optional: a second line per row in the list
     signal picked(string key)
 
     height: Theme.itemSizeMedium
 
     function open() {
         var p = pageStack.push(Qt.resolvedUrl("OptionPage.qml"),
-                               { title: label, keys: keys, labels: labels, current: value, serviceIcons: serviceIcons })
+                               { title: label, keys: keys, labels: labels, current: value, serviceIcons: serviceIcons,
+                                 rowLabels: rowLabels, levels: levels, descriptions: descriptions })
         p.picked.connect(function(key) { root.picked(key) })
         return p
     }

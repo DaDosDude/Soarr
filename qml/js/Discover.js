@@ -10,11 +10,13 @@
 // Items: {key, tmdbId, title, year, overview, poster, rating, inLibrary, libraryItem}
 
 // Discover's tabs: each only while its switch is on (Settings) and there is a service to add to:
-// movies with a Radarr, series with a Sonarr, music with a Lidarr, books with a Chaptarr. None: no Discover at all.
-function kinds(services, tmdbOn, musicOn, booksOn) {
+// movies with a Radarr, series with a Sonarr, music with a Lidarr, books with a Chaptarr, comics with a Mylar3.
+// None: no Discover at all.
+function kinds(services, tmdbOn, musicOn, booksOn, comicsOn) {
     function has(t) { return (services || []).some(function(s) { return s.type === t }) }
     return (tmdbOn && has("radarr") ? ["movies"] : []).concat(tmdbOn && has("sonarr") ? ["series"] : [])
             .concat(musicOn && has("lidarr") ? ["music"] : []).concat(booksOn && has("chaptarr") ? ["books"] : [])
+            .concat(comicsOn && has("mylar3") ? ["comics"] : [])
 }
 
 // The rows of the Discover page, top to bottom

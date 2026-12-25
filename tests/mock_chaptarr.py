@@ -69,6 +69,22 @@ def handle(h, method, u, q, body):
         if path == "/system/status": return h.send(200, {"appName": "Chaptarr", "instanceName": "Chaptarr", "version": "0.9.1000.0"})
         if path == "/queue/status": return h.send(200, {"totalCount": 1, "count": 1, "errors": False, "warnings": False})
         if path == "/author": return h.send(200, AUTHORS)
+        if path == "/manualimport":         # a stuck download's files (downloadId "dl-book"), as Chaptarr 0.9 answers
+            if one("downloadId") != "dl-book": return h.send(200, [])
+            return h.send(200, [
+                {"id": 1, "path": "/dl/Terry Pratchett - The Colour of Magic.epub", "name": "The Colour of Magic", "size": 847000,
+                 "author": AUTHORS[0], "book": BOOKS[0], "editionId": 110,
+                 "edition": {"id": 110, "bookId": 11, "foreignEditionId": "gr:1-ebook", "isEbook": True, "monitored": True},
+                 "quality": {"quality": {"id": 3, "name": "EPUB"}, "revision": {"version": 1}}, "indexerFlags": 0,
+                 "downloadId": "dl-book", "rejections": []},
+                {"id": 2, "path": "/dl/Mort (unabridged).m4b", "name": "Mort", "size": 90000000,
+                 "quality": {"quality": {"id": 13, "name": "M4B"}, "revision": {"version": 1}}, "downloadId": "dl-book",
+                 "rejections": [{"reason": "Unknown Author", "type": "permanent"}]}])
+        if path == "/edition":
+            if one("bookId") != "12": return h.send(200, [])
+            return h.send(200, [{"id": 120, "bookId": 12, "foreignEditionId": "gr:2-ebook", "isEbook": True, "monitored": True},
+                                {"id": 121, "bookId": 12, "foreignEditionId": "gr:2-audio", "isEbook": False, "monitored": False},
+                                {"id": 122, "bookId": 12, "foreignEditionId": "gr:3-audio", "isEbook": False, "monitored": True}])
         if path.startswith("/author/") and path[8:].isdigit():
             m = [a for a in AUTHORS if a["id"] == int(path[8:])]
             return h.send(200, m[0]) if m else h.send(404, {"message": "NotFound"})

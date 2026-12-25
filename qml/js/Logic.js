@@ -3,6 +3,10 @@
 .import "Torrent.js" as Torrent
 .import "Seerr.js" as Seerr
 .import "Tautulli.js" as Tautulli
+.import "Tracearr.js" as Tracearr
+.import "Mylar.js" as Mylar
+.import "Jackett.js" as Jackett
+.import "Newznab.js" as Newznab
 .import "Proxmox.js" as Proxmox
 .import "Unraid.js" as Unraid
 
@@ -24,6 +28,8 @@ var types = {
                    port: 6969, keyPage: "settings/general", app: "whisparr", major: 3 },
     chaptarr:    { label: "Chaptarr",    category: "media",     api: "/api/v1", page: "arr/MediaListPage.qml",
                    port: 8789, keyPage: "settings/general" },
+    // Mylar3 (comics): Headphones' API, not the *arrs' (its own pages)
+    mylar3:      { label: "Mylar3",      category: "media",     page: "mylar/MylarPage.qml", port: 8090, keyPage: "config" },
     nzbget:      { label: "NZBGet",      category: "download",  page: "download/NzbgetPage.qml", port: 6789 },
     sabnzbd:     { label: "SABnzbd",     category: "download",  page: "download/SabnzbdPage.qml",
                    port: 8080, keyPage: "config/general/" },
@@ -34,6 +40,12 @@ var types = {
     rtorrent:    { label: "rTorrent",    category: "download",  page: "download/TorrentPage.qml", port: 8000 },
     prowlarr:    { label: "Prowlarr",    category: "indexer",   api: "/api/v1", page: "prowlarr/ProwlarrPage.qml",
                    port: 9696, keyPage: "settings/general" },
+    // Jackett: its API key, plus its admin password when one is set (the web interface's API needs a login)
+    jackett:     { label: "Jackett",     category: "indexer",   page: "jackett/JackettPage.qml", port: 9117 },
+    // One Newznab / Torznab indexer (its own API, or one of Prowlarr's or Jackett's feeds): searched from Soarr.
+    // Mostly a public site: https without a port; not on the user's server (not in Add server)
+    newznab:     { label: "Newznab / Torznab indexer", category: "indexer", page: "IndexerSearchPage.qml",
+                   noPort: true, notOnServer: true },
     bazarr:      { label: "Bazarr",      category: "subtitles", api: "/api",    page: "bazarr/BazarrPage.qml",
                    port: 6767, keyPage: "settings/general" },
     // Seerr (and Overseerr / Jellyseerr, the same API): requests; the "other" overseerr/jellyseerr entries only open
@@ -45,6 +57,9 @@ var types = {
     // Tautulli: managed with its API key; without one (added before, as an "other service") it only opens
     tautulli:    { label: "Tautulli",    category: "monitoring", page: "tautulli/TautulliPage.qml", port: 8181,
                    keyPage: "settings/web_interface" },
+    // Tracearr (Plex, Jellyfin, Emby): the same page as Tautulli
+    tracearr:    { label: "Tracearr",    category: "monitoring", page: "tautulli/TautulliPage.qml", port: 3000,
+                   keyPage: "settings/data/api" },
     // Other services: only opened, in the browser or inside Soarr (openIn); path: where their web page starts
     plex:          { label: "Plex",           category: "other", port: 32400, path: "web/" },
     jellyfin:      { label: "Jellyfin",       category: "other", port: 8096 },
@@ -98,6 +113,10 @@ function keyHint(type) {
     if (type === "unraid") return qsTr("In Unraid: Settings → Management Access → API Keys (optional: without a key Soarr only opens Unraid)")
     if (type === "proxmox") return qsTr("In Proxmox: Datacenter → Permissions → API Tokens; enter it as user@pam!name=secret")
     if (type === "tautulli") return qsTr("In Tautulli: Settings → Web Interface → API (optional: without a key Soarr only opens Tautulli)")
+    if (type === "tracearr") return qsTr("In Tracearr: Settings → Data & API → API")
+    if (type === "mylar3") return qsTr("In Mylar3: Settings → Web Interface → API (tick Enable API, generate, save)")
+    if (type === "jackett") return qsTr("In Jackett: the API key at the top of its page. Its admin password below only if one is set")
+    if (type === "newznab") return qsTr("The indexer's API key (on its site, under your profile or API). An indexer in Prowlarr: Prowlarr's key, address http://nas:9696/<the indexer's id>")
     if (!info(type).keyPage) return ""
     return qsTr("In %1: Settings → General → Security → API Key").arg(typeLabel(type))
 }
@@ -125,6 +144,8 @@ function hostOf(url) { return parseServer(url).host.toLowerCase() }
 // Left as typed: a port already there, a path (URL base), or https without a port (a reverse proxy on 443).
 function withDefaultPort(url, type) {
     var t = String(url || "").trim(), s = parseServer(t)
+    // A public site (a Newznab indexer): https unless a scheme was typed, no port added
+    if (info(type).noPort) return !s.host || /^https?:\/\//i.test(t) ? t : "https://" + t
     if (!s.host || s.port || s.path.replace(/\/+$/, "") || /^https:\/\//i.test(t) || !defaultPort(type)) return t
     // HTTPS-only services (Portainer): https unless http:// was typed
     var scheme = info(type).https && !/^http:\/\//i.test(t) ? "https://" : s.scheme
@@ -278,6 +299,18 @@ function test(api, svc, cb) {
     case "qbittorrent": case "transmission": case "deluge": case "rtorrent":
         Torrent.test(api, svc, cb)
         break
+    case "tracearr":
+        Tracearr.version(api, svc, function(ok, st, d, err) { if (ok) cb(true, d); else fail(st, err) })
+        break
+    case "mylar3":
+        Mylar.version(api, svc, function(ok, st, d, err) { if (ok) cb(true, d); else fail(st, err) })
+        break
+    case "jackett":
+        Jackett.version(api, svc, function(ok, st, d, err) { if (ok) cb(true, d); else fail(st, err) })
+        break
+    case "newznab":
+        Newznab.version(api, svc, function(ok, st, d, err) { if (ok) cb(true, d); else fail(st, err) })
+        break
     case "tautulli":
         if (!svc.apiKey) return testOpened()
         Tautulli.version(api, svc, function(ok, st, d, err) { if (ok) cb(true, d); else fail(st, err) })
@@ -354,6 +387,27 @@ function summary(api, svc, cbIn) {
     case "unraid":
         if (!svc.apiKey) return cb(true, openLabel(svc), 0)
         Unraid.array(apiIn, svc, function(ok, a, err) { if (!ok) return fail(0, err); cb(true, Unraid.arrayLine(a), 0) })
+        break
+    case "mylar3":
+        Mylar.summary(apiIn, svc, function(ok, text) { if (!ok) return fail(0, text); cb(true, text, 0) })
+        break
+    case "tracearr":
+        Tracearr.activity(apiIn, svc, function(ok, a, err) {
+            if (!ok) return fail(0, err)
+            cb(true, Tracearr.summary(a), 0)
+        })
+        break
+    case "jackett":
+        Jackett.indexers(apiIn, svc, function(ok, st, list, err) {
+            if (!ok) return fail(st, err)
+            var bad = list.filter(function(x) { return !!x.last_error }).length
+            var n = list.length === 1 ? qsTr("1 indexer") : qsTr("%1 indexers").arg(list.length)
+            cb(true, bad ? n + " · " + (bad === 1 ? qsTr("1 with errors") : qsTr("%1 with errors").arg(bad)) : n, 0)
+        })
+        break
+    case "newznab":
+        // No request: indexers count every API call (and limit them per day); the overview polls
+        cb(true, qsTr("Tap to search"), 0)
         break
     case "tautulli":
         if (!svc.apiKey) return cb(true, openLabel(svc), 0)

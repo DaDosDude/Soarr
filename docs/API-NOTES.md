@@ -252,7 +252,7 @@ Readarr itself is not supported (retired upstream, its metadata server is gone; 
 - Transmission `torrent-get {ids: [hash], fields: [files, fileStats, trackerStats, peers]}`; Deluge
   `core.get_torrent_status [id, [files, file_progress, trackers, tracker_status, peers]]` (checked on both).
 
-## Manual import (Sonarr v4, Radarr v5, Whisparr)
+## Manual import (Sonarr v4, Radarr v5, Whisparr, Lidarr 3.1, Chaptarr 0.9)
 
 - `GET /api/v3/manualimport?downloadId=<queue record's downloadId>&filterExistingFiles=true` → files:
   `path`, `relativePath`, `size`, `series` + `seasonNumber` + `episodes` (Sonarr) or `movie` (Radarr), `quality`,
@@ -260,10 +260,19 @@ Readarr itself is not supported (retired upstream, its metadata server is gone; 
   (`permanent` / `temporary`). Read-only: it only looks at the download's folder.
 - Import: `POST /api/v3/command {name: "ManualImport", importMode: "auto"|"move"|"copy", files: [{path, seriesId,
   episodeIds, quality, languages, releaseGroup, downloadId, indexerFlags, releaseType} | {path, movieId, …}]}`.
-- Lidarr (`albumId`, `albumReleaseId`, `trackIds`) and Chaptarr/Readarr (`bookId`, `foreignEditionId`) need their
-  own matching; not in Soarr (yet).
-- Checked against the documented API only: Dos's queues were empty on 2026-12-17 and importing writes to the
-  library (not done on his servers).
+- Lidarr (`/api/v1/manualimport`, same parameters): files with `artist`, `album`, `albumReleaseId`, `tracks`,
+  `quality`, `rejections`, `disableReleaseSwitching`. Import files: `{path, artistId, albumId, albumReleaseId, trackIds,
+  quality, downloadId, indexerFlags, disableReleaseSwitching}`; true when the user picked the release (Lidarr then
+  keeps it). An album has several releases (`album.releases`, one `monitored`); `GET /track?albumReleaseId=` gives
+  one release's tracks (`?albumId=` those of the monitored one). A rejection like "Album match is not close enough"
+  is `permanent` but a manual import still goes through.
+- Chaptarr (`/api/v1/manualimport`): files with `author`, `book`, `editionId`, `edition` (`isEbook`,
+  `foreignEditionId`), `quality`. Import files: `{path, authorId, bookId, editionId, foreignEditionId, quality,
+  downloadId, indexerFlags, disableReleaseSwitching}`. Books are per kind (`mediaType` ebook / audiobook);
+  `GET /edition?bookId=` gives a book's editions (`isEbook`, `monitored`).
+- Sonarr/Radarr: checked against the documented API only (Dos's queues were empty on 2026-12-17; importing writes to
+  the library). Lidarr 3.1.6 and Chaptarr 0.9.1000 checked in Docker (2026-12-24) by folder
+  (`?folder=`) with test files: both imported with these fields ("Manually imported 2 files").
 
 ## Transmission (RPC; checked against 4.1.5 in Docker, 2026-12-16)
 
@@ -294,6 +303,93 @@ Readarr itself is not supported (retired upstream, its metadata server is gone; 
   `get_history` (`start`, `length` → `{recordsFiltered, data}`), `get_home_stats` (`time_range`, `stats_count` →
   `[{stat_id, stat_title, rows}]`), `terminate_session` (`session_id`, `message`; Plex Pass), `pms_image_proxy`
   (`img`, `width`, `fallback`) for pictures.
+
+## Tracearr (checked against Tracearr 3.4.0 in Docker, supervised image, with the Jellyfin test server, 2026-12-24)
+
+- Public API, key `trr_pub_…` (Settings → Data & API → API) as `Authorization: Bearer`. A wrong key: 401 with
+  `{message: "Invalid API key format"}` (or "Missing or invalid Authorization header").
+- `GET /api/v1/public/health` → `{status: "ok", version: "v3.4.0", servers: [{name, type, online, activeStreams}]}`
+  (the connection test).
+- `GET /api/v2/public/streams` → `{data: [{id (uuid), username, media_type (movie | episode | track …), media_title,
+  show_title, season_number, episode_number, year, state (playing | paused), progress_ms, duration_ms, player,
+  product, platform, is_transcode, video_decision (directplay | copy | transcode), bitrate (kbit/s), resolution
+  ("720p"), poster_url (proxied, may be null)}], summary: {total, transcodes, total_bitrate}}`.
+- `GET /api/v2/public/history?pageSize=&cursor=` → `{data: [... + user {username}, started_at, stopped_at,
+  percent_complete, watched], meta: {nextCursor}}`: pages by cursor (no total).
+- `GET /api/v2/public/top-media?media_type=movie|show&days=30&pageSize=5` → `{data: [{title, year, plays,
+  watch_time_ms, unique_users}]}`.
+- Stop a stream: `POST /api/v1/public/streams/<id>/terminate {reason}` → `{success, message}`; 404 "Session not
+  found"; 500 with the reason when the player can't be controlled ("Client does not support remote control").
+- The OpenAPI description is embedded in docs.tracearr.com/api (v1 and v2); each install serves it at
+  `/api/v1/public/docs` (with the key). Posters were null on the test server (no metadata): not checked.
+- Test setup (owner by Better Auth `POST /api/v1/auth/sign-up/email`, Jellyfin by
+  `POST /api/v1/auth/jellyfin/connect-api-key`, key by `POST /api/v1/settings/api-key/regenerate` with `{}`): only
+  for the test container.
+
+## Jackett (checked against Jackett v0.25.257 in Docker, linuxserver image, without trackers, 2026-12-24)
+
+- Search: `GET /api/v2.0/indexers/all/results?apikey=&Query=` → `{Results: [{Title, Tracker, TrackerId,
+  CategoryDesc, Size, PublishDate, Seeders, Peers, Grabs, Link, MagnetUri, Details, Guid}], Indexers: [{ID, Name,
+  Results, Error}]}` (the trackers that failed). A wrong key: 401.
+- The rest (`/api/v2.0/indexers?configured=true`, `/indexers/<id>/test` POST, `/server/config`) wants the web
+  interface's session: without it 302 to `/UI/Login`. Login: `POST /UI/Dashboard` form `password=` (empty when no
+  admin password is set) → 302 to `/UI/Dashboard` and a cookie. A wrong password gets the same 302, then 401 on the
+  next call (so ApiClient reports a login failure for a 401 after logging in). `/server/config` holds `app_version`
+  and the real `api_key` (the connection test compares it: Jackett's own caps don't check the key).
+- Indexers: `{id, name, type (public | private | semi-private), configured, last_error, site_link}`.
+
+## Newznab / Torznab (checked against Dos's Prowlarr 3.2.1 feeds, NZBgeek and YTS, read-only, 2026-12-24)
+
+- `<address>/api?t=caps|search&apikey=&q=&cat=&limit=&extended=1`; Prowlarr's feed for indexer N:
+  `http://nas:9696/N` (Prowlarr's key), Jackett's: `…/api/v2.0/indexers/<id>/results/torznab`.
+- XML: RSS `<item>` with `title`, `guid`, `link`, `comments`, `pubDate`, `size`, `category`, `enclosure url length
+  type` (application/x-nzb or application/x-bittorrent), `newznab:attr` / `torznab:attr` (`grabs`, `seeders`,
+  `peers`, `infohash`, `magneturl`, `category`…), `prowlarrindexer`. Caps: `server title`, `limits`, `categories`
+  with `subcat`. ApiClient turns both into JSON (`newznabAnswer`).
+- Errors: `<error code description/>` (100 wrong key, 429 limit reached…) with HTTP 200 or 4xx; Prowlarr answers a
+  wrong key with 401, also for `t=caps` (so the test uses caps and costs no search).
+- Usenet indexers count API calls per day: the overview makes no request for this type; searches only when asked.
+
+## Mylar3 (checked against Mylar3 0dcf7c2 in Docker, linuxserver image, and on Dos's NAS, 2026-12-25)
+
+- Headphones' API: `GET /api?apikey=&cmd=` (ApiClient adds /api and the key). Its API must be switched on (Settings →
+  Web Interface: Enable API, then generate a key); off: `{success: false, error: {code: 460, message: "API not
+  enabled"}}` with HTTP 200, a wrong key "Incorrect API key". The reference in its repository is Headphones'
+  (artists, albums): the real fields are in `mylar/api.py`.
+- Reading: `getVersion` → `{success, data: {current_version (git hash), install_type}}`; `getIndex` → `data: [{id
+  (= ComicVine volume id), name, imageURL (ComicVine), status (Active, Paused, Loading, Error), publisher, year,
+  latestIssue, totalIssues}]`; `getComic&id` → `data: {comic: [..], issues: [{id, name, number, releaseDate,
+  issueDate, status (Wanted, Skipped, Downloaded, Snatched, Archived, Ignored)}], annuals}`; `getWanted` → `{issues:
+  [{ComicName, Issue_Number, IssueName, IssueDate, Status, ComicID, IssueID}]}` (no success wrapper);
+  `getUpcoming&include_downloaded_issues=Y` → a plain list (this week, library comics only); `getHistory` → `data`:
+  rows of its snatched table (ComicName, Issue_Number, Size, DateAdded "yyyy-MM-dd HH:mm:ss", Status, Provider,
+  ComicID, IssueID).
+- `findComic&name` asks ComicVine with Mylar3's own key: without one HTTP 500 with an HTML error page.
+- Actions answer `"OK"` (plain): `addComic&id`, `queueIssue&id` (wanted + search), `unqueueIssue&id` (skipped),
+  `pauseComic`, `resumeComic`, `refreshComic`, `forceSearch` (waits until done), `delComic&id&directory=true|false`
+  (with or without its files). They are GETs too: not repeated after a network change (safeToRepeat).
+- `refreshComic` (0dcf7c2) starts the refresh, then fails building its answer (a format string bug in `_refreshComic`):
+  HTTP 500 with a traceback naming it; Soarr counts that as submitted. Its 500 pages name the failing function
+  (`_findComic` without a ComicVine key), so the hint can say which.
+- `getArt&id` serves a comic's cover from Mylar3's cache (it fetches it from ComicVine itself): Soarr's covers, so
+  the phone only talks to Mylar3. No weekly pull list in the API (only its web page).
+
+## ComicVine (Discover → Comics, opt-in only, the user's own key; approved by Dos 2026-12-25)
+
+- Only through `ApiClient::sendComicVine` (`Api.call({type: "comicvine"}, "GET", "/issues/?…")`): refused unless
+  "Discover comics online" is on and a key is set; GET only; the key (`api_key=`) and `format=json` added there; a
+  User-Agent is needed. Base `https://comicvine.gamespot.com/api` (`SOARR_CV_URL` for tests).
+- Answers `{error: "OK", status_code: 1, results}`; errors with another `status_code` (100 "Invalid API Key" with
+  HTTP 401, 101 "Object Not Found", 107 rate limit). About 200 requests per resource per hour per key.
+- Lists: `/issues/?filter=store_date:<from>|<to>&sort=store_date:desc&field_list=…` (new this week);
+  `filter=issue_number:1,store_date:…` (new series); `start_year` filters on volumes are ignored.
+- No future issues at all (no store dates for coming weeks, no cover dates months ahead; checked 2026-12-25), no
+  ratings, no popularity: no "coming soon", "popular" or "top rated" rows.
+- Issues can't be filtered by publisher: the publisher rows take the last two weeks' issues (up to 3 × 100) and look
+  their series up 100 at a time (`/volumes/?filter=id:1|2|3&field_list=id,publisher`), kept 30 minutes.
+- `/volume/4050-<id>/` (details: name, start_year, publisher, count_of_issues, deck, description HTML, image,
+  last_issue), `/search/?query=&resources=volume`. Covers: `image.medium_url` / `super_url` on
+  comicvine.gamespot.com (the image loader lets them through only while the switch is on).
 
 ## Proxmox VE (from its API docs; not checked against a real server)
 
@@ -431,6 +527,8 @@ while "Discover music online" is off). Base `https://api.listenbrainz.org/1`; pa
   Only one artist per request (a comma list gives an empty reply).
 - Genre: `/lb-radio/tags?tag=&operator=or&count=60&pop_begin=70&pop_end=100` gives recording ids only, then
   `/metadata/recording/?inc=artist&recording_mbids=a,b,…` for their artists.
+- At times every app gets a browser check instead (HTML, HTTP 200; seen 2026-12-12, gone by 2026-12-24): ApiClient
+  turns a non-JSON answer from ListenBrainz or Open Library into an error that says so, shown under the row.
 - No pictures: covers are on the Cover Art Archive (not approved). Pictures come from the user's Lidarr:
   `/artist/lookup?term=lidarr:<mbid>`, `/album/lookup?term=lidarr:<release-group mbid>` (`remotePoster` /
   `remoteCover` via images.lidarr.audio; `assets.fanart.tv/fanart/` → `/preview/` is ~7 KB instead of ~500 KB,

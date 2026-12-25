@@ -103,9 +103,10 @@ Page {
                 wrapMode: Text.Wrap
                 font.pixelSize: Theme.fontSizeSmall
                 color: Theme.secondaryHighlightColor
-                text: qsTr("Soarr talks to your own servers only. No analytics, no accounts, no tracking. "
+                text: qsTr("Soarr talks only to the servers you add (and an indexer's site, when you add one). No analytics, no accounts, no tracking. "
                            + "The exceptions are Discover's lists, only when you switch them on in Settings: "
-                           + "movies and series from TMDB, music from ListenBrainz, books from Open Library.")
+                           + "movies and series from TMDB, music from ListenBrainz, books from Open Library, "
+                           + "comics from ComicVine (with your own key).")
             }
 
             SectionHeader { text: qsTr("License") }

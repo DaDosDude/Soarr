@@ -203,7 +203,7 @@ out (Dos, 2026-12-17). Each new type: the full checklist in ARCHITECTURE.md
    settings, restoring overwrites everything; works across versions, what a backup lacks gets its default): an export file protected by a password the user picks (secrets
    encrypted with it, not with the phone's own key), restored on a new phone or after a reinstall.
 3. [x] Manual import (built 2026-12-17 for Sonarr, Radarr, Whisparr: queue → "Manual import…", `ManualImportPage`;
-   Lidarr and Chaptarr still through their web interface: tracks/releases and editions match differently): an import stuck in the *arr queue (no eligible files, wrong episode or movie guessed) fixed
+   Lidarr and Chaptarr 2026-12-24, Dos: artist → album → track, author → book with its edition of the file's kind): an import stuck in the *arr queue (no eligible files, wrong episode or movie guessed) fixed
    from the phone: pick the right series/episode, movie, album or book and import.
 4. [x] "Since you last looked" (built 2026-12-17: `js/Summary.js`, app.lookCheck, server bar, cover): on opening Soarr (or when the server is reachable again), a short summary of what
    happened since then ("3 imported · 1 failed since yesterday"), from the *arrs' and downloaders' own history, so
@@ -231,11 +231,35 @@ out (Dos, 2026-12-17). Each new type: the full checklist in ARCHITECTURE.md
    "Show on the overview", Settings lists the hidden ones); it still counts for the server bar
    and Prowlarr's "Send to".
 - Not a priority (Dos): live notifications (Sailfish can't wake an app; the server isn't always reachable).
-- Maybe (Dos unsure): other cover actions (pause/resume all downloads).
-- Not a priority (Dos): one search over all libraries.
+- [x] Cover action: pause or resume all downloads (Dos, 2026-12-24; `Downloads.overview` / `setAll`): resumes when
+  something is paused and nothing runs, else pauses. Two actions fit: with "Seen" it takes refresh's place.
+- [x] One search over all libraries (Dos, 2026-12-24; overview pull-down "Search libraries", `arr/LibrarySearchPage`):
+  titles from the libraries Soarr holds, under their service; typing sends no requests.
+- [x] First start: the music and book genres and the comic publishers under their Discover switches (Dos, 2026-12-25).
+- [x] Discover rows say why they are empty (Dos, 2026-12-24): a list without entries, and a web page (ListenBrainz's
+  browser check) instead of data, show a line instead of an empty row.
 
 ## Phase 6: Release
 - Device testing, Harbour validator, decide Jolla Store vs OpenRepos/Chum; licence: GPLv3 or later (Dos, 2026-12-06; LICENSE, spec, README)
+
+## Services nzb360 has (Dos, 2026-12-24: "do the popular services")
+- [x] Jackett (2026-12-24): indexers with their last error, test one or all, search across all and send to a
+  downloader (the search page shared with Prowlarr); the admin password for its web interface's API.
+- [x] Newznab / Torznab indexer (2026-12-24, Dos: "and newznab"): one indexer (its own API, or a feed of Prowlarr or
+  Jackett) searched with its categories, send to a downloader; no requests from the overview (API limits).
+- [x] Tracearr (2026-12-24): now playing (stop a stream), history, most watched; the Tautulli page.
+- Not built: µTorrent (hardly used), Readarr (retired), SickBeard/SickRage (dead), Trakt (outside service, not
+  approved), Docker hosts; custom headers per service (on request).
+
+## Comics (Dos, 2026-12-25: "Add both")
+- [x] Mylar3 (2026-12-25; Dos runs it on his NAS): library, a comic's issues (want and search, skip), pause / resume,
+  refresh, delete (with or without files), wanted (search all), this week, history, add (Mylar3's own ComicVine
+  search). Covers through Mylar3 (getArt), not ComicVine.
+- [x] Discover → Comics (2026-12-25, ComicVine approved by Dos that day): new this week, new series (issue #1, last
+  4 weeks), a row per publisher the user picks (Settings, first start, the tab; Dos: "do publisher instead": ComicVine
+  has no upcoming issues, ratings or popularity), series details, search, add to Mylar3; "Recently downloaded" from Mylar3's history. Off by
+  default, the user's own ComicVine key (stored encrypted, in the backup).
+- [ ] Kapowarr: the newer comic manager in the *arr style (a closer fit to the *arr pages); a smaller project.
 
 ## Later (on request only)
 - [x] Prowlarr (2026-12-14, Dos asked 2026-12-12): indexers with status (failing until …, disabled), enable/disable,

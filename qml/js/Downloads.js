@@ -116,3 +116,50 @@ function resumeAll(api, svc, ids, v5, cb) {
     else if (ids.length) Torrent.start(api, svc, v5, ids, cb)
     else cb(true, 200, null, "")
 }
+
+// --- All downloaders at once (the cover's pause/resume action)
+
+// The state over every downloader: cb({sid: {ok, paused, ids}}, pausedOnly). pausedOnly: something is paused and
+// nothing is running (then the action resumes; otherwise it pauses). Usenet: paused is the downloader's own
+// pause, which also holds what is added later; torrents: all unfinished ones stopped.
+function overview(api, list, cb) {
+    var info = {}, left = list.length
+    if (!left) return cb(info, false)
+    list.forEach(function(s) {
+        load(api, s, function(ok, d) {
+            info[s.id] = ok ? { ok: true, paused: !!d.paused, ids: d.items.map(function(it) { return it.id }) }
+                            : { ok: false, paused: false, ids: [] }
+            if (--left > 0) return
+            var anyPaused = false, anyRunning = false
+            list.forEach(function(x) {
+                var i = info[x.id]
+                if (!i.ok) return
+                if (i.paused) anyPaused = true
+                else if (i.ids.length) anyRunning = true
+            })
+            cb(info, anyPaused && !anyRunning)
+        })
+    })
+}
+
+// Pause or resume everything (torrent clients: their unfinished torrents), with the state from overview().
+// cb(failed: [error texts]) once every downloader answered.
+function setAll(api, list, info, pausing, cb) {
+    var todo = list.filter(function(s) { return info[s.id] && info[s.id].ok })
+    var left = todo.length, failed = []
+    if (!left) return cb(failed)
+    function one(s, v5) {
+        ;(pausing ? pauseAll : resumeAll)(api, s, info[s.id].ids, v5, function(ok, st, d, err) {
+            if (!ok) failed.push(s.name + ": " + err)
+            if (--left === 0) cb(failed)
+        })
+    }
+    todo.forEach(function(s) {
+        // qBittorrent: "stop" (v5) or "pause" (v4) by its WebAPI version; when that can't be read, v5 (as the
+        // Downloads page does). The other torrent clients know their wording without asking.
+        if (s.type === "qbittorrent" && info[s.id].ids.length)
+            Qbit.webapiVersion(api, s, function(ok, st, d) { one(s, ok ? Qbit.isV5(d) : true) })
+        else if (Torrent.isTorrent(s.type)) Torrent.wording(api, s, function(v5) { one(s, v5) })
+        else one(s, true)
+    })
+}

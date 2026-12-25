@@ -1,8 +1,11 @@
 import QtQuick 2.0
 import Sailfish.Silica 1.0
+import "../js/Comics.js" as Comics
+import "../js/Music.js" as Music
+import "../js/Books.js" as Books
 
 // First start: what Soarr talks to, and whether Discover may use TMDB (movies, series), ListenBrainz (music) and
-// Open Library (books); and where the services' web interfaces open. Asked once; all off unless switched on;
+// Open Library (books) and ComicVine (comics, with the user's own key); and where the services' web interfaces open. Asked once; all off unless switched on;
 // changeable later in Settings.
 Dialog {
     id: dialog
@@ -10,6 +13,10 @@ Dialog {
     property alias online: onlineSwitch.checked
     property alias music: musicSwitch.checked
     property alias books: booksSwitch.checked
+    property alias comics: comicsSwitch.checked
+    property var publishers: Comics.parsePublishers(Services.setting("comicPublishers", "[]"))
+    property var musicGenres: Music.parseGenres(Services.setting("musicGenres", "[]"))
+    property var bookGenres: Books.parseGenres(Services.setting("bookGenres", "[]"))
     property alias webUiInApp: webUiSwitch.checked
     property alias webUiLogins: webUiLoginsSwitch.checked
 
@@ -19,6 +26,10 @@ Dialog {
         onlineSwitch.checked = Services.onlineDiscover
         musicSwitch.checked = Services.onlineMusic
         booksSwitch.checked = Services.onlineBooks
+        comicsSwitch.checked = Services.onlineComics
+        publishers = Comics.parsePublishers(Services.setting("comicPublishers", "[]"))
+        musicGenres = Music.parseGenres(Services.setting("musicGenres", "[]"))
+        bookGenres = Books.parseGenres(Services.setting("bookGenres", "[]"))
         webUiSwitch.checked = Services.setting("webUiIn", "browser") === "app"
         webUiLoginsSwitch.checked = String(Services.setting("webUiLogins", false)) === "true"
     }
@@ -28,6 +39,7 @@ Dialog {
         Services.onlineDiscover = online
         Services.onlineMusic = music
         Services.onlineBooks = books
+        Services.onlineComics = comics
         Services.setSetting("webUiIn", webUiInApp ? "app" : "browser")
         Services.setSetting("webUiLogins", webUiInApp && webUiLogins)
         Services.setupDone = true
@@ -83,11 +95,49 @@ Dialog {
                 description: qsTr("Artists and albums from ListenBrainz (listenbrainz.org, no account needed), "
                                   + "added through your Lidarr.")
             }
+            ValueButton {
+                visible: musicSwitch.checked
+                label: qsTr("Music genres")
+                value: dialog.musicGenres.length ? dialog.musicGenres.map(Music.genreLabel).join(", ") : qsTr("none")
+                onClicked: {
+                    var p = pageStack.push(Qt.resolvedUrl("arr/MusicGenresPage.qml"), { picked: dialog.musicGenres })
+                    p.changed.connect(function(list) { dialog.musicGenres = list })
+                }
+            }
             TextSwitch {
                 id: booksSwitch
                 text: qsTr("Discover books online (Open Library)")
                 description: qsTr("Books and their covers from Open Library (openlibrary.org, no account needed), "
                                   + "added through your Chaptarr as ebook or audiobook.")
+            }
+            ValueButton {
+                visible: booksSwitch.checked
+                label: qsTr("Book genres")
+                value: dialog.bookGenres.length ? dialog.bookGenres.map(Books.genreLabel).join(", ") : qsTr("none")
+                onClicked: {
+                    var p = pageStack.push(Qt.resolvedUrl("arr/MusicGenresPage.qml"), {
+                        picked: dialog.bookGenres, genreList: Books.genres(), settingKey: "bookGenres",
+                        hint: qsTr("Each genre you pick adds a row of popular books to Discover → Books.") })
+                    p.changed.connect(function(list) { dialog.bookGenres = list })
+                }
+            }
+            TextSwitch {
+                id: comicsSwitch
+                text: qsTr("Discover comics online (ComicVine)")
+                description: qsTr("New comics and series from ComicVine (comicvine.gamespot.com) with your own free "
+                                  + "API key (enter it in Settings), added through your Mylar3.")
+            }
+            ValueButton {
+                visible: comicsSwitch.checked
+                label: qsTr("Comic publishers")
+                value: dialog.publishers.length ? dialog.publishers.map(Comics.publisherLabel).join(", ") : qsTr("none")
+                onClicked: {
+                    var p = pageStack.push(Qt.resolvedUrl("arr/MusicGenresPage.qml"), {
+                        picked: dialog.publishers, genreList: Comics.publishers(), settingKey: "comicPublishers",
+                        title: qsTr("Publishers"),
+                        hint: qsTr("Each publisher you pick adds a row of its new comics to Discover → Comics.") })
+                    p.changed.connect(function(list) { dialog.publishers = list })
+                }
             }
             SectionHeader { text: qsTr("Web interfaces") }
             TextSwitch {
@@ -119,8 +169,8 @@ Dialog {
                 wrapMode: Text.Wrap
                 font.pixelSize: Theme.fontSizeSmall
                 color: Theme.secondaryHighlightColor
-                text: qsTr("Next: your server. Its address once, then tick what runs on it (Sonarr, Radarr, Lidarr, Whisparr, Chaptarr, "
-                           + "NZBGet, SABnzbd, qBittorrent, Transmission, Deluge, rTorrent, Prowlarr, Bazarr, Seerr, Tautulli, Proxmox, Unraid, and others to open such as Plex or Home Assistant); "
+                text: qsTr("Next: your server. Its address once, then tick what runs on it (Sonarr, Radarr, Lidarr, Whisparr, Chaptarr, Mylar3, "
+                           + "NZBGet, SABnzbd, qBittorrent, Transmission, Deluge, rTorrent, Prowlarr, Jackett, Bazarr, Seerr, Tautulli, Tracearr, Proxmox, Unraid, and others to open such as Plex or Home Assistant); "
                            + "after that each one's API key or login. "
                            + "Has it got an address for outside your home too (VPN, reverse proxy)? Tick that and enter it as well.")
             }

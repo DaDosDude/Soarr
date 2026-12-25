@@ -22,6 +22,10 @@ Dialog {
     readonly property bool usesApiKey: currentType.auth === "apikey"
     // Deluge: its web interface's password only, no username
     readonly property bool passwordOnly: currentType.auth === "password"
+    // Jackett: its API key, and the admin password of its web interface (only when one is set); Tracearr: the
+    // key goes as its Authorization header, so no basic auth
+    readonly property bool adminPassword: currentType.type === "jackett"
+    readonly property bool noBasicAuth: currentType.type === "tracearr"
     // Other services (Plex, Home Assistant, …): no key or login here, only where they open
     readonly property bool other: currentType.auth === "none"
     property string openIn: service.openIn === "app" ? "app" : "browser"
@@ -83,8 +87,8 @@ Dialog {
             name: nameField.text.trim() || currentType.label,
             url: fullUrl,
             apiKey: usesApiKey ? apiKeyField.text.trim() : "",
-            username: passwordOnly ? "" : userField.text,
-            password: passField.text,
+            username: passwordOnly || adminPassword || noBasicAuth ? "" : userField.text,
+            password: noBasicAuth ? "" : passField.text,
             insecure: insecureSwitch.checked,
             hidden: !shownSwitch.checked,
             outside: outsideField.text.trim(),
@@ -209,7 +213,7 @@ Dialog {
                 text: dialog.service.apiKey || ""
                 inputMethodHints: Qt.ImhNoPredictiveText | Qt.ImhNoAutoUppercase | Qt.ImhSensitiveData
                 EnterKey.iconSource: "image://theme/icon-m-enter-next"
-                EnterKey.onClicked: (dialog.passwordOnly ? passField : userField).focus = true
+                EnterKey.onClicked: (dialog.noBasicAuth ? apiKeyField : dialog.passwordOnly || dialog.adminPassword ? passField : userField).focus = true
             }
             Label {
                 x: Theme.horizontalPageMargin
@@ -276,7 +280,7 @@ Dialog {
             TextField {
                 id: userField
                 width: parent.width
-                visible: !dialog.other && !dialog.passwordOnly
+                visible: !dialog.other && !dialog.passwordOnly && !dialog.adminPassword && !dialog.noBasicAuth
                 label: dialog.usesApiKey ? qsTr("Basic auth user (optional, proxy)") : qsTr("Username")
                 placeholderText: label
                 text: dialog.service.username || ""
@@ -288,8 +292,9 @@ Dialog {
             TextField {
                 id: passField
                 width: parent.width
-                visible: !dialog.other
-                label: dialog.usesApiKey ? qsTr("Basic auth password (optional)")
+                visible: !dialog.other && !dialog.noBasicAuth
+                label: dialog.adminPassword ? qsTr("Admin password (only if one is set)")
+                     : dialog.usesApiKey ? qsTr("Basic auth password (optional)")
                      : dialog.passwordOnly ? qsTr("Password (of its web interface)") : qsTr("Password")
                 placeholderText: label
                 text: dialog.service.password || ""

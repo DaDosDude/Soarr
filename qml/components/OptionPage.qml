@@ -12,6 +12,11 @@ Page {
     property var labels: ({})
     property string current
     property bool serviceIcons: false        // keys are service types: their icon in front
+    // Optional, for a list with levels (categories and their subcategories): the row's own text (key -> text; else
+    // labels) and its level (key -> 1: indented, smaller, under the one above)
+    property var rowLabels: ({})
+    property var levels: ({})
+    property var descriptions: ({})          // optional: a smaller second line per row (key -> text)
     signal picked(string key)
 
     SilicaListView {
@@ -30,13 +35,32 @@ Page {
                 x: Theme.horizontalPageMargin
                 anchors.verticalCenter: parent.verticalCenter
             }
+            readonly property bool sub: page.levels[modelData] === 1
+            readonly property string description: page.descriptions[modelData] || ""
+            height: sub ? Theme.itemSizeExtraSmall : description ? Theme.itemSizeMedium : Theme.itemSizeSmall
             Label {
-                x: page.serviceIcons ? optIcon.x + optIcon.width + Theme.paddingMedium : Theme.horizontalPageMargin
+                id: optLabel
+                x: (page.serviceIcons ? optIcon.x + optIcon.width + Theme.paddingMedium : Theme.horizontalPageMargin)
+                   + (row.sub ? Theme.paddingLarge * 2 : 0)
                 width: parent.width - x - Theme.horizontalPageMargin
                 anchors.verticalCenter: parent.verticalCenter
-                text: page.labels[modelData] || modelData
+                anchors.verticalCenterOffset: row.description ? -optDesc.height / 2 : 0
+                text: page.rowLabels[modelData] || page.labels[modelData] || modelData
                 truncationMode: TruncationMode.Fade
-                color: row.selected || row.highlighted ? Theme.highlightColor : Theme.primaryColor
+                font.pixelSize: row.sub ? Theme.fontSizeSmall : Theme.fontSizeMedium
+                color: row.selected || row.highlighted ? Theme.highlightColor
+                     : row.sub ? Theme.secondaryColor : Theme.primaryColor
+            }
+            Label {
+                id: optDesc
+                visible: row.description.length > 0
+                x: optLabel.x
+                width: optLabel.width
+                anchors.top: optLabel.bottom
+                text: row.description
+                truncationMode: TruncationMode.Fade
+                font.pixelSize: Theme.fontSizeExtraSmall
+                color: row.selected || row.highlighted ? Theme.secondaryHighlightColor : Theme.secondaryColor
             }
             onClicked: {
                 page.current = modelData

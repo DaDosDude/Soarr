@@ -227,29 +227,52 @@ function command(api, svc, body, cb) {
     api.call(svc, "POST", base(svc) + "/command", body, cb)
 }
 
-// ---- manual import (Sonarr, Radarr, Whisparr): a download the *arr couldn't import by itself ----
-// Lidarr (tracks, releases) and Chaptarr (editions) match differently: their web interface does it.
-function canManualImport(svc) { return isSonarr(svc) || svc.type === "radarr" || isWhisparr3(svc) }
+// ---- manual import: a download the *arr couldn't import by itself ----
+// Sonarr (series, episodes), Radarr and Whisparr v3 (a movie), Lidarr (artist, album, release, tracks), Chaptarr
+// (author, book, edition). Whisparr v2 has no manual import of its own.
+function canManualImport(svc) {
+    return isSonarr(svc) || svc.type === "radarr" || isWhisparr3(svc) || isLidarr(svc) || isChaptarr(svc)
+}
 
-// The download's files as the *arr sees them: [{path, relativePath, size, series, seasonNumber, episodes, movie,
-// quality, languages, releaseGroup, downloadId, indexerFlags, releaseType, rejections: [{reason, type}]}]
+// The download's files as the *arr sees them: [{path, relativePath / name, size, quality, releaseGroup, downloadId,
+// indexerFlags, rejections: [{reason, type}], …}] with the match: series, seasonNumber, episodes (Sonarr);
+// movie (Radarr); artist, album, albumReleaseId, tracks (Lidarr); author, book, editionId, edition (Chaptarr)
 function manualImportList(api, svc, downloadId, cb) {
     api.call(svc, "GET", base(svc) + "/manualimport" + qs({ downloadId: downloadId, filterExistingFiles: true }), null,
              cb, LIBRARY_TIMEOUT)
 }
 
-// Has what it needs to be imported: a series and its episode(s), or a movie
+// Has what it needs to be imported
 function importMatched(svc, it) {
     if (!it) return false
     if (isSonarr(svc)) return !!(it.series && it.series.id) && (it.episodes || []).length > 0
+    if (isLidarr(svc)) return !!(it.artist && it.artist.id && it.album && it.album.id && it.albumReleaseId)
+                              && (it.tracks || []).length > 0
+    if (isChaptarr(svc)) return !!(it.author && it.author.id && it.book && it.book.id && it.editionId)
     return !!(it.movie && it.movie.id)
 }
 
-// "The Expanse · S01E02, S01E03" / "Dune (2021)"; "" when nothing is matched
+// Chaptarr: what the file is, from the book it was matched to or its extension ("ebook" | "audiobook" | "")
+var AUDIO_EXT = ["mp3", "m4b", "m4a", "aac", "flac", "ogg", "opus", "wma", "wav"]
+var EBOOK_EXT = ["epub", "mobi", "azw", "azw3", "pdf", "cbz", "cbr", "fb2", "djvu", "txt", "rtf", "docx"]
+function fileKind(it) {
+    if (it && it.edition && it.edition.isEbook !== undefined) return it.edition.isEbook ? "ebook" : "audiobook"
+    var ext = String((it && it.path) || "").split(".").pop().toLowerCase()
+    return AUDIO_EXT.indexOf(ext) >= 0 ? "audiobook" : EBOOK_EXT.indexOf(ext) >= 0 ? "ebook" : ""
+}
+
+// "The Expanse · S01E02, S01E03" / "Dune (2021)" / "Pendulum · Hold Your Colour · 1. Prelude" /
+// "Terry Pratchett · The Colour of Magic · Ebook"; "" when nothing is matched
 function matchText(svc, it) {
     if (!importMatched(svc, it)) return ""
     if (isSonarr(svc))
         return it.series.title + " · " + it.episodes.map(function(e) { return episodeCode(e.seasonNumber, e.episodeNumber) }).join(", ")
+    if (isLidarr(svc))
+        return [it.artist.artistName, it.album.title,
+                it.tracks.map(function(t) { return (t.trackNumber ? t.trackNumber + ". " : "") + (t.title || "") }).join(", ")]
+                .filter(function(x) { return !!x }).join(" · ")
+    if (isChaptarr(svc))
+        return [it.author.authorName, it.book.title, mediaTypeLabel(fileKind(it))].filter(function(x) { return !!x }).join(" · ")
     return it.movie.title + (it.movie.year ? " (" + it.movie.year + ")" : "")
 }
 
@@ -259,13 +282,27 @@ function rejectionText(it) {
 
 // One file for the ManualImport command, with the match the user chose (quality, languages as the *arr detected)
 function manualImportFile(svc, it) {
-    var f = { path: it.path, quality: it.quality, languages: it.languages || [], releaseGroup: it.releaseGroup || "",
+    var f = { path: it.path, quality: it.quality, releaseGroup: it.releaseGroup || "",
               downloadId: it.downloadId || "", indexerFlags: it.indexerFlags || 0 }
     if (isSonarr(svc)) {
+        f.languages = it.languages || []
         f.seriesId = it.series.id
         f.episodeIds = it.episodes.map(function(e) { return e.id })
         if (it.releaseType) f.releaseType = it.releaseType
+    } else if (isLidarr(svc)) {
+        f.artistId = it.artist.id
+        f.albumId = it.album.id
+        f.albumReleaseId = it.albumReleaseId
+        f.trackIds = it.tracks.map(function(t) { return t.id })
+        f.disableReleaseSwitching = !!it.disableReleaseSwitching
+    } else if (isChaptarr(svc)) {
+        f.authorId = it.author.id
+        f.bookId = it.book.id
+        f.editionId = it.editionId
+        if (it.edition && it.edition.foreignEditionId) f.foreignEditionId = it.edition.foreignEditionId
+        f.disableReleaseSwitching = !!it.disableReleaseSwitching
     } else {
+        f.languages = it.languages || []
         f.movieId = it.movie.id
     }
     return f
@@ -275,6 +312,38 @@ function manualImportFile(svc, it) {
 function manualImport(api, svc, items, cb) {
     command(api, svc, { name: "ManualImport", importMode: "auto",
                         files: items.map(function(it) { return manualImportFile(svc, it) }) }, cb)
+}
+
+// Lidarr: the release files go to when an album is picked by hand: the one the file was matched to when it is
+// still that album, else the album's monitored release (the one the album's tracks belong to)
+function importRelease(album, it) {
+    var rel = (album && album.releases) || []
+    if (it && it.album && it.album.id === album.id && it.albumReleaseId) return it.albumReleaseId
+    var m = rel.filter(function(r) { return r.monitored })[0] || rel[0]
+    return m ? m.id : 0
+}
+
+// Lidarr: the tracks of one release of an album (an album's own track list is that of its monitored release)
+function loadReleaseTracks(api, svc, releaseId, cb) {
+    api.call(svc, "GET", base(svc) + "/track" + qs({ albumReleaseId: releaseId }), null, function(ok, st, d, err) {
+        if (ok && !Array.isArray(d)) return cb(false, st, null, qsTr("Unexpected answer (is this address the service's own?)"))
+        if (ok) d.sort(function(a, b) {
+            return (a.mediumNumber || 0) - (b.mediumNumber || 0) || (a.absoluteTrackNumber || 0) - (b.absoluteTrackNumber || 0)
+        })
+        cb(ok, st, d, err)
+    }, LIBRARY_TIMEOUT)
+}
+
+// Chaptarr: a book's editions; for an import by hand the monitored one of the file's kind, else the first of it
+function loadEditions(api, svc, bookId, cb) {
+    api.call(svc, "GET", base(svc) + "/edition" + qs({ bookId: bookId }), null, function(ok, st, d, err) {
+        if (ok && !Array.isArray(d)) return cb(false, st, null, qsTr("Unexpected answer (is this address the service's own?)"))
+        cb(ok, st, d, err)
+    })
+}
+function importEdition(editions, kind) {
+    var fit = (editions || []).filter(function(e) { return !kind || (kind === "ebook") === !!e.isEbook })
+    return fit.filter(function(e) { return e.monitored })[0] || fit[0] || null
 }
 
 function searchItem(api, svc, id, cb) {

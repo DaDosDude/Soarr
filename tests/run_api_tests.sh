@@ -181,7 +181,7 @@ MOCK=$!
 sleep 1
 
 # Qt built with journald logs there when stderr is not a tty: force stderr.
-SOARR_TMDB_URL=http://127.0.0.1:8765/tmdb3 SOARR_LB_URL=http://127.0.0.1:8765/lb SOARR_OL_URL=http://127.0.0.1:8765/ol SOARR_OL_COVERS=http://127.0.0.1:8765/olc SOARR_MDNS_TARGET=127.0.0.1:5354 QT_FORCE_STDERR_LOGGING=1 QT_LOGGING_TO_CONSOLE=1 QT_QPA_PLATFORM=minimal timeout 30 ./rt > out.txt 2>&1 || true
+SOARR_TMDB_URL=http://127.0.0.1:8765/tmdb3 SOARR_LB_URL=http://127.0.0.1:8765/lb SOARR_OL_URL=http://127.0.0.1:8765/ol SOARR_OL_COVERS=http://127.0.0.1:8765/olc SOARR_CV_URL=http://127.0.0.1:8765/cv SOARR_MDNS_TARGET=127.0.0.1:5354 QT_FORCE_STDERR_LOGGING=1 QT_LOGGING_TO_CONSOLE=1 QT_QPA_PLATFORM=minimal timeout 60 ./rt > out.txt 2>&1 || true
 grep -E "RESULT|IMG" out.txt | sed 's/^qml: //'
 
 # Expected outcome per test name (true = should succeed)
@@ -197,8 +197,8 @@ for exp in "secret-roundtrip true" "secret-keyfile true" "secret-legacy true" "s
            "arr queue-radarr true" "arr wanted-sonarr true" "arr wanted-radarr true" "arr history true" \
            "arr add-sonarr true" "arr delete-radarr true" "arr lookup-encoding true" "arr sort-filter true" \
            "arr payload-v3 true" "arr poster true" "arr badge true" "arr release-filter true" "arr release-limit true" "arr recent-imports true" "arr calendar true" "discover tmdb true" "discover lookup true" "discover details true" "arr edit-payload true" "arr save-item true" "dl nzbget-logic true" "dl nzbget-rpc true" "dl nzbget-append true" "dl sab true" "web url true" "dl qbit-logic true" "dl qbit-upload true" "dl qbit-v4-names true" "format true" \
-           "arr size-slider true" "music discover true" "logic edit server true" "logic default port true" "nzbget refused true" \
-           "nzbget delete in post-processing true" "lidarr true" "whisparr v2 true" "whisparr v3 true" "chaptarr true" "books true" "other services true" "server info true" "prowlarr true" "bazarr true" "add by link true" "recently downloaded true" "web pages true" "transmission true" "deluge true" "rtorrent true" "seerr true" "tautulli true" "proxmox true" "unraid true" "away hint true" "since you last looked true" "manual import true" "blocklist true" "download details true" "several at once true" "several at once chaptarr true" "unreachable errors true" "no key in errors true" "logic server true" "network change true" "redirects true" "odd answers true"; do
+           "arr size-slider true" "music discover true" "pause all true" "logic edit server true" "logic default port true" "nzbget refused true" \
+           "nzbget delete in post-processing true" "lidarr true" "whisparr v2 true" "whisparr v3 true" "chaptarr true" "books true" "other services true" "server info true" "prowlarr true" "bazarr true" "add by link true" "recently downloaded true" "web pages true" "transmission true" "deluge true" "rtorrent true" "seerr true" "tautulli true" "jackett true" "newznab true" "search indexers true" "indexer categories true" "search one indexer true" "tracearr true" "mylar3 true" "comicvine true" "proxmox true" "unraid true" "away hint true" "since you last looked true" "manual import true" "manual import music books true" "blocklist true" "download details true" "several at once true" "several at once chaptarr true" "unreachable errors true" "no key in errors true" "logic server true" "network change true" "redirects true" "odd answers true"; do
     name=${exp% *}; want=${exp##* }
     got=$(grep -E "RESULT $name (true|false)" out.txt | head -1 | sed -E "s/.*RESULT $name (true|false).*/\1/")
     if [ "$got" = "$want" ]; then echo "PASS $name"; else echo "FAIL $name (want $want, got ${got:-nothing})"; FAIL=1; fi

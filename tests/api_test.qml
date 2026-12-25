@@ -16,6 +16,12 @@ import "../qml/js/Torrent.js" as Torrent
 import "../qml/js/Summary.js" as Summary
 import "../qml/js/Seerr.js" as Seerr
 import "../qml/js/Tautulli.js" as Tautulli
+import "../qml/js/Tracearr.js" as Tracearr
+import "../qml/js/Jackett.js" as Jackett
+import "../qml/js/Newznab.js" as Newznab
+import "../qml/js/Indexers.js" as Indexers
+import "../qml/js/Mylar.js" as Mylar
+import "../qml/js/Comics.js" as Comics
 import "../qml/js/Proxmox.js" as Proxmox
 import "../qml/js/Unraid.js" as Unraid
 import "../qml/js/Transmission.js" as Transmission
@@ -503,6 +509,9 @@ Item {
         Services.onlineMusic = true
         Api.call({type: "listenbrainz"}, "POST", "/x", {}, function(okP, stP, dP, errP) {
           out.push("post=" + !okP)
+          // A web page (ListenBrainz's browser check) instead of data: an error that says so, not an empty row
+          Api.call({type: "listenbrainz"}, "GET", "/__browser_check", null, function(okB, stB, dB, errB) {
+          out.push("check=" + (!okB && stB === 200 && errB.indexOf("web page") >= 0))
           Music.items(Api, "trending", 1, lib, function(ok1, i1, m1) {
             out.push("trend=" + i1.map(function(x) { return x.title + (x.inLibrary ? "*" : "") }).join(",") + ":" + m1)
             Music.items(Api, "albums", 1, lib, function(ok2, i2) {
@@ -518,7 +527,7 @@ Item {
                       out.push("rows=" + Music.rows(["jazz"], true).join(",") + " label=" + Music.rowLabel("genre:jazz"))
                       Services.onlineMusic = false
                       var got = out.join(" | ")
-                      f(got.indexOf("off=true | post=true") === 0
+                      f(got.indexOf("off=true | post=true | check=true") === 0
                         && got.indexOf("trend=Radiohead*,Portishead:false") >= 0
                         && got.indexOf("albums=Portishead/Dummy/8f6bd1e4") >= 0
                         && got.indexOf("similar=Nirvana,Portishead") >= 0
@@ -531,6 +540,7 @@ Item {
                 })
               })
             })
+          })
           })
         })
       })
@@ -623,6 +633,262 @@ Item {
         }])
     })
 
+    // Jackett: key in the query for searches, its admin password's session cookie for the rest (a login on the
+    // first refusal); Logic.test checks both
+    run("jackett", function(f) {
+      var jk = {id: "JK", name: "Jackett", type: "jackett", url: base + "/jk", apiKey: "k1", password: "jpw"}
+      // Another address (localhost): its own cookies, so not the session of the right password
+      var bad = {id: "JK2", name: "Jackett", type: "jackett", url: "http://localhost:8765/jk", apiKey: "k1", password: "nope"}
+      var out = []
+      seq([
+        function(next) { Logic.test(Api, jk, function(ok, msg) { out.push("test=" + ok + ":" + msg); next() }) },
+        function(next) { Jackett.indexers(Api, jk, function(ok, st, l) {
+            out.push("idx=" + l.map(function(x) { return x.name + "/" + Jackett.indexerLine(x) }).join(",")); next() }) },
+        function(next) { Jackett.search(Api, jk, "debian", function(ok, st, r, err, failed) {
+            out.push("search=" + r.map(function(x) { return x.title + "/" + x.protocol + "/" + x.seeders + "/" + (x.magnetUrl ? "m" : x.downloadUrl ? "l" : "-") }).join(",")
+                     + " failed=" + failed.join(";") + " link=" + Prowlarr.linkFor("http://192.168.1.250:9117", r[0]).replace(/\?.*/, ""))
+            next() }) },
+        function(next) { Jackett.test(Api, jk, "linuxtracker", function(ok) { Jackett.test(Api, jk, "slow", function(ok2, st2, d2, err2) {
+            out.push("tests=" + ok + "/" + ok2); next() }) }) },
+        function(next) { Logic.summary(Api, jk, function(ok, text) { out.push("sum=" + text); next() }) },
+        function(next) { Jackett.search(Api, {id: "JK4", type: "jackett", url: base + "/jk", apiKey: "wrong"}, "x", function(ok, st, r, err) {
+            out.push("searchkey=" + ok + ":" + err); next() }) },
+        function(next) { Logic.test(Api, bad, function(ok, msg) { out.push("badpw=" + ok + ":" + msg); next() }) },
+        function(next) { Logic.test(Api, {id: "JK3", type: "jackett", url: base + "/jk", apiKey: "wrong", password: "jpw"}, function(ok, msg) {
+            out.push("badkey=" + ok + ":" + msg); next() }) },
+        function() {
+          var got = out.join(" | ")
+          f(got === "test=true:Jackett v0.25.257 | idx=LinuxTracker/Public,SlowTracker/Request timed out"
+            + " | search=Debian 12 amd64 DVD/torrent/40/l,Ubuntu 24.04 desktop/torrent/1/m failed=SlowTracker: Request timed out"
+            + " link=http://192.168.1.250:9117/dl/linuxtracker/ | tests=true/false | sum=2 indexers · 1 with errors"
+            + " | searchkey=false:Wrong API key (see the top of Jackett's page) | badpw=false:Jackett login failed (check the admin password) | badkey=false:Wrong API key (see the top of Jackett's page)", got)
+        }])
+    })
+
+    // One Newznab / Torznab feed: XML read by ApiClient (items, attributes, caps; <error> answers as errors)
+    run("newznab", function(f) {
+      var nz = {id: "NZ", name: "NZBgeek", type: "newznab", url: base + "/nz", apiKey: "k1"}
+      var out = []
+      seq([
+        function(next) { Logic.test(Api, nz, function(ok, msg) { out.push("test=" + ok + ":" + msg); next() }) },
+        function(next) { Newznab.caps(Api, nz, function(ok, st, c) {
+            var o = Newznab.categoryOptions(c)
+            out.push("cats=" + o.keys.map(function(k) { return k + ":" + o.labels[k] }).join(",")); next() }) },
+        function(next) { Newznab.search(Api, nz, "debian", "7000", function(ok, st, r) {
+            out.push("search=" + r.map(function(x) { return [x.title, x.indexer, x.protocol, x.size, x.grabs, x.seeders,
+                                                             x.magnetUrl ? "m" : "", Math.round(x.ageHours) > 0].join("/") }).join(","))
+            out.push("send=" + Prowlarr.sameHost(r[0].downloadUrl, nz.url) + "/" + Prowlarr.sameHost(r[1].downloadUrl, nz.url))
+            next() }) },
+        function(next) { Newznab.search(Api, nz, "limit", "", function(ok, st, r, err) { out.push("limit=" + ok + ":" + err); next() }) },
+        function(next) { Newznab.search(Api, nz, "html", "", function(ok, st, r, err) { out.push("html=" + ok); next() }) },
+        function(next) { Logic.test(Api, {id: "NZ2", type: "newznab", url: base + "/nz", apiKey: "bad"}, function(ok, msg) {
+            out.push("badkey=" + ok + ":" + msg); next() }) },
+        function(next) { Logic.summary(Api, nz, function(ok, text) { out.push("sum=" + text); next() }) },
+        function(next) { Api.call(nz, "GET", "/__log", null, function() { next() }) },
+        function() {
+          var got = out.join(" | ")
+          f(got === "test=true:Indexer · Prowlarr | cats=:All categories,2000:Movies,7000:Books"
+            + " | search=Debian.Handbook.2024.EPUB/NZBgeek/usenet/4797060/22///true,Matrix Generation (2024) 1080p WEBRip x264 -YTS/YTS/torrent/948174848//9/m/true"
+            + " | send=true/false | limit=false:Request limit reached | html=false"
+            + " | badkey=false:Incorrect user credentials | sum=Tap to search", got)
+        }])
+    })
+
+    // Search indexers (overview): Prowlarr, Jackett and a Newznab indexer at once, with a category; merged newest
+    // first, the same release once
+    run("search indexers", function(f) {
+      var pr = {id: "SP", name: "Prowlarr", type: "prowlarr", url: base + "/pr", apiKey: "k1"}
+      var jk = {id: "SJ", name: "Jackett", type: "jackett", url: base + "/jk", apiKey: "k1", password: "jpw"}
+      var nz = {id: "SN", name: "NZBgeek", type: "newznab", url: base + "/nz", apiKey: "k1"}
+      var son = {id: "SS", type: "sonarr", url: base, apiKey: "k1"}
+      var all = [son, pr, jk, nz], out = [], found = []
+      out.push("all=" + Indexers.all(all).map(function(x) { return x.id }).join(","))
+      var left = 3
+      Indexers.all(all).forEach(function(svc) {
+        Indexers.searchOne(Api, svc, "debian", "2000", function(ok, rs, err, fails) {
+          found = found.concat(rs)
+          if (--left > 0) return
+          var merged = Indexers.byAge(Indexers.dedupe(found.concat(found.slice(0, 1))))
+          out.push("merged=" + merged.length + "/" + (found.length + 1) + " first=" + merged[0].sid + " last=" + merged[merged.length - 1].sid)
+          out.push("links=" + Indexers.linkFor(nz, base, merged.filter(function(r) { return r.sid === "SN" && r.protocol === "torrent" })[0]).substring(0, 7)
+                   + "," + Indexers.linkFor(pr, "http://10.0.0.5:9696", merged.filter(function(r) { return r.sid === "SP" && r.protocol === "usenet" })[0]).replace(/\?.*/, ""))
+          Api.call(son, "GET", "/__log", null, function(ok2, st2, log) {
+            var q = function(prefix) { return log.filter(function(e) { return e.path.indexOf(prefix) === 0 && /debian|Query=debian|query=debian/i.test(e.query || "") }).map(function(e) { return e.query }).join(" ") }
+            out.push("cat=" + (q("/pr/").indexOf("categories=2000") >= 0) + "/" + (q("/jk/").indexOf("Category%5B%5D=2000") >= 0) + "/" + (q("/nz/").indexOf("cat=2000") >= 0))
+            var got = out.join(" | ")
+            f(got === "all=SP,SJ,SN | merged=6/7 first=SP last=SN | links=magnet:,http://10.0.0.5:9696/1/download | cat=true/true/true", got)
+          })
+        })
+      })
+    })
+
+    // The categories the indexers report: standard ones once and in order, an indexer's own with its name
+    // (OldTracker is disabled: left out); nothing answered: the main standard ones
+    run("indexer categories", function(f) {
+      var pr = {id: "CP", name: "Prowlarr", type: "prowlarr", url: base + "/pr", apiKey: "k1"}
+      var nz = {id: "CN", name: "NZBgeek", type: "newznab", url: base + "/nz", apiKey: "k1"}
+      var jk = {id: "CJ", name: "Jackett", type: "jackett", url: base + "/jk", apiKey: "k1"}
+      Indexers.loadCategories(Api, [pr, nz, jk], function(o) {
+        Indexers.loadCategories(Api, [{id: "CX", name: "Gone", type: "newznab", url: "http://127.0.0.1:1", apiKey: "k1"}], function(o2) {
+          var got = o.keys.map(function(k) { return k + "=" + o.labels[k] }).join(",") + " | none=" + o2.keys.length
+                    + " | rows=" + ["2000", "2040", "7020", "100045"].map(function(k) { return o.rowLabels[k] + ":" + (o.levels[k] || 0) }).join(",")
+                    + " | owners=" + Object.keys(o.owners).sort().map(function(k) { return k + ":" + o.owners[k] }).join(",")
+          f(got === "=All categories,2000=Movies,2040=Movies/HD,100045=Movies/x264/720p · 1337x,5000=TV,7000=Books,7020=Books/EBook,101035=Console/Switch · NZBgeek | none=8 | rows=Movies:0,HD:1,EBook:1,x264/720p · 1337x:1 | owners=100045:CP,101035:CP", got)
+        })
+      })
+    })
+
+    // "Search in": all, each of Prowlarr's enabled indexers on its own (OldTracker is off), Jackett, a Newznab indexer;
+    // one indexer: only its categories (no name after them) and only it searched (indexerIds)
+    run("search one indexer", function(f) {
+      var pr = {id: "TP", name: "Prowlarr", type: "prowlarr", url: base + "/pr", apiKey: "k1"}
+      var nz = {id: "TN", name: "NZBgeek direct", type: "newznab", url: base + "/nz", apiKey: "k1"}
+      var jk = {id: "TJ", name: "Jackett", type: "jackett", url: base + "/jk", apiKey: "k1"}
+      var out = []
+      Indexers.targets(Api, [pr, jk, nz], function(list) {
+        out.push("targets=" + list.map(function(t) { return t.key + "/" + t.label + (t.detail ? "/" + t.detail : "") }).join(","))
+        var geek = list.filter(function(t) { return t.key === "TP:1" })[0]
+        Indexers.loadCategories(Api, [pr], function(o) {
+          out.push("cats=" + o.keys.map(function(k) { return k + "=" + o.labels[k] }).join(",") + " owners=" + Object.keys(o.owners).length)
+          Indexers.loadCategories(Api, [pr, jk, nz], function(o2) {
+            out.push("direct=" + o2.keys.join(","))
+            Indexers.searchOne(Api, pr, "onlyone", "2040", function(ok, rs) {
+              Api.call({type: "sonarr", url: base, apiKey: "k1"}, "GET", "/__log", null, function(ok2, st2, log) {
+                var q = log.filter(function(e) { return e.path === "/pr/api/v1/search" && (e.query || "").indexOf("onlyone") >= 0 }).map(function(e) { return e.query })[0] || ""
+                out.push("q=" + (q.indexOf("indexerIds=1") >= 0) + "/" + (q.indexOf("categories=2040") >= 0) + " sid=" + (rs[0] && rs[0].sid))
+                var got = out.join(" | ")
+                f(got === "targets=all/All indexers,TP:2/1337x/via Prowlarr,TP:1/NZBgeek/via Prowlarr,TJ/Jackett/Jackett, all its trackers,TN/NZBgeek direct/Newznab, added directly"
+                  + " | cats==All categories,2000=Movies,2040=Movies/HD,101035=Console/Switch owners=0"
+                  + " | direct=,2000,2040,7000,7020 | q=true/true sid=TP", got)
+              })
+            }, 1)
+          }, {key: "TN", sid: "TN"})
+        }, geek)
+      })
+    })
+
+    // Mylar3: Headphones' API (/api?apikey&cmd); {success: false, error} and its HTML error page as errors; actions "OK"
+    run("mylar3", function(f) {
+      var my = {id: "MY", name: "Mylar3", type: "mylar3", url: base + "/my", apiKey: "k1"}
+      var out = []
+      seq([
+        function(next) { Logic.test(Api, my, function(ok, msg) { out.push("test=" + ok + ":" + msg); next() }) },
+        function(next) { Logic.test(Api, {id: "MY2", type: "mylar3", url: base + "/my", apiKey: "bad"}, function(ok, msg) { out.push("bad=" + ok + ":" + msg); next() }) },
+        function(next) { Logic.summary(Api, my, function(ok, text) { out.push("sum=" + text); next() }) },
+        function(next) { Mylar.library(Api, my, function(ok, st, l) { out.push("lib=" + l.map(function(c) { return c.name + "/" + Mylar.comicLine(c) }).join(",")); next() }) },
+        function(next) { Mylar.comic(Api, my, "160511", function(ok, st, d) {
+            out.push("comic=" + d.comic.name + ":" + d.issues.map(function(i) { return Mylar.issueNo(i.number) + "/" + i.status }).join(",")); next() }) },
+        function(next) { Mylar.wanted(Api, my, function(ok, st, w) { Mylar.upcoming(Api, my, function(ok2, st2, u) { Mylar.history(Api, my, function(ok3, st3, h) {
+            out.push("lists=" + w.length + "/" + u.length + "/" + h.length + ":" + h[0].Provider); next() }) }) }) },
+        function(next) { Mylar.find(Api, my, "saga", function(ok, st, r) { Mylar.find(Api, my, "nokey", function(ok2, st2, r2, err2) {
+            out.push("find=" + r.map(function(x) { return x.name }).join(",") + " nokey=" + ok2 + ":" + err2); next() }) }) },
+        function(next) { Mylar.add(Api, my, "83140", function(ok) { Mylar.want(Api, my, "1190001", function(ok2, st2, d2) {
+            Mylar.comic(Api, my, "160511", function(ok3, st3, c3) {
+              out.push("actions=" + ok + "/" + ok2 + ":" + d2 + ":" + c3.issues[1].status); next() }) }) }) },
+        function(next) { Mylar.pause(Api, my, "160511", function(ok) { Mylar.library(Api, my, function(ok2, st2, l) {
+            Mylar.remove(Api, my, "49901", true, function(ok3) { Mylar.library(Api, my, function(ok4, st4, l4) {
+              out.push("pause=" + ok + ":" + l[0].status + " del=" + ok3 + ":" + l4.length); next() }) }) }) }) },
+        function(next) { Mylar.refresh(Api, my, "160511", function(ok, st, d, err) {
+            Api.call(my, "GET", "?cmd=refreshComic&id=1", null, function(ok2, st2, d2, err2) {
+              out.push("refresh=" + ok + ":" + d + " raw=" + ok2 + ":" + err2); next() }) }) },
+        function(next) { out.push("cover=" + Mylar.cover("http://h:8090/", my, "160511")); next() },
+        // From #25 on: #25 wanted, #24 (before it) back to skipped; one search after
+        function(next) { Mylar.comic(Api, my, "160511", function(ok0, st0, c0) {
+            Mylar.wantMany(Api, my, "160511", c0.issues, 25, function(ok, count, err) {
+              out.push("from25=" + ok + ":" + count)
+            }, function(ok2) {
+              Mylar.comic(Api, my, "160511", function(ok3, st3, c3) {
+                out.push("after=" + c3.issues.map(function(i) { return i.number + "/" + i.status }).join(",")
+                         + " none=" + Mylar.issueValue("1.MU") + "/" + Mylar.issueValue(""))
+                next() }) }) }) },
+        function(next) { Api.call({type: "sonarr", url: base, apiKey: "k1"}, "GET", "/__log", null, function(ok, st, log) {
+            var del = log.filter(function(e) { return e.path === "/my/api" && (e.query || "").indexOf("cmd=delComic") >= 0 })[0]
+            out.push("delq=" + (del && del.query.indexOf("directory=true") >= 0)); next() }) },
+        function() {
+          var got = out.join(" | ")
+          f(got === "test=true:Mylar3 0dcf7c2 | bad=false:Incorrect API key | sum=2 comics · 1 wanted"
+            + " | lib=Absolute Wonder Woman/2024 · DC Comics · 27 issues,Saga/2012 · Image · 72 issues"
+            + " | comic=Absolute Wonder Woman:#27/Wanted,#26/Downloaded,#25/Skipped,#24/Skipped | lists=1/1/1:NZBgeek"
+            + " | find=Saga,Paper Girls nokey=false:Mylar3 couldn't do this (is its ComicVine API key set?)"
+            + " | actions=true/true:OK:Wanted | pause=true:Paused del=true:1"
+            + " | refresh=true:OK raw=false:Mylar3 ran into an error (see its log)"
+            + " | cover=http://h:8090/api?apikey=k1&cmd=getArt&id=160511 | from25=true:1"
+            + " | after=27/Wanted,26/Wanted,25/Wanted,24/Skipped none=1/-1 | delq=true", got)
+        }])
+    })
+
+    // ComicVine (Discover comics): only while switched on and with the user's key; rows one tile per series, marked
+    // against Mylar3's library; details as plain text; its errors (status_code) shown
+    run("comicvine", function(f) {
+      var out = []
+      Services.onlineComics = false
+      Services.setComicVineKey("")
+      seq([
+        function(next) { Comics.items(Api, "week", 1, [], function(ok, i, m, err) { out.push("off=" + ok + ":" + err); next() }) },
+        function(next) { Services.onlineComics = true; Comics.items(Api, "week", 1, [], function(ok, i, m, err) { out.push("nokey=" + ok + ":" + err); next() }) },
+        function(next) { Services.setComicVineKey("cvkey"); Comics.items(Api, "week", 1, [{id: "160511"}], function(ok, i, m) {
+            out.push("week=" + i.map(function(x) { return x.title + " " + x.subtitle + (x.inLibrary ? "*" : "") }).join(",") + ":" + m); next() }) },
+        function(next) { Comics.items(Api, "new", 1, [], function(ok, i) { out.push("new=" + i.map(function(x) { return x.title }).join(",")); next() }) },
+        function(next) { Comics.items(Api, "pub:DC Comics", 1, [], function(ok, i, m, err) {
+            out.push("dc=" + i.map(function(x) { return x.title }).join(",") + ":" + m + " rows=" + Comics.rows(["DC Comics", "Image"]).join(",")
+                     + " label=" + Comics.rowLabel("pub:DC Comics") + " bad=" + Comics.parsePublishers("x").length); next() }) },
+        function(next) { Comics.search(Api, "saga", [], function(ok, r) { out.push("search=" + r.map(function(x) { return x.title + " (" + x.year + ") " + x.subtitle }).join(",")); next() }) },
+        function(next) { Comics.details(Api, "160511", function(ok, d) { Comics.details(Api, "999", function(ok2, d2, err2) {
+            out.push("details=" + d.title + "/" + d.publisher + "/" + d.issues + "/" + d.lastIssue + "/" + d.description.replace(/\n/g, "|") + " missing=" + ok2 + ":" + err2); next() }) }) },
+        function(next) { Api.call({type: "comicvine"}, "POST", "/issues/", {}, function(ok, st, d, err) { out.push("post=" + ok); next() }) },
+        function(next) { Api.call({type: "comicvine"}, "GET", "@evil.example/x", null, function(ok, st, d, err) { out.push("host=" + ok); next() }) },
+        function(next) { out.push("week0=" + /^\d{4}-\d\d-\d\d\|\d{4}-\d\d-\d\d$/.test(Comics.week(0)) + ":" + Comics.week(0, new Date(2026, 11, 25).getTime())); next() },
+        function() {
+          Services.onlineComics = false
+          Services.setComicVineKey("")
+          var got = out.join(" | ")
+          f(got === "off=false:Comic discovery is off (Settings) | nokey=false:Enter your ComicVine API key (Settings)"
+            + " | week=Absolute Wonder Woman #27*,100 Bullets: The US of Anger #6:false | new=Jessica Jones: Alias"
+            + " | dc=Absolute Wonder Woman,100 Bullets: The US of Anger:false rows=week,new,pub:DC Comics,pub:Image label=New from DC bad=0"
+            + " | search=Saga (2012) Image | details=Absolute Wonder Woman/DC Comics/27/#27/Diana in a new world.||Second & last. missing=false:ComicVine: Object Not Found"
+            + " | post=false | host=false | week0=true:2026-12-21|2026-12-27", got)
+        }])
+    })
+
+    // Tracearr: the key as a bearer token; the Tautulli page's calls (now playing, history by cursor, most watched,
+    // stop a stream)
+    run("tracearr", function(f) {
+      var ta = {id: "TA", name: "Tracearr", type: "tracearr", url: base + "/ta", apiKey: "trr_pub_k1"}
+      var out = []
+      seq([
+        function(next) { Logic.test(Api, ta, function(ok, msg) { out.push("test=" + ok + ":" + msg); next() }) },
+        function(next) { Tracearr.activity(Api, ta, function(ok, a) {
+            out.push("now=" + Tracearr.summary(a) + ": " + a.sessions.map(function(s) {
+                return Tracearr.title(s) + " / " + Tracearr.stateLabel(s) + " · " + Tracearr.streamLine(s) + " / " + Math.round(Tracearr.progress(s) * 100)
+                       + " / " + Tracearr.transcoding(s) }).join(" ; "))
+            out.push("img=" + Tracearr.image("http://h:3000/", ta, a.sessions[1], 200) + "," + Tracearr.image("http://h:3000", ta, a.sessions[0], 200))
+            next() }) },
+        function(next) { Tracearr.history(Api, ta, null, function(ok, recs, total, err, nextCursor) {
+            Tracearr.history(Api, ta, nextCursor, function(ok2, recs2, total2, err2, next2) {
+              out.push("hist=" + recs.length + "+" + recs2.length + ":" + total + ":" + nextCursor + ":" + next2 + ":" + Tracearr.historyParts(recs[0]).join("/"))
+              next() }) }) },
+        function(next) { Tracearr.homeStats(Api, ta, 30, function(ok, list) {
+            out.push("stats=" + list.map(function(x) { return x.stat_title + ":" + x.rows.map(function(r) { return r.title + "×" + r.total_plays }).join("+") }).join(",")); next() }) },
+        function(next) { Tracearr.activity(Api, ta, function(ok, a) { Tracearr.terminate(Api, ta, a.sessions[1], "Stopped from Soarr", function(ok2, st2, d2) {
+            Tracearr.activity(Api, ta, function(ok3, a3) {
+              Tracearr.terminate(Api, ta, {id: "gone"}, "", function(ok4, st4, d4, err4) {
+                out.push("stop=" + ok2 + ":" + d2.message + ":" + a3.count + " again=" + ok4 + ":" + err4); next() }) }) }) }) },
+        function(next) { Logic.summary(Api, ta, function(ok, text) { out.push("sum=" + text); next() }) },
+        function(next) { Logic.test(Api, {id: "TA2", type: "tracearr", url: base + "/ta", apiKey: "bad"}, function(ok, msg) {
+            out.push("badkey=" + ok + ":" + msg); next() }) },
+        function() {
+          var got = out.join(" | ")
+          f(got === "test=true:Tracearr v3.4.0"
+            + " | now=2 streams · 4.1 Mbps: Soarr Test Movie (2024) / Playing · soarr · Test phone · Direct play · 720p · 0.1 Mbps / 27 / false"
+            + " ; The Expanse · S1E3 · Remember the Cant / Paused · family · Plex for Android · Transcoding · 1080p · 4.0 Mbps / 25 / true"
+            + " | img=http://h:3000/api/v1/images/proxy?server=1&url=/library/metadata/5/thumb,"
+            + " | hist=2+1:-1:page2:null:soarr/Test phone/87 %"
+            + " | stats=Most watched movies:Dune (2021)×4+Arrival (2016)×1,Most watched shows:"
+            + " | stop=true:Stopped from Soarr:1 again=false:Session not found | sum=1 stream · 0.1 Mbps"
+            + " | badkey=false:Invalid API key format", got)
+        }])
+    })
+
     run("tautulli", function(f) {
       var tt = {id: "TT", type: "tautulli", url: base + "/tt", apiKey: "k1"}
       var out = []
@@ -634,7 +900,7 @@ Item {
             out.push("nokey=" + t + ":" + Logic.opensOnly({type: "tautulli"}) + Logic.opensOnly(tt)); next() }) },
         function(next) { Tautulli.activity(Api, tt, function(ok, a) {
             out.push("now=" + a.sessions.map(function(s) { return Tautulli.title(s) + " / " + Tautulli.streamLine(s) }).join(" + ")); next() }) },
-        function(next) { Tautulli.history(Api, tt, 1, function(ok, recs, total) { out.push("hist=" + total + ":" + Tautulli.title(recs[0])); next() }) },
+        function(next) { Tautulli.history(Api, tt, null, function(ok, recs, total) { out.push("hist=" + total + ":" + Tautulli.title(recs[0])); next() }) },
         function(next) { Tautulli.homeStats(Api, tt, 30, function(ok, list) { out.push("stats=" + list.map(function(s) { return s.stat_id + ":" + s.rows.length }).join(",")); next() }) },
         function(next) { Tautulli.terminate(Api, tt, {session_id: "def"}, "bye", function(ok) {
             Tautulli.activity(Api, tt, function(ok2, a) { out.push("stop=" + ok + ":" + a.count); next() }) }) },
@@ -807,6 +1073,52 @@ Item {
       })
     })
 
+    // Lidarr (artist, album, release, tracks) and Chaptarr (author, book, edition), as their 3.1 and 0.9 answer
+    run("manual import music books", function(f) {
+      var lid = {id: "MIL", type: "lidarr", url: base, apiKey: "k1"}, ch = {id: "MIC", type: "chaptarr", url: base + "/ch", apiKey: "k1"}
+      var out = []
+      Arr.manualImportList(Api, lid, "dl-music", function(ok, st, items) {
+        out.push("music=" + Arr.canManualImport(lid) + ":" + items.map(function(it) { return Arr.importMatched(lid, it) }).join(",")
+                 + ":" + Arr.matchText(lid, items[0]))
+        // The second file: the user picks Abbey Road (its monitored release 211, not 210), track 2
+        var album = {id: 21, title: "Abbey Road", releases: [{id: 210, monitored: false}, {id: 211, monitored: true}]}
+        var rel = Arr.importRelease(album, items[1])
+        Arr.loadReleaseTracks(Api, lid, rel, function(ok2, st2, tracks) {
+          var picked = JSON.parse(JSON.stringify(items[1]))
+          picked.artist = items[0].artist; picked.album = album; picked.albumReleaseId = rel
+          picked.tracks = [tracks[1]]; picked.disableReleaseSwitching = true
+          out.push("rel=" + rel + ":" + tracks.map(function(t) { return t.trackNumber }).join(","))
+          Arr.manualImport(Api, lid, [items[0], picked], function(ok3) {
+            Arr.manualImportList(Api, ch, "dl-book", function(ok4, st4, books) {
+              out.push("books=" + books.map(function(it) { return Arr.importMatched(ch, it) + "/" + Arr.fileKind(it) }).join(",")
+                       + ":" + Arr.matchText(ch, books[0]))
+              // The audiobook: Mort's audiobook (book 12 here), its monitored audiobook edition
+              Arr.loadEditions(Api, ch, 12, function(ok5, st5, eds) {
+                var e = Arr.importEdition(eds, Arr.fileKind(books[1]))
+                var pb = JSON.parse(JSON.stringify(books[1]))
+                pb.author = books[0].author; pb.book = {id: 12, title: "Mort"}; pb.editionId = e.id; pb.edition = e
+                Arr.manualImport(Api, ch, [books[0], pb], function(ok6) {
+                  Api.call(lid, "GET", "/__log", null, function(ok7, st7, log) {
+                    var cmds = log.filter(function(x) { return /\/api\/v1\/command$/.test(x.path) && x.body.indexOf("ManualImport") >= 0 })
+                      .map(function(x) { return JSON.parse(x.body) })
+                    var mu = cmds.filter(function(c) { return c.files[0].artistId })[0] || {files: []}
+                    var bk = cmds.filter(function(c) { return c.files[0].authorId })[0] || {files: []}
+                    out.push("cmd=" + mu.files.map(function(x) {
+                               return [x.artistId, x.albumId, x.albumReleaseId, x.trackIds.join("+"), x.disableReleaseSwitching].join("/") }).join(",")
+                             + " " + bk.files.map(function(x) { return [x.authorId, x.bookId, x.editionId, x.foreignEditionId].join("/") }).join(","))
+                    var got = out.join(" | ")
+                    f(ok3 && ok6 && got === "music=true:true,false:The Beatles · Abbey Road · 1. Come Together | rel=211:1,2"
+                      + " | books=true/ebook,false/audiobook:Terry Pratchett · The Colour of Magic · Ebook"
+                      + " | cmd=2/21/211/2111/false,2/21/211/2112/true 1/11/110/gr:1-ebook,1/12/122/gr:3-audio", got)
+                  })
+                })
+              })
+            })
+          })
+        })
+      })
+    })
+
     run("since you last looked", function(f) {
       // Imported once per episode/movie (an upgrade doesn't count twice); a failure imported later doesn't count
       var svcs = [{id: "LS", type: "sonarr", url: base, apiKey: "k1"}, {id: "LR", type: "radarr", url: base, apiKey: "k1"},
@@ -910,6 +1222,42 @@ Item {
       var r = got.join(",")
       f(r === "sabnzbd=false,nzbget=false,prowlarr=false,qbittorrent=false,sonarr=false,sabshape=false,prowshape=false,"
              + "dl-sabnzbd=false,dl-nzbget=false,dl-qbittorrent=false", r)
+    })
+    // The cover's pause/resume all (Downloads.overview + setAll). A simulated NZBGet: the shared mock server's state
+    // is used by tests running at the same time. An unreachable downloader is left out, not counted as running.
+    run("pause all", function(f) {
+      var paused = false, calls = []
+      var fake = { call: function(s, m, p, b, cb) {
+        if (s.id === "OFF") return cb(false, 0, null, "Connection refused")
+        calls.push(b.method)
+        if (b.method === "status") return cb(true, 200, { DownloadPaused: paused, DownloadRate: 1000, RemainingSizeMB: 10 }, "")
+        if (b.method === "listgroups") return cb(true, 200, [{ NZBID: 1, NZBName: "x", FileSizeMB: 20, RemainingSizeMB: 10,
+                                                               Status: paused ? "PAUSED" : "DOWNLOADING" }], "")
+        if (b.method === "pausedownload") { paused = true; return cb(true, 200, true, "") }
+        if (b.method === "resumedownload") { paused = false; return cb(true, 200, true, "") }
+        cb(false, 404, null, "?")
+      } }
+      var ng = { id: "NG", name: "NZBGet", type: "nzbget" }, off = { id: "OFF", name: "Gone", type: "sabnzbd" }
+      var out = []
+      Downloads.overview(fake, [ng, off], function(i1, p1) {
+        out.push("running=" + p1 + ":" + i1.NG.ok + ":" + i1.OFF.ok)
+        Downloads.setAll(fake, [ng, off], i1, true, function(failed1) {
+          Downloads.overview(fake, [ng, off], function(i2, p2) {
+            out.push("paused=" + p2 + ":" + failed1.length)
+            Downloads.setAll(fake, [ng, off], i2, false, function() {
+              Downloads.overview(fake, [ng, off], function(i3, p3) {
+                Downloads.overview(fake, [off], function(i4, p4) {
+                  Downloads.overview(fake, [], function(i5, p5) {
+                    out.push("resumed=" + p3 + " none=" + p4 + ":" + p5)
+                    var got = out.join(" | ") + " | " + calls.filter(function(c) { return /download$/.test(c) }).join(",")
+                    f(got === "running=false:true:false | paused=true:0 | resumed=false none=false:false | pausedownload,resumedownload", got)
+                  })
+                })
+              })
+            })
+          })
+        })
+      })
     })
     run("redirects", function(f) {
       var svc = { type: "sonarr", url: "http://127.0.0.1:8765", apiKey: "k1" }

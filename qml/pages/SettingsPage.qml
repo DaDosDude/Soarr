@@ -3,6 +3,7 @@ import Sailfish.Silica 1.0
 import "../js/Logic.js" as Logic
 import "../js/Music.js" as Music
 import "../js/Books.js" as Books
+import "../js/Comics.js" as Comics
 import "../components"
 
 // App-wide settings: start page, online discovery (TMDB) and its key, music discovery (ListenBrainz) and its genres,
@@ -13,6 +14,7 @@ Page {
 
     property string genresText: Services.setting("musicGenres", "[]")
     property string bookGenresText: Services.setting("bookGenres", "[]")
+    property string comicPublishersText: Services.setting("comicPublishers", "[]")
     property string webUiIn: Services.setting("webUiIn", "browser") === "app" ? "app" : "browser"
     readonly property var hiddenServices: Services.services.filter(function(s) { return !!s.hidden })
 
@@ -41,6 +43,15 @@ Page {
         return l
     }
     property alias tmdbKeyText: keyField.text
+
+    function saveComicVineKey() {
+        Qt.inputMethod.commit()
+        if (!cvKeyField.text.trim()) return
+        Services.setComicVineKey(cvKeyField.text)
+        cvKeyField.text = ""
+        cvKeyField.focus = false
+        app.notify(qsTr("ComicVine key saved"))
+    }
 
     function saveKey() {
         Qt.inputMethod.commit()
@@ -293,6 +304,71 @@ Page {
                         picked: Books.parseGenres(page.bookGenresText), genreList: Books.genres(), settingKey: "bookGenres",
                         hint: qsTr("Each genre you pick adds a row of popular books to Discover → Books.") })
                     p.changed.connect(function(list) { page.bookGenresText = JSON.stringify(list) })
+                }
+            }
+
+            TextSwitch {
+                id: comicsSwitch
+                text: qsTr("Discover comics online (ComicVine)")
+                description: qsTr("Soarr then also talks to ComicVine (comicvine.gamespot.com) with your own API key for "
+                                  + "lists of new issues this week, next week and new series, their covers and "
+                                  + "descriptions. Shows when you have a Mylar3; adding goes through it.")
+                automaticCheck: false
+                checked: Services.onlineComics
+                onClicked: Services.onlineComics = !Services.onlineComics
+            }
+            ValueButton {
+                visible: Services.onlineComics
+                label: qsTr("Comic publishers")
+                value: {
+                    var p = Comics.parsePublishers(page.comicPublishersText)
+                    return p.length ? p.map(Comics.publisherLabel).join(", ") : qsTr("none")
+                }
+                onClicked: {
+                    var p = pageStack.push(Qt.resolvedUrl("arr/MusicGenresPage.qml"), {
+                        picked: Comics.parsePublishers(page.comicPublishersText), genreList: Comics.publishers(),
+                        settingKey: "comicPublishers", title: qsTr("Publishers"),
+                        hint: qsTr("Each publisher you pick adds a row of its new comics to Discover → Comics.") })
+                    p.changed.connect(function(list) { page.comicPublishersText = JSON.stringify(list) })
+                }
+            }
+            Column {
+                width: parent.width
+                visible: Services.onlineComics
+
+                Label {
+                    x: Theme.horizontalPageMargin
+                    width: parent.width - 2 * Theme.horizontalPageMargin
+                    wrapMode: Text.Wrap
+                    font.pixelSize: Theme.fontSizeExtraSmall
+                    color: Services.hasComicVineKey ? Theme.secondaryHighlightColor : Theme.errorColor
+                    text: Services.hasComicVineKey ? qsTr("Uses your ComicVine key (saved encrypted).")
+                          : qsTr("ComicVine needs your own API key: free with an account at comicvine.gamespot.com, "
+                                 + "on its API page (the same key Mylar3 uses).")
+                }
+                Item { width: 1; height: Theme.paddingMedium }
+                TextField {
+                    id: cvKeyField
+                    width: parent.width
+                    label: qsTr("ComicVine API key")
+                    placeholderText: Services.hasComicVineKey ? qsTr("New ComicVine API key") : label
+                    echoMode: TextInput.Password
+                    inputMethodHints: Qt.ImhNoPredictiveText | Qt.ImhNoAutoUppercase | Qt.ImhSensitiveData
+                    EnterKey.enabled: text.trim().length > 0
+                    EnterKey.iconSource: "image://theme/icon-m-enter-accept"
+                    EnterKey.onClicked: page.saveComicVineKey()
+                }
+                ButtonLayout {
+                    Button {
+                        text: qsTr("Save key")
+                        enabled: cvKeyField.text.trim().length > 0
+                        onClicked: page.saveComicVineKey()
+                    }
+                    Button {
+                        text: qsTr("Remove key")
+                        visible: Services.hasComicVineKey
+                        onClicked: remorse.execute(qsTr("Removing ComicVine key"), function() { Services.setComicVineKey("") })
+                    }
                 }
             }
 

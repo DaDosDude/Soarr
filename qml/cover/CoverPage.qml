@@ -4,12 +4,14 @@ import "../js/Logic.js" as Logic
 import "../js/Format.js" as Format
 import "../js/Arr.js" as Arr
 import "../js/Summary.js" as Summary
+import "../js/Downloads.js" as Downloads
 import "../components"
 
 // Like the Gallery cover: posters of the latest imports (Sonarr + Radarr), 2 × 2,
 // one tile crossfading to another recent import every few seconds while visible,
 // with the total download speed over the bottom while something downloads, and at the top what happened since the
 // last look (Summary.js): imported and failed, as icons with counts; the cover action "Seen" clears them.
+// With downloaders, a cover action pauses everything, or resumes it when everything is paused (Downloads.js).
 CoverBackground {
     id: cover
 
@@ -53,6 +55,59 @@ CoverBackground {
             })
         })
     }
+
+    // Pause/resume all: pausedOnly = something paused and nothing running (the action then resumes)
+    property bool pausedOnly: false
+    property bool dlBusy: false         // an overview or action is out
+    property int dlGen: 0               // a newer action wins over an older overview
+
+    function dlList() { return Services.services.filter(function(s) { return Downloads.isDownloader(s) }) }
+
+    function refreshPaused() {
+        if (dlBusy) return
+        var gen = ++dlGen
+        dlBusy = true
+        Downloads.overview(Api, dlList(), function(info, paused) {
+            if (gen !== cover.dlGen) return
+            cover.dlBusy = false
+            cover.pausedOnly = paused
+        })
+    }
+
+    // Read the state now (it may have changed on the server), then pause or resume everything
+    function togglePause() {
+        if (dlBusy) return
+        var gen = ++dlGen, list = dlList()
+        dlBusy = true
+        Downloads.overview(Api, list, function(info, paused) {
+            if (gen !== cover.dlGen) return
+            var reachable = list.filter(function(s) { return info[s.id].ok })
+            if (!reachable.length) {
+                cover.dlBusy = false
+                return notifier.show(qsTr("No downloader answered"))
+            }
+            var pausing = !paused
+            Downloads.setAll(Api, list, info, pausing, function(failed) {
+                if (gen !== cover.dlGen) return
+                cover.dlBusy = false
+                if (failed.length) notifier.show(failed.join("\n"))
+                else notifier.show(pausing ? qsTr("Downloads paused") : qsTr("Downloads resumed"))
+                if (!failed.length) cover.pausedOnly = pausing
+                cover.refresh()
+                cover.refreshPaused()
+            })
+        })
+    }
+
+    Timer {
+        interval: 30000
+        repeat: true
+        triggeredOnStart: true
+        running: cover.status === Cover.Active && cover.downloaders > 0
+        onTriggered: cover.refreshPaused()
+    }
+
+    Notifier { id: notifier }
 
     // Latest imports: [{key, title, date, poster}], newest first, max 12.
     property var posters: []
@@ -225,16 +280,29 @@ CoverBackground {
         onTriggered: cover.refresh()
     }
 
+    // Two actions fit. Nothing to report: pause/resume (with downloaders) and refresh. Something to report:
+    // "Seen" (clears the counts; opening Soarr does too) next to pause/resume, or refresh without downloaders.
+    // The cover refreshes by itself while it is shown.
     CoverActionList {
-        enabled: !cover.hasLook
+        enabled: !cover.hasLook && cover.downloaders === 0
         CoverAction {
             iconSource: "image://theme/icon-cover-refresh"
             onTriggered: { cover.refresh(); cover.refreshPosters(true); cover.refreshLook() }
         }
     }
-    // Something to report: "Seen" (clears the counts; opening Soarr does too) next to refresh
     CoverActionList {
-        enabled: cover.hasLook
+        enabled: !cover.hasLook && cover.downloaders > 0
+        CoverAction {
+            iconSource: cover.pausedOnly ? "image://theme/icon-cover-play" : "image://theme/icon-cover-pause"
+            onTriggered: cover.togglePause()
+        }
+        CoverAction {
+            iconSource: "image://theme/icon-cover-refresh"
+            onTriggered: { cover.refresh(); cover.refreshPosters(true); cover.refreshLook() }
+        }
+    }
+    CoverActionList {
+        enabled: cover.hasLook && cover.downloaders === 0
         CoverAction {
             iconSource: "image://theme/icon-cover-cancel"
             onTriggered: cover.seen()
@@ -242,6 +310,17 @@ CoverBackground {
         CoverAction {
             iconSource: "image://theme/icon-cover-refresh"
             onTriggered: { cover.refresh(); cover.refreshPosters(true); cover.refreshLook() }
+        }
+    }
+    CoverActionList {
+        enabled: cover.hasLook && cover.downloaders > 0
+        CoverAction {
+            iconSource: "image://theme/icon-cover-cancel"
+            onTriggered: cover.seen()
+        }
+        CoverAction {
+            iconSource: cover.pausedOnly ? "image://theme/icon-cover-play" : "image://theme/icon-cover-pause"
+            onTriggered: cover.togglePause()
         }
     }
 }

@@ -12,6 +12,7 @@ Page {
     property var picked: []
     property var genreList: Music.genres()          // [[key, label]]
     property string settingKey: "musicGenres"
+    property string title: qsTr("Genres")           // comics: "Publishers"
     property string hint: qsTr("Each genre you pick adds a row of popular artists to Discover → Music.")
     signal changed(var list)
 
@@ -28,7 +29,7 @@ Page {
         model: page.genreList
         header: Column {
             width: list.width
-            PageHeader { title: qsTr("Genres") }
+            PageHeader { title: page.title }
             Label {
                 x: Theme.horizontalPageMargin
                 width: parent.width - 2 * Theme.horizontalPageMargin

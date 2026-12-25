@@ -105,9 +105,18 @@ and switches access back on. Tests: `SOARR_NET_FAKE` (a file stands for the phon
 
 ## Discover and navigation
 
+- Discover's tabs (`Discover.kinds`): movies and series (TMDB, a Radarr / Sonarr), music (ListenBrainz, a Lidarr),
+  books (Open Library, a Chaptarr), comics (ComicVine with the user's own key, a Mylar3; `js/Comics.js`,
+  `mylar/ComicDetailPage.qml`). Each only while its switch is on. Comics: the library for marking is Mylar3's
+  (`page.comicLibrary`, not `app.store`: Mylar3 isn't an *arr), "Recently downloaded" from its history.
+
 - `DashboardPage` (services overview) is always the first page. With Discover on (`app.discoverOn`: a switch on
   and a service to add to), it attaches `arr/DiscoverPage.qml` to its right (`syncDiscover()` on Active and on `Services.prefsChanged`); off: detached.
   Pushing a service page drops the attached page; it is attached again when the overview is active.
+- `arr/LibrarySearchPage.qml` (overview pull-down "Search libraries"): one search over every *arr library in
+  `app.store` (loaded when older than 5 min), results under their service in a `ListModel` changed in place (the
+  SearchField sits in the view's header). The cover's pause/resume action uses `Downloads.overview` (state over all
+  downloaders) and `Downloads.setAll`, the same calls as the Downloads page.
 - `download/DownloadsPage.qml` (all downloaders in one list, `js/Downloads.js`) hangs off Discover
   (`DiscoverPage.syncDownloads()`), or off the overview when Discover is off (`DashboardPage.attached` is
   "discover", "downloads" or ""). `app.openDownloads()` sets `app.goDownloads`; the overview and Discover each
@@ -247,12 +256,14 @@ A new type ripples through more than its own pages (Dos, 2026-12-11: "the waterf
 
 ## Manual import
 
-- Queue row menu "Manual import…" (Sonarr, Radarr, Whisparr: `Arr.canManualImport`, a `downloadId`) →
+- Queue row menu "Manual import…" (Sonarr, Radarr, Whisparr v3, Lidarr, Chaptarr: `Arr.canManualImport`, a `downloadId`) →
   `arr/ManualImportPage.qml`: `Arr.manualImportList` (`GET …/manualimport?downloadId=&filterExistingFiles=true`),
   each file with its match (`Arr.matchText`) and the reasons it wasn't imported (`Arr.rejectionText`). Selected at
   first: matched files without a permanent rejection. A tap selects; without a match (or from the menu) it asks:
   series → season (`OptionPage`, the next picker opens once the previous one is gone: `after()`) → episodes
-  (`arr/EpisodesDialog.qml`, several for a double episode), or the movie. Import: `Arr.manualImport` (command
+  (`arr/EpisodesDialog.qml`, several for a double episode), or the movie; Lidarr: artist → album → track on the
+  release the file goes to (`Arr.importRelease`, `Arr.loadReleaseTracks`); Chaptarr: author → book of the file's kind
+  (`Arr.fileKind`), whose monitored edition of that kind goes with it (`Arr.loadEditions`, `Arr.importEdition`). Import: `Arr.manualImport` (command
   `ManualImport`, `importMode` "auto"; quality, languages, release group as the *arr detected them).
 
 ## Backup and restore (of all settings)
@@ -382,7 +393,7 @@ Dashboard ─► MediaListPage (gallery/list) ─► SeriesDetailPage ─► Sea
 ## Prowlarr and Bazarr pages (`qml/pages/prowlarr/`, `qml/pages/bazarr/`)
 
 - `ProwlarrPage`: indexers (`Prowlarr.indexers` merges `/indexerstatus`: `failing` while `disabledTill` is ahead),
-  row menu enable/disable (PUT the whole indexer) and test; pull-down search (`ProwlarrSearchPage`, grab through
+  row menu enable/disable (PUT the whole indexer) and test; pull-down search (`IndexerSearchPage`, grab through
   Prowlarr), statistics, history, test all, web UI.
 - `BazarrPage`: counts from `/badges`, its `/system/health` issues; `BazarrWantedPage` (kind episodes|movies, paged,
   search per series/movie), `BazarrHistoryPage`, `BazarrProvidersPage` (only providers with trouble; reset). Pull-down
@@ -462,6 +473,6 @@ qml/pages/arr/        ArrHomePage, MediaListPage, SeriesDetailPage, SeasonPage, 
                       the detail page per type: `Arr.detailPage`)
 qml/pages/download/   NzbgetPage, NzbgetHistoryPage, SabnzbdPage, SabnzbdHistoryPage, QbittorrentPage,
                       AddTorrentDialog, AddNzbDialog, DownloadsPage (done)
-qml/pages/prowlarr/   ProwlarrPage, ProwlarrSearchPage
+qml/pages/prowlarr/   ProwlarrPage (search: ../IndexerSearchPage, shared with Jackett and Newznab)
 qml/pages/bazarr/     BazarrPage
 ```

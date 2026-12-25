@@ -19,7 +19,8 @@ Dialog {
     function portless(type) { return !!initial && initial.picked[type] === "" }
 
     readonly property var types: Services.serviceTypes
-    readonly property var tickTypes: types.filter(function(t) { return !Logic.isWebPage(t.type) })
+    // Not ticked on a server: web pages (added as many as needed) and Newznab indexers (mostly a public site)
+    readonly property var tickTypes: types.filter(function(t) { return !Logic.isWebPage(t.type) && !Logic.info(t.type).notOnServer })
     // The web pages: [{id (saved ones, when editing), name, port (text), portless (had no port before)}]
     property var webPages: []
     function addWebPage() {

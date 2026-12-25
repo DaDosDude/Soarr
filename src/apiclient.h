@@ -75,6 +75,8 @@ private:
     void send(const QVariantMap &service, const QString &method, const QString &path,
               const QVariant &body, const QJSValue &callback, int timeoutMs, int retried);
     void sendTmdb(const QString &method, const QString &path, const QJSValue &callback, int timeoutMs, int retried);
+    void sendComicVine(const QString &method, const QString &path, const QJSValue &callback, int timeoutMs,
+                       int retried);
     void sendOpenLibrary(const QString &method, const QString &path, const QJSValue &callback, int timeoutMs,
                          int retried);
     void sendListenBrainz(const QString &method, const QString &path, const QJSValue &callback, int timeoutMs,
@@ -85,6 +87,8 @@ private:
     void qbitLogin(const QVariantMap &service, std::function<void(bool, QString)> done);
     // Deluge's web interface: auth.login with the password (its session cookie goes into the jar)
     void delugeLogin(const QVariantMap &service, std::function<void(bool, QString)> done);
+    // Jackett's web interface: its login form with the admin password (none: empty); the session cookie
+    void jackettLogin(const QVariantMap &service, std::function<void(bool, QString)> done);
     // One login at a time per qBittorrent / Deluge service and login (the others wait for it); after a refused
     // login no new attempt with the same login for 10 minutes (qBittorrent bans the IP after 5 failures).
     void qbitLoginShared(const QVariantMap &service, std::function<void(bool, QString)> done);

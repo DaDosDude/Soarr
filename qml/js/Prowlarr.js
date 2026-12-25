@@ -70,8 +70,11 @@ function indexerLine(x) {
 }
 
 // --- Search across all indexers (type "search"; results sorted by the server)
-function search(api, svc, query, cb) {
-    get(api, svc, "/search?query=" + encodeURIComponent(query) + "&type=search&limit=100", function(ok, st, d, err) {
+// category: a Newznab category id ("2000" movies), optional; indexerId: only that one of Prowlarr's indexers
+function search(api, svc, query, cb, category, indexerId) {
+    get(api, svc, "/search?query=" + encodeURIComponent(query) + "&type=search&limit=100"
+        + (category ? "&categories=" + encodeURIComponent(category) : "")
+        + (indexerId ? "&indexerIds=" + encodeURIComponent(indexerId) : ""), function(ok, st, d, err) {
         if (ok && !Array.isArray(d)) return cb(false, st, null, qsTr("Unexpected answer (is this address the service's own?)"))
         cb(ok, st, d, err)
     }, 120000)
@@ -101,6 +104,13 @@ function linkFor(prowlarrBase, release) {
     // Prowlarr's link path already has its own URL base: keep only the base's origin
     var origin = /^(https?:\/\/[^\/]+)/.exec(base)
     return (origin ? origin[1] : base) + m[1]
+}
+
+// The same server: a link's host and a service's address (a Newznab indexer's links point to the indexer itself;
+// only links on the service's own host get its current address)
+function sameHost(link, url) {
+    var a = /^https?:\/\/([^\/:?#]+)/i.exec(String(link || "")), b = /^https?:\/\/([^\/:?#]+)/i.exec(String(url || ""))
+    return !!a && !!b && a[1].toLowerCase() === b[1].toLowerCase()
 }
 
 // --- Statistics: cb(ok, status, [{indexerId, indexerName, numberOfQueries, numberOfGrabs, numberOfFailedQueries,

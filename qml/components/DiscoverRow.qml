@@ -19,6 +19,7 @@ Column {
     property var mark: null             // function(items, library) -> items; null: Discover.markOwned
     property var art: null              // function(item, cb(url)) for items without a poster
     property bool needsLibrary: false   // the list is made from the library: (re)load once it has items
+    property string emptyText: ""       // shown when the list loaded but has nothing (instead of an empty row)
     signal picked(var item)
     readonly property string today: Arr.dayKey(new Date())     // what is out yet (scores only for those)
 
@@ -197,6 +198,16 @@ Column {
         HorizontalScrollDecorator { }
     }
 
+    Label {
+        x: Theme.horizontalPageMargin
+        width: parent.width - 2 * Theme.horizontalPageMargin
+        visible: row.emptyText.length > 0 && row.items.length === 0 && !row.loading && !row.more
+                 && row.loadError.length === 0
+        text: row.emptyText
+        wrapMode: Text.Wrap
+        font.pixelSize: Theme.fontSizeExtraSmall
+        color: Theme.secondaryHighlightColor
+    }
     Label {
         x: Theme.horizontalPageMargin
         width: parent.width - 2 * Theme.horizontalPageMargin

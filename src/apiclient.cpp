@@ -284,6 +284,120 @@ QVariant xmlRpcAnswer(const QByteArray &raw, bool *ok, QString *error)
     return value;
 }
 
+// Newznab / Torznab (an indexer's own API, or Prowlarr's and Jackett's feeds): XML in, JSON for QML out.
+// A search (RSS): {title, items: [{title, guid, link, comments, pubDate, size, categories, enclosure {url,
+// length, type}, indexer, attrs {name: value (several: the first; categories: all)}}]}.
+// Capabilities (t=caps): {caps: true, server, limits {default, max}, categories: [{id, name, subcats: [{id,
+// name}]}]}. <error code description/> (wrong key, limit reached) and anything else that isn't such a feed
+// make ok false.
+QVariant newznabAnswer(const QByteArray &raw, bool *ok, QString *error)
+{
+    QXmlStreamReader r(raw);
+    QVariantMap out, item, enclosure, attrs, caps, limits;
+    QVariantList items, cats, subcats, itemCats;
+    QVariantMap cat;
+    bool inItem = false, inChannel = false, rss = false, isCaps = false;
+    QString channelTitle, server;
+    while (!r.atEnd()) {
+        const QXmlStreamReader::TokenType t = r.readNext();
+        if (t == QXmlStreamReader::StartElement) {
+            const QStringRef n = r.name();
+            const QXmlStreamAttributes a = r.attributes();
+            if (n == QLatin1String("error")) {
+                *ok = false;
+                const QString d = a.value(QStringLiteral("description")).toString();
+                *error = d.isEmpty() ? ApiClient::tr("The indexer refused (code %1)").arg(a.value(QStringLiteral("code")).toString()) : d;
+                return QVariant();
+            } else if (n == QLatin1String("rss")) {
+                rss = true;
+            } else if (n == QLatin1String("caps")) {
+                isCaps = true;
+            } else if (isCaps && n == QLatin1String("server")) {
+                server = a.value(QStringLiteral("title")).toString();
+            } else if (isCaps && n == QLatin1String("limits")) {
+                limits.insert(QStringLiteral("default"), a.value(QStringLiteral("default")).toInt());
+                limits.insert(QStringLiteral("max"), a.value(QStringLiteral("max")).toInt());
+            } else if (isCaps && n == QLatin1String("category")) {
+                cat.clear();
+                subcats.clear();
+                cat.insert(QStringLiteral("id"), a.value(QStringLiteral("id")).toString());
+                cat.insert(QStringLiteral("name"), a.value(QStringLiteral("name")).toString());
+            } else if (isCaps && n == QLatin1String("subcat")) {
+                QVariantMap sc;
+                sc.insert(QStringLiteral("id"), a.value(QStringLiteral("id")).toString());
+                sc.insert(QStringLiteral("name"), a.value(QStringLiteral("name")).toString());
+                subcats << sc;
+            } else if (rss && n == QLatin1String("channel")) {
+                inChannel = true;
+            } else if (rss && n == QLatin1String("item")) {
+                inItem = true;
+                item.clear(); enclosure.clear(); attrs.clear(); itemCats.clear();
+            } else if (inItem && n == QLatin1String("enclosure")) {
+                enclosure.insert(QStringLiteral("url"), a.value(QStringLiteral("url")).toString());
+                enclosure.insert(QStringLiteral("length"), a.value(QStringLiteral("length")).toString().toLongLong());
+                enclosure.insert(QStringLiteral("type"), a.value(QStringLiteral("type")).toString());
+            } else if (inItem && n == QLatin1String("attr")) {         // newznab:attr / torznab:attr
+                const QString key = a.value(QStringLiteral("name")).toString();
+                const QString value = a.value(QStringLiteral("value")).toString();
+                if (key == QLatin1String("category")) {
+                    if (!itemCats.contains(value)) itemCats << value;
+                } else if (!attrs.contains(key)) {
+                    attrs.insert(key, value);
+                }
+            } else if (inItem && (n == QLatin1String("title") || n == QLatin1String("guid") || n == QLatin1String("link")
+                                  || n == QLatin1String("comments") || n == QLatin1String("pubDate")
+                                  || n == QLatin1String("size") || n == QLatin1String("prowlarrindexer")
+                                  || n == QLatin1String("jackettindexer") || n == QLatin1String("category")
+                                  || n == QLatin1String("description"))) {
+                const QString key = n.toString();
+                const QString text = r.readElementText(QXmlStreamReader::SkipChildElements).trimmed();
+                if (key == QLatin1String("category")) {
+                    if (!text.isEmpty() && !itemCats.contains(text)) itemCats << text;
+                } else if (key == QLatin1String("prowlarrindexer") || key == QLatin1String("jackettindexer")) {
+                    item.insert(QStringLiteral("indexer"), text);
+                } else if (key == QLatin1String("size")) {
+                    item.insert(key, text.toLongLong());
+                } else {
+                    item.insert(key, text);
+                }
+            } else if (inChannel && !inItem && n == QLatin1String("title")) {
+                channelTitle = r.readElementText(QXmlStreamReader::SkipChildElements).trimmed();
+            }
+        } else if (t == QXmlStreamReader::EndElement) {
+            const QStringRef n = r.name();
+            if (inItem && n == QLatin1String("item")) {
+                inItem = false;
+                item.insert(QStringLiteral("enclosure"), enclosure);
+                item.insert(QStringLiteral("attrs"), attrs);
+                item.insert(QStringLiteral("categories"), itemCats);
+                if (!item.contains(QStringLiteral("size")) || item.value(QStringLiteral("size")).toLongLong() <= 0)
+                    item.insert(QStringLiteral("size"), attrs.contains(QStringLiteral("size"))
+                                ? attrs.value(QStringLiteral("size")).toLongLong() : enclosure.value(QStringLiteral("length")));
+                items << item;
+            } else if (isCaps && n == QLatin1String("category")) {
+                cat.insert(QStringLiteral("subcats"), subcats);
+                cats << cat;
+            }
+        }
+    }
+    if (r.hasError() || (!rss && !isCaps)) {
+        *ok = false;
+        *error = ApiClient::tr("Unexpected answer (is this a Newznab or Torznab address?)");
+        return QVariant();
+    }
+    *ok = true;
+    if (isCaps) {
+        caps.insert(QStringLiteral("caps"), true);
+        caps.insert(QStringLiteral("server"), server);
+        caps.insert(QStringLiteral("limits"), limits);
+        caps.insert(QStringLiteral("categories"), cats);
+        return caps;
+    }
+    out.insert(QStringLiteral("title"), channelTitle);
+    out.insert(QStringLiteral("items"), items);
+    return out;
+}
+
 // Strict percent-encoding (QUrlQuery leaves '+' alone, which servers read as space).
 QByteArray formEncode(const QVariantMap &form)
 {
@@ -371,6 +485,14 @@ bool safeToRepeat(const QString &type, const QString &method, const QString &pat
     }
     if (method.toUpper() != QLatin1String("GET"))
         return false;
+    if (type == QLatin1String("mylar3")) {             // its actions are GETs too: only the reading commands repeat
+        const QUrlQuery q(path.startsWith(QLatin1Char('?')) ? path.mid(1) : path);
+        static const QStringList reading = { QStringLiteral("getVersion"), QStringLiteral("getIndex"),
+            QStringLiteral("getComic"), QStringLiteral("getUpcoming"), QStringLiteral("getWanted"),
+            QStringLiteral("getHistory"), QStringLiteral("findComic"), QStringLiteral("getComicInfo"),
+            QStringLiteral("getIssueInfo"), QStringLiteral("getReadList"), QStringLiteral("getStoryArc") };
+        return reading.contains(q.queryItemValue(QStringLiteral("cmd")));
+    }
     if (type == QLatin1String("tautulli")) {           // its actions are GETs too: only stopping a stream changes
         const QUrlQuery q(path);
         return !q.queryItemValue(QStringLiteral("cmd")).startsWith(QLatin1String("terminate"));
@@ -624,6 +746,50 @@ void ApiClient::sendOpenLibrary(const QString &method, const QString &path, cons
     });
 }
 
+// ComicVine (comicvine.gamespot.com) for the comic lists on Discover: only when the user switched that on (Settings)
+// and entered their own key; reading only. Approved by Dos (2026-12-25) for exactly this, its cover images included.
+// path: "/issues/?filter=…" (the API's own resource path); the key and format=json are added here.
+void ApiClient::sendComicVine(const QString &method, const QString &path, const QJSValue &callback, int timeoutMs,
+                              int retried)
+{
+    followNetwork();
+    if (!ServiceManager::comicsAllowed()) {
+        deliver(callback, false, 0, QVariant(), tr("Comic discovery is off (Settings)"));
+        return;
+    }
+    const QString key = ServiceManager::comicVineKeyIfAllowed();
+    if (key.isEmpty()) {
+        deliver(callback, false, 0, QVariant(), tr("Enter your ComicVine API key (Settings)"));
+        return;
+    }
+    if (method.toUpper() != QLatin1String("GET")) {
+        deliver(callback, false, 0, QVariant(), tr("Only reading from ComicVine"));
+        return;
+    }
+    if (!path.startsWith(QLatin1Char('/'))) {               // "@other.host/…" would leave the approved host
+        deliver(callback, false, 0, QVariant(), tr("Invalid ComicVine path"));
+        return;
+    }
+    QString base = QString::fromLocal8Bit(qgetenv("SOARR_CV_URL"));       // tests: the mock server
+    if (base.isEmpty())
+        base = QStringLiteral("https://comicvine.gamespot.com/api");
+    QUrl url(base + path);
+    QUrlQuery q(url.query());
+    q.addQueryItem(QStringLiteral("api_key"), key);
+    q.addQueryItem(QStringLiteral("format"), QStringLiteral("json"));
+    url.setQuery(q);
+    QNetworkRequest req(url);
+    req.setRawHeader("Accept", "application/json");
+    req.setRawHeader("User-Agent", "Soarr (Sailfish OS app)");   // ComicVine refuses clients without a name
+    QVariantMap svc;
+    svc.insert(QStringLiteral("type"), QStringLiteral("comicvine"));
+    QNetworkReply *reply = m_nam->get(req);
+    prepare(reply, svc, timeoutMs);
+    connect(reply, &QNetworkReply::finished, this, [=]() {
+        handleFinished(reply, svc, method, path, QVariant(), callback, timeoutMs, retried | Rerouted | LoggedIn);
+    });
+}
+
 // Where book covers come from: Open Library's cover host, only while book discovery is on (else "")
 QString ApiClient::coverBase() const
 {
@@ -655,6 +821,10 @@ void ApiClient::send(const QVariantMap &service, const QString &methodIn, const 
     }
     if (type == QLatin1String("listenbrainz")) {
         sendListenBrainz(methodIn, path, callback, timeoutMs, retried);
+        return;
+    }
+    if (type == QLatin1String("comicvine")) {
+        sendComicVine(methodIn, path, callback, timeoutMs, retried);
         return;
     }
     if (type == QLatin1String("openlibrary")) {
@@ -787,6 +957,44 @@ void ApiClient::send(const QVariantMap &service, const QString &methodIn, const 
         url.setQuery(q);
         if (!user.isEmpty())
             req.setRawHeader("Authorization", basicAuth(user, pass));
+    } else if (type == QLatin1String("newznab")) {
+        // Newznab / Torznab: <address>/api?t=…&apikey=… (unless the address ends with /api already; Prowlarr's
+        // and Jackett's feeds end with /api). An answer is XML (newznabAnswer)
+        url = QUrl(base.endsWith(QLatin1String("/api")) ? base : base + QStringLiteral("/api"));
+        QUrlQuery q(path.startsWith(QLatin1Char('?')) ? path.mid(1) : path);
+        if (!apiKey.isEmpty())
+            q.addQueryItem(QStringLiteral("apikey"), apiKey);
+        url.setQuery(q);
+        req.setRawHeader("Accept", "application/rss+xml, application/xml, text/xml");
+        if (!user.isEmpty())
+            req.setRawHeader("Authorization", basicAuth(user, pass));
+    } else if (type == QLatin1String("jackett")) {
+        // Jackett: its search takes the key in the query (apikey=); the rest of its API wants the web
+        // interface's session cookie (jackettLogin, with the admin password when one is set)
+        url = QUrl(base + path);
+        QUrlQuery q(url.query());
+        if (!apiKey.isEmpty() && !q.hasQueryItem(QStringLiteral("apikey")))
+            q.addQueryItem(QStringLiteral("apikey"), apiKey);
+        url.setQuery(q);
+        if (isStructured(body))
+            payload = QJsonDocument::fromVariant(body).toJson(QJsonDocument::Compact);
+        req.setHeader(QNetworkRequest::ContentTypeHeader, QStringLiteral("application/json"));
+    } else if (type == QLatin1String("mylar3")) {
+        // Mylar3: /api?apikey=…&cmd=… (Headphones' API); actions are GETs too (safeToRepeat)
+        url = QUrl(base + QStringLiteral("/api"));
+        QUrlQuery q(path.startsWith(QLatin1Char('?')) ? path.mid(1) : path);
+        q.addQueryItem(QStringLiteral("apikey"), apiKey);
+        url.setQuery(q);
+        if (!user.isEmpty())
+            req.setRawHeader("Authorization", basicAuth(user, pass));
+    } else if (type == QLatin1String("tracearr")) {
+        // Tracearr's public API: the key (trr_pub_…) as a bearer token
+        url = QUrl(base + path);
+        if (!apiKey.isEmpty())
+            req.setRawHeader("Authorization", "Bearer " + apiKey.toUtf8());
+        if (isStructured(body))
+            payload = QJsonDocument::fromVariant(body).toJson(QJsonDocument::Compact);
+        req.setHeader(QNetworkRequest::ContentTypeHeader, QStringLiteral("application/json"));
     } else if (type == QLatin1String("rtorrent")) {
         // XML-RPC: {method, params} as a methodCall to <address>/RPC2 (unless the address ends with it already);
         // basic auth when set (ruTorrent / web server in front)
@@ -976,6 +1184,30 @@ void ApiClient::handleFinished(QNetworkReply *reply, const QVariantMap &service,
         deliver(callback, false, status, QVariant(), tr("qBittorrent needs a username and password (edit the service)"));
         return;
     }
+    // Jackett: a search (…/results…) goes by the API key alone; 401 there is a wrong key
+    if (type == QLatin1String("jackett") && status == 401 && path.contains(QLatin1String("/results"))) {
+        deliver(callback, false, 401, QVariant(), tr("Wrong API key (see the top of Jackett's page)"));
+        return;
+    }
+    // Jackett: its API sends a request without a session to the login page (302) or answers 401: log in
+    // (the admin password, or none), then once more
+    if (type == QLatin1String("jackett") && !(retried & LoggedIn)
+            && (status == 401 || ((status == 301 || status == 302)
+                                  && QString::fromUtf8(reply->rawHeader("Location")).contains(QLatin1String("/UI/Login"))))) {
+        qbitLoginShared(service, [=](bool lok, const QString &lerr) {
+            if (lok)
+                send(service, method, path, body, callback, timeoutMs, retried | LoggedIn);
+            else
+                deliver(callback, false, status, QVariant(), lerr);
+        });
+        return;
+    }
+    // Still refused after logging in: Jackett answers a wrong password with the same redirect as a right one
+    if (type == QLatin1String("jackett") && (status == 401 || ((status == 301 || status == 302)
+            && QString::fromUtf8(reply->rawHeader("Location")).contains(QLatin1String("/UI/Login"))))) {
+        deliver(callback, false, 401, QVariant(), tr("Jackett login failed (check the admin password)"));
+        return;
+    }
     // A redirect: followed only on the same server (http → https, a path with a slash), at most 3 times, and only
     // for requests without a body (that one isn't kept); anything else is reported. Qt would follow it anywhere
     // and send the API key and login along.
@@ -1065,6 +1297,21 @@ void ApiClient::handleFinished(QNetworkReply *reply, const QVariantMap &service,
             ok = false;
             error = m.value(QStringLiteral("error")).toString();
         }
+    } else if (type == QLatin1String("comicvine") && data.type() == QVariant::Map
+               && data.toMap().contains(QStringLiteral("status_code"))
+               && data.toMap().value(QStringLiteral("status_code")).toInt() != 1) {
+        // {error: "Invalid API Key" / "Rate limit exceeded…", status_code: 100 / 107 …} (also with HTTP 200)
+        ok = false;
+        error = QStringLiteral("ComicVine: ") + data.toMap().value(QStringLiteral("error")).toString();
+    } else if (ok && type == QLatin1String("comicvine") && data.type() == QVariant::Map) {
+        data = data.toMap().value(QStringLiteral("results"));      // {error: "OK", status_code: 1, results}
+    } else if (ok && (type == QLatin1String("listenbrainz") || type == QLatin1String("openlibrary"))
+               && data.type() == QVariant::String) {
+        // A web page instead of data: ListenBrainz at times answers every app with a browser check (HTTP 200)
+        ok = false;
+        error = type == QLatin1String("listenbrainz")
+            ? tr("ListenBrainz sent a web page instead of the list (it may be checking for browsers). Try again later.")
+            : tr("Open Library sent a web page instead of the list. Try again later.");
     } else if (type == QLatin1String("unraid") && data.type() == QVariant::Map
                && data.toMap().value(QStringLiteral("errors")).type() == QVariant::List
                && !data.toMap().value(QStringLiteral("errors")).toList().isEmpty()) {
@@ -1075,8 +1322,24 @@ void ApiClient::handleFinished(QNetworkReply *reply, const QVariantMap &service,
         data = data.toMap().value(QStringLiteral("data"));
     } else if (ok && type == QLatin1String("proxmox")) {
         data = data.toMap().value(QStringLiteral("data"));       // {data: …}
+    } else if (ok && type == QLatin1String("mylar3") && data.type() == QVariant::Map
+               && data.toMap().value(QStringLiteral("success")).type() == QVariant::Bool
+               && !data.toMap().value(QStringLiteral("success")).toBool()) {
+        // {success: false, error: {code, message}} with HTTP 200 (API off, wrong key, missing parameter)
+        ok = false;
+        error = data.toMap().value(QStringLiteral("error")).toMap().value(QStringLiteral("message")).toString();
+        if (error.isEmpty())
+            error = tr("Mylar3 said no");
+    } else if (ok && type == QLatin1String("mylar3") && data.type() == QVariant::String
+               && QString::fromUtf8(raw).trimmed().startsWith(QLatin1Char('<'))) {
+        // An HTML page (its error page, e.g. a search without a ComicVine key, or a login page)
+        ok = false;
+        error = tr("Mylar3 couldn't do this (is its ComicVine API key set?)");
     } else if (ok && type == QLatin1String("rtorrent")) {
         data = xmlRpcAnswer(raw, &ok, &error);
+    } else if (type == QLatin1String("newznab") && (ok || raw.contains("<error"))) {
+        // Also an error answer: indexers send <error code description/> with HTTP 200 or 4xx
+        data = newznabAnswer(raw, &ok, &error);
     } else if (ok && type == QLatin1String("transmission")) {
         // {result: "success" or what went wrong, arguments}
         const QVariantMap m = data.toMap();
@@ -1124,6 +1387,11 @@ void ApiClient::handleFinished(QNetworkReply *reply, const QVariantMap &service,
                     : tr("Transmission login failed (check username / password)");
         else if (status == 401 || status == 403)
             fallback = tr("Unauthorized (check API key / credentials)");
+        else if (type == QLatin1String("mylar3") && status == 500)
+            // Its error page names the code that failed: a ComicVine search (no key) or something else
+            fallback = raw.contains("findComic") || raw.contains("comicvine") || raw.contains("ComicVine")
+                    ? tr("Mylar3 couldn't do this (is its ComicVine API key set?)")
+                    : tr("Mylar3 ran into an error (see its log)");
         else if (reply->error() == QNetworkReply::OperationCanceledError)
             fallback = tr("Request timed out");
         // Nothing answered at the outside address either (it is tried after home): most often the VPN is off
@@ -1153,8 +1421,9 @@ void ApiClient::qbitLoginShared(const QVariantMap &service, std::function<void(b
     waiting << done;
     if (waiting.size() > 1)
         return;                                     // a login for this service is already out
-    auto login = service.value(QStringLiteral("type")).toString() == QLatin1String("deluge")
-            ? &ApiClient::delugeLogin : &ApiClient::qbitLogin;
+    const QString loginType = service.value(QStringLiteral("type")).toString();
+    auto login = loginType == QLatin1String("deluge") ? &ApiClient::delugeLogin
+               : loginType == QLatin1String("jackett") ? &ApiClient::jackettLogin : &ApiClient::qbitLogin;
     (this->*login)(service, [this, key](bool ok, const QString &err) {
         if (ok)
             m_qbitRefused.remove(key);
@@ -1288,6 +1557,67 @@ void ApiClient::delugeLogin(const QVariantMap &service, std::function<void(bool,
         QString err;
         if (!ok) {
             err = answered ? tr("Deluge login failed (check the password)") : safeError(reply->errorString());
+            if (answered)
+                m_qbitRefused.insert(qbitKey(service), qMakePair(QDateTime::currentMSecsSinceEpoch(), err));
+        }
+        done(ok, err);
+    });
+}
+
+void ApiClient::jackettLogin(const QVariantMap &service, std::function<void(bool, QString)> done)
+{
+    followNetwork();
+    switch (route(service, [=]() { jackettLogin(service, done); })) {
+    case Wait:
+        return;
+    case Outside:
+        jackettLogin(viaOutside(service), done);
+        return;
+    case Primary:
+        break;
+    }
+
+    const QString base = baseUrl(service);
+    QNetworkRequest req(QUrl(base + QStringLiteral("/UI/Dashboard")));
+    if (!MdnsResolver::rewrite(req)) {
+        const QString host = req.url().host();
+        const QVariantMap outside = viaOutside(service);
+        if (!outside.isEmpty() && MdnsResolver::missingRecently(host)) {
+            jackettLogin(outside, done);
+            return;
+        }
+        m_mdns.resolve(host, [=](const QString &ip) {
+            if (!ip.isEmpty())
+                jackettLogin(service, done);
+            else if (!outside.isEmpty())
+                jackettLogin(outside, done);
+            else
+                done(false, tr("%1 not found on the local network (mDNS)").arg(host));
+        });
+        return;
+    }
+    req.setHeader(QNetworkRequest::ContentTypeHeader, QStringLiteral("application/x-www-form-urlencoded"));
+
+    // The login form: its admin password (empty when none is set); the session cookie goes into the jar
+    QVariantMap form;
+    form.insert(QStringLiteral("password"), service.value(QStringLiteral("password")).toString());
+    QNetworkReply *reply = m_nam->post(req, formEncode(form));
+    prepare(reply, service, 20000);
+    connect(reply, &QNetworkReply::finished, this, [this, reply, service, done]() {
+        reply->deleteLater();
+        if (reply->property("soarrNetworkChanged").toBool()) {     // aborted by a network change: log in again there
+            jackettLogin(original(service), done);
+            return;
+        }
+        const int status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+        reply->readAll();
+        // Logged in: 302 to the dashboard. A wrong password: 302 back to the login page (or the page itself)
+        const QString to = QString::fromUtf8(reply->rawHeader("Location"));
+        const bool answered = status == 200 || status == 301 || status == 302;
+        const bool ok = (status == 301 || status == 302) && !to.contains(QLatin1String("/UI/Login"));
+        QString err;
+        if (!ok) {
+            err = answered ? tr("Jackett login failed (check the admin password)") : safeError(reply->errorString());
             if (answered)
                 m_qbitRefused.insert(qbitKey(service), qMakePair(QDateTime::currentMSecsSinceEpoch(), err));
         }

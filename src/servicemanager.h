@@ -22,6 +22,8 @@ class ServiceManager : public QObject
     Q_PROPERTY(bool onlineDiscover READ onlineDiscover WRITE setOnlineDiscover NOTIFY prefsChanged)
     Q_PROPERTY(bool onlineMusic READ onlineMusic WRITE setOnlineMusic NOTIFY prefsChanged)
     Q_PROPERTY(bool onlineBooks READ onlineBooks WRITE setOnlineBooks NOTIFY prefsChanged)
+    Q_PROPERTY(bool onlineComics READ onlineComics WRITE setOnlineComics NOTIFY prefsChanged)
+    Q_PROPERTY(bool hasComicVineKey READ hasComicVineKey NOTIFY prefsChanged)
     Q_PROPERTY(bool hasTmdbKey READ hasTmdbKey NOTIFY prefsChanged)
     Q_PROPERTY(bool builtinTmdbKey READ builtinTmdbKey CONSTANT)
     Q_PROPERTY(bool ownTmdbKey READ ownTmdbKey NOTIFY prefsChanged)
@@ -90,6 +92,14 @@ public:
     bool onlineBooks() const;
     void setOnlineBooks(bool on);
     static bool booksAllowed();               // for ApiClient and the image loader, thread-safe
+    // The user allows talking to ComicVine (comicvine.gamespot.com: its API and cover images) for the comic lists
+    // on Discover, with the user's own key (none built in); off by default. Approved by Dos (2026-12-25) for that.
+    bool onlineComics() const;
+    void setOnlineComics(bool on);
+    static bool comicsAllowed();              // for ApiClient and the image loader, thread-safe
+    bool hasComicVineKey() const;
+    Q_INVOKABLE void setComicVineKey(const QString &key);   // stored encrypted; empty removes it
+    static QString comicVineKeyIfAllowed();   // "" while comic discovery is off
 
     // Thread-safe; used by the QML image loader NAM.
     static bool isInsecureHost(const QString &host);
