@@ -77,6 +77,7 @@ private:
     void sendTmdb(const QString &method, const QString &path, const QJSValue &callback, int timeoutMs, int retried);
     void sendComicVine(const QString &method, const QString &path, const QJSValue &callback, int timeoutMs,
                        int retried);
+    void sendAniList(const QVariant &body, const QJSValue &callback, int timeoutMs, int retried);
     void sendOpenLibrary(const QString &method, const QString &path, const QJSValue &callback, int timeoutMs,
                          int retried);
     void sendListenBrainz(const QString &method, const QString &path, const QJSValue &callback, int timeoutMs,

@@ -87,8 +87,8 @@ and switches access back on. Tests: `SOARR_NET_FAKE` (a file stands for the phon
 
 ## First start, Add server and Edit server
 
-- First start (`Services.setupDone` false): `WelcomeDialog` with the three Discover switches (TMDB; ListenBrainz; Open Library),
-  off unless switched on. Without services it goes on to Add server (`app.goAddServer` → `DashboardPage.goOn`).
+- First start (`Services.setupDone` false): `WelcomeDialog` with the Discover switches (TMDB; ListenBrainz; Open Library;
+  AniList; ComicVine), each with its genre or publisher picker under it, off unless switched on. Without services it goes on to Add server (`app.goAddServer` → `DashboardPage.goOn`).
 - Add server (`ServerDialog`, pull-down on the overview): one address (and an outside address behind a tick),
   tick the services on it with their usual ports (`Logic.serverServices`); the overview saves them and opens each
   one's `ServiceDialog` in turn (`setupQueue`: "1 of 3") for its API key or login.
@@ -109,6 +109,10 @@ and switches access back on. Tests: `SOARR_NET_FAKE` (a file stands for the phon
   books (Open Library, a Chaptarr), comics (ComicVine with the user's own key, a Mylar3; `js/Comics.js`,
   `mylar/ComicDetailPage.qml`). Each only while its switch is on. Comics: the library for marking is Mylar3's
   (`page.comicLibrary`, not `app.store`: Mylar3 isn't an *arr), "Recently downloaded" from its history.
+  Manga (AniList, a Tankarr; `js/Manga.js`, `tankarr/MangaDetailPage.qml`): rows trending, popular, top rated and one
+  per picked genre; the library for marking is Tankarr's (`page.mangaLibrary`, by title: it has no AniList ids);
+  a title is matched to Tankarr's catalogue by the AniList id in its search results (`Manga.tankarrMatch`) to add or
+  open it; "Recently downloaded" from the series' `last_library_update` (Tankarr has no history).
 
 - `DashboardPage` (services overview) is always the first page. With Discover on (`app.discoverOn`: a switch on
   and a service to add to), it attaches `arr/DiscoverPage.qml` to its right (`syncDiscover()` on Active and on `Services.prefsChanged`); off: detached.
@@ -148,8 +152,9 @@ and switches access back on. Tests: `SOARR_NET_FAKE` (a file stands for the phon
   The search on the Books tab goes through Chaptarr (`Books.search`), like the other tabs through their service.
 - Discover tabs: `app.discoverKinds` (Discover.kinds: a switch on and a service to add to); none: no Discover.
 - TMDB requests only via `ApiClient::sendTmdb`, ListenBrainz only via `ApiClient::sendListenBrainz`, Open Library
-  only via `ApiClient::sendOpenLibrary`; covers only from `Api.coverBase()`, and the image loader refuses
-  openlibrary.org hosts while book discovery is off (see API-NOTES, DEVELOPMENT.md: no outside connections unless
+  only via `ApiClient::sendOpenLibrary`, ComicVine only via `ApiClient::sendComicVine`, AniList only via
+  `ApiClient::sendAniList`; covers only from `Api.coverBase()`, and the image loader refuses openlibrary.org,
+  comicvine.gamespot.com and anilist.co hosts while their discovery is off (see API-NOTES, DEVELOPMENT.md: no outside connections unless
   approved).
 
 ## Adding a service type

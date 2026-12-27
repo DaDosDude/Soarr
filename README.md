@@ -1,6 +1,6 @@
 # Soarr
 
-Native Sailfish OS app to manage your self-hosted media stack: Sonarr, Radarr, Lidarr, Whisparr, Chaptarr, Mylar3, NZBGet,
+Native Sailfish OS app to manage your self-hosted media stack: Sonarr, Radarr, Lidarr, Whisparr, Chaptarr, Mylar3, Tankarr, NZBGet,
 SABnzbd, qBittorrent, Transmission, Deluge and rTorrent, Prowlarr, Jackett and Newznab / Torznab indexers, Bazarr, Seerr, Tautulli
 and Tracearr, Proxmox and Unraid. Talks only to your own servers (Discover's online lists only
 when you switch them on).
@@ -11,6 +11,8 @@ when you switch them on).
 - Chaptarr: authors and their books, each an ebook or an audiobook; add an author as ebooks, audiobooks or both
 - Mylar3: your comics and their issues (want and search, skip), pause, refresh or delete a comic, wanted, this
   week's issues, history, and adding a comic (Mylar3 finds it on ComicVine)
+- Tankarr: your manga and their volumes (monitor, ignore), monitoring per series, search missing, refresh, delete,
+  wanted (search all), the queue with import and retry, and adding a series (Tankarr finds it in its catalogue)
 - Calendar of upcoming episodes, movie, album and book releases
 - Discover (optional, off by default; each tab only when you have the service it adds to): trending, coming soon and top rated movies and series from TMDB; each
   title with summary, ratings (TMDB, plus IMDb, Rotten Tomatoes and Metacritic from your Radarr), trailers,
@@ -23,7 +25,9 @@ when you switch them on).
   your Chaptarr keeps)
 - Discover comics (optional, off by default, with your own free ComicVine key): new issues this week, new series and
   new issues from the publishers you pick, with covers and descriptions, from ComicVine; add a series to your Mylar3
-- Discover starts with "Recently downloaded": what your Radarr, Sonarr, Lidarr, Chaptarr or Mylar3 got lately
+- Discover manga (optional, off by default): trending, popular and top rated manga and manhwa and popular ones in the
+  genres you pick, with covers and descriptions, from AniList; add a series to your Tankarr
+- Discover starts with "Recently downloaded": what your Radarr, Sonarr, Lidarr, Chaptarr, Mylar3 or Tankarr got lately
 - Downloads: one swipe from the overview, everything downloading on all your downloaders
 - Server information at the bottom of the overview: free disk space and issues at a glance; a tap shows disk space per
   disk, the issues your *arr services report, and what was downloaded per day over the last two weeks
@@ -63,7 +67,7 @@ when you switch them on).
 
 ## Status
 
-Version 0.7.0. Built for Sailfish OS 5.1 and later (aarch64); tested on a Jolla Phone 2026 with Sailfish OS
+Version 0.7.1. Built for Sailfish OS 5.1 and later (aarch64); tested on a Jolla Phone 2026 with Sailfish OS
 5.2. Passes the Harbour validator but is not in the Jolla Store yet.
 
 | Service | State |
@@ -73,6 +77,7 @@ Version 0.7.0. Built for Sailfish OS 5.1 and later (aarch64); tested on a Jolla 
 | Whisparr v2, v3 | Library, details, search, add, queue, wanted, history, calendar |
 | Chaptarr | Authors, books (ebook / audiobook), search, add, queue, wanted, history, calendar, Discover books |
 | Mylar3 | Comics and their issues (want, skip, search), pause, refresh, delete, wanted, this week, history, add, Discover comics |
+| Tankarr | Manga and their volumes (monitor, ignore), search missing, refresh, delete, wanted, queue (import, retry), add, Discover manga |
 | NZBGet, SABnzbd | Queue, history (retry), speed limit, add `.nzb` |
 | qBittorrent, Transmission, Deluge, rTorrent | List, start/stop, recheck, delete, speed limits, add magnet links and `.torrent` |
 | Prowlarr | Indexers (status, enable/disable, test), search across all indexers and grab or send to your downloader, statistics, history |
@@ -124,5 +129,6 @@ GPLv3 or later, see [LICENSE](LICENSE). Copyright (C) 2026 DosDude.
 This product uses the TMDB API but is not endorsed or certified by TMDB.
 
 Service icons: [dashboard-icons](https://github.com/homarr-labs/dashboard-icons) by Homarr Labs, Apache License 2.0
-(see `qml/images/services/LICENSE`), resized to 128 px; Portainer also in its dark-background variant. All product
+(see `qml/images/services/LICENSE`), resized to 128 px; Portainer also in its dark-background variant. Tankarr's icon
+is drawn from its own logo ([Tankarr](https://github.com/Renzodef/tankarr), GPL-3.0). All product
 names and logos belong to their owners and only identify the services.

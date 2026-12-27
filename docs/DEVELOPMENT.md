@@ -24,7 +24,8 @@ same stack: read it before changing code, and add to it when a new one turns up)
 - **No outside connections unless manually approved by the maintainer.** Soarr connects only to the servers the user
   configured. Any other host needs the maintainer's explicit approval first, for exactly the use approved; this is about
   not connecting to things the maintainer doesn't want. No analytics, no push services. (Lookup results may show
-  TVDB/TMDB poster URLs because that is what *arr returns.) Approved so far:
+  TVDB/TMDB poster URLs because that is what *arr returns; likewise Tankarr's cover URLs, e.g. images.mangabaka.dev,
+  because that is what Tankarr returns.) Approved so far:
   - TMDB (themoviedb.org, 2026-12-06): the Discover lists for movies and series, only after the user switched on
     "Discover online" (off by default), only through `ApiClient::sendTmdb`. Soarr's own key is built in from
     `tmdb.key` (never in git); a user's own key goes first.
@@ -36,6 +37,13 @@ same stack: read it before changing code, and add to it when a new one turns up)
     and covers (with archive.org, where many covers redirect to; approved the same day), only after the user
     switched on "Discover books online" (off by default), only through
     `ApiClient::sendOpenLibrary` (GET only) and `Api.coverBase()`. Adding goes through the user's Chaptarr.
+  - ComicVine (comicvine.gamespot.com and its cover images, 2026-12-25): the Discover comics lists, their details and
+    covers, only after the user switched on "Discover comics online" (off by default), only through
+    `ApiClient::sendComicVine`, GET only, with the user's own key (none built in). Adding goes through the user's Mylar3.
+  - AniList (graphql.anilist.co and its cover images on s4.anilist.co, no key, 2026-12-27): the Discover manga lists
+    (trending, popular, top rated, genres) and details, only after the user switched on "Discover manga online" (off
+    by default), only through `ApiClient::sendAniList`, reading only (GraphQL queries, no mutations). Adding goes
+    through the user's Tankarr.
   Nothing else from these services, and no other outside service, unless the maintainer explicitly approves it first.
 - **Secrets never in plain text on disk**: always via `ServiceManager` / `SecretStore`.
 - **All HTTP through `Api.call`** (C++ `ApiClient`). No `XMLHttpRequest` in QML.
@@ -127,6 +135,8 @@ qml/pages/prowlarr/, bazarr/   Their pages
 qml/js/Seerr.js, pages/seerr/   Seerr (Overseerr, Jellyseerr): requests, approve/decline, request from Discover
 qml/js/Tautulli.js, Tracearr.js, pages/tautulli/   Tautulli and Tracearr: now playing, history, most watched
 qml/js/Mylar.js, Comics.js, pages/mylar/   Mylar3 (comics: library, issues, wanted, add) and Discover comics (ComicVine, opt-in)
+qml/js/Tankarr.js, Manga.js, pages/tankarr/   Tankarr (manga: library, volumes, wanted, queue with import / retry, add) and
+                       Discover manga (AniList, opt-in)
 qml/js/Jackett.js, Newznab.js, pages/jackett/   Jackett (indexers, search) and one Newznab / Torznab indexer (search; IndexerSearchPage)
 qml/js/Proxmox.js, Unraid.js, pages/server/   Proxmox VE and Unraid: state, disks, VMs and containers
 qml/pages/             DashboardPage, ServerDialog (Add/Edit server), ServiceDialog, ServicePage (placeholder),

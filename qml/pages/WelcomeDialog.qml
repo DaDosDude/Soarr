@@ -3,9 +3,10 @@ import Sailfish.Silica 1.0
 import "../js/Comics.js" as Comics
 import "../js/Music.js" as Music
 import "../js/Books.js" as Books
+import "../js/Manga.js" as Manga
 
 // First start: what Soarr talks to, and whether Discover may use TMDB (movies, series), ListenBrainz (music) and
-// Open Library (books) and ComicVine (comics, with the user's own key); and where the services' web interfaces open. Asked once; all off unless switched on;
+// Open Library (books), ComicVine (comics, with the user's own key) and AniList (manga); and where the services' web interfaces open. Asked once; all off unless switched on;
 // changeable later in Settings.
 Dialog {
     id: dialog
@@ -14,6 +15,8 @@ Dialog {
     property alias music: musicSwitch.checked
     property alias books: booksSwitch.checked
     property alias comics: comicsSwitch.checked
+    property alias manga: mangaSwitch.checked
+    property var mangaGenres: Manga.parseGenres(Services.setting("mangaGenres", "[]"))
     property var publishers: Comics.parsePublishers(Services.setting("comicPublishers", "[]"))
     property var musicGenres: Music.parseGenres(Services.setting("musicGenres", "[]"))
     property var bookGenres: Books.parseGenres(Services.setting("bookGenres", "[]"))
@@ -27,6 +30,8 @@ Dialog {
         musicSwitch.checked = Services.onlineMusic
         booksSwitch.checked = Services.onlineBooks
         comicsSwitch.checked = Services.onlineComics
+        mangaSwitch.checked = Services.onlineManga
+        mangaGenres = Manga.parseGenres(Services.setting("mangaGenres", "[]"))
         publishers = Comics.parsePublishers(Services.setting("comicPublishers", "[]"))
         musicGenres = Music.parseGenres(Services.setting("musicGenres", "[]"))
         bookGenres = Books.parseGenres(Services.setting("bookGenres", "[]"))
@@ -40,6 +45,7 @@ Dialog {
         Services.onlineMusic = music
         Services.onlineBooks = books
         Services.onlineComics = comics
+        Services.onlineManga = manga
         Services.setSetting("webUiIn", webUiInApp ? "app" : "browser")
         Services.setSetting("webUiLogins", webUiInApp && webUiLogins)
         Services.setupDone = true
@@ -122,6 +128,23 @@ Dialog {
                 }
             }
             TextSwitch {
+                id: mangaSwitch
+                text: qsTr("Discover manga online (AniList)")
+                description: qsTr("Manga, manhwa and their covers from AniList (anilist.co, no account needed), added "
+                                  + "through your Tankarr.")
+            }
+            ValueButton {
+                visible: mangaSwitch.checked
+                label: qsTr("Manga genres")
+                value: dialog.mangaGenres.length ? dialog.mangaGenres.map(Manga.genreLabel).join(", ") : qsTr("none")
+                onClicked: {
+                    var p = pageStack.push(Qt.resolvedUrl("arr/MusicGenresPage.qml"), {
+                        picked: dialog.mangaGenres, genreList: Manga.genres(), settingKey: "mangaGenres",
+                        hint: qsTr("Each genre you pick adds a row of popular manga to Discover → Manga.") })
+                    p.changed.connect(function(list) { dialog.mangaGenres = list })
+                }
+            }
+            TextSwitch {
                 id: comicsSwitch
                 text: qsTr("Discover comics online (ComicVine)")
                 description: qsTr("New comics and series from ComicVine (comicvine.gamespot.com) with your own free "
@@ -169,7 +192,7 @@ Dialog {
                 wrapMode: Text.Wrap
                 font.pixelSize: Theme.fontSizeSmall
                 color: Theme.secondaryHighlightColor
-                text: qsTr("Next: your server. Its address once, then tick what runs on it (Sonarr, Radarr, Lidarr, Whisparr, Chaptarr, Mylar3, "
+                text: qsTr("Next: your server. Its address once, then tick what runs on it (Sonarr, Radarr, Lidarr, Whisparr, Chaptarr, Mylar3, Tankarr, "
                            + "NZBGet, SABnzbd, qBittorrent, Transmission, Deluge, rTorrent, Prowlarr, Jackett, Bazarr, Seerr, Tautulli, Tracearr, Proxmox, Unraid, and others to open such as Plex or Home Assistant); "
                            + "after that each one's API key or login. "
                            + "Has it got an address for outside your home too (VPN, reverse proxy)? Tick that and enter it as well.")

@@ -57,6 +57,8 @@ def mylar(h, u, q):
                                "TypeError: 'NoneType' object is not iterable</pre></body></html>", "text/html")
         return h.send(200, [{"name": "Saga", "comicid": "49901", "comicyear": "2012", "issues": "72", "publisher": "Image"},
                             {"name": "Paper Girls", "comicid": "83140", "comicyear": "2015", "issues": "30", "publisher": "Image"}])
+    if c == "addComic" and one("id") == "busy":      # Mylar3's web server with no free thread: 408
+        return h.send(408, "Request Timeout", "text/plain")
     if c == "addComic":
         ADDED.append(one("id")); return ok(h, "Successfully queued up addding id: %s" % one("id"))
     if c in ("queueIssue", "unqueueIssue"):

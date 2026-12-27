@@ -4,10 +4,12 @@ import "../js/Logic.js" as Logic
 import "../js/Music.js" as Music
 import "../js/Books.js" as Books
 import "../js/Comics.js" as Comics
+import "../js/Manga.js" as Manga
 import "../components"
 
 // App-wide settings: start page, online discovery (TMDB) and its key, music discovery (ListenBrainz) and its genres,
-// book discovery (Open Library) and its genres.
+// book discovery (Open Library) and its genres, manga discovery (AniList) and its genres, comic discovery (ComicVine)
+// with its publishers and the user's key.
 Page {
     id: page
     allowedOrientations: Orientation.All
@@ -15,6 +17,7 @@ Page {
     property string genresText: Services.setting("musicGenres", "[]")
     property string bookGenresText: Services.setting("bookGenres", "[]")
     property string comicPublishersText: Services.setting("comicPublishers", "[]")
+    property string mangaGenresText: Services.setting("mangaGenres", "[]")
     property string webUiIn: Services.setting("webUiIn", "browser") === "app" ? "app" : "browser"
     readonly property var hiddenServices: Services.services.filter(function(s) { return !!s.hidden })
 
@@ -304,6 +307,31 @@ Page {
                         picked: Books.parseGenres(page.bookGenresText), genreList: Books.genres(), settingKey: "bookGenres",
                         hint: qsTr("Each genre you pick adds a row of popular books to Discover → Books.") })
                     p.changed.connect(function(list) { page.bookGenresText = JSON.stringify(list) })
+                }
+            }
+
+            TextSwitch {
+                id: mangaSwitch
+                text: qsTr("Discover manga online (AniList)")
+                description: qsTr("Soarr then also talks to AniList (anilist.co, no account needed) for lists of trending, "
+                                  + "popular and top rated manga and the genres you pick, their covers and descriptions. "
+                                  + "Shows when you have a Tankarr; adding goes through it.")
+                automaticCheck: false
+                checked: Services.onlineManga
+                onClicked: Services.onlineManga = !Services.onlineManga
+            }
+            ValueButton {
+                visible: Services.onlineManga
+                label: qsTr("Manga genres")
+                value: {
+                    var g = Manga.parseGenres(page.mangaGenresText)
+                    return g.length ? g.map(Manga.genreLabel).join(", ") : qsTr("none")
+                }
+                onClicked: {
+                    var p = pageStack.push(Qt.resolvedUrl("arr/MusicGenresPage.qml"), {
+                        picked: Manga.parseGenres(page.mangaGenresText), genreList: Manga.genres(), settingKey: "mangaGenres",
+                        hint: qsTr("Each genre you pick adds a row of popular manga to Discover → Manga.") })
+                    p.changed.connect(function(list) { page.mangaGenresText = JSON.stringify(list) })
                 }
             }
 

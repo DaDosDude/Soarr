@@ -33,6 +33,7 @@ Page {
         Mylar.add(Api, svc, seed.volumeId, function(ok, st, d, err) {
             if (typeof page !== "undefined" && page) { page.adding = false; if (ok) page.added = true }
             app.notify(ok ? qsTr("Added %1 to %2").arg(title).arg(svc.name) : err)
+            if (ok) app.store.touched(svc)
         })
     }
 

@@ -54,6 +54,7 @@ bool g_onlineDiscover = false;
 bool g_onlineMusic = false;               // ListenBrainz for Discover music (same mutex)
 bool g_onlineBooks = false;               // Open Library for Discover books (same mutex)
 bool g_onlineComics = false;              // ComicVine for Discover comics (same mutex)
+bool g_onlineManga = false;               // AniList for Discover manga (same mutex)
 QString g_comicVineKey;                   // the user's own ComicVine key (same mutex)
 QString g_tmdbKey;
 
@@ -90,6 +91,7 @@ QVariantList ServiceManager::serviceTypes() const
         << typeEntry("whisparr3", "Whisparr v3", "media", "apikey", "http://nas:6969")
         << typeEntry("chaptarr", "Chaptarr", "media", "apikey", "http://nas:8789")
         << typeEntry("mylar3", "Mylar3", "media", "apikey", "http://nas:8090")
+        << typeEntry("tankarr", "Tankarr", "media", "apikey", "http://nas:8787")
         << typeEntry("nzbget", "NZBGet", "download", "userpass", "http://nas:6789")
         << typeEntry("sabnzbd", "SABnzbd", "download", "apikey", "http://nas:8080")
         << typeEntry("qbittorrent", "qBittorrent", "download", "userpass", "http://nas:8080")
@@ -421,6 +423,7 @@ QVariantMap ServiceManager::applyBackup(const QVariantMap &data)
         g_onlineMusic = prefs.value(QStringLiteral("onlineMusic")).toBool();
         g_onlineBooks = prefs.value(QStringLiteral("onlineBooks")).toBool();
         g_onlineComics = prefs.value(QStringLiteral("onlineComics")).toBool();
+        g_onlineManga = prefs.value(QStringLiteral("onlineManga")).toBool();
     }
     setTmdbKey(data.value(QStringLiteral("tmdbKey")).toString());     // the own TMDB key, or none
     setComicVineKey(data.value(QStringLiteral("comicVineKey")).toString());
@@ -607,7 +610,7 @@ void ServiceManager::setSetupDone(bool done)
 QString ServiceManager::startPage() const
 {
     // Not picked yet: Discover while it is on, else the services overview
-    return setting(QStringLiteral("startPage"), onlineDiscover() || onlineMusic() || onlineBooks() || onlineComics()
+    return setting(QStringLiteral("startPage"), onlineDiscover() || onlineMusic() || onlineBooks() || onlineComics() || onlineManga()
                                                 ? QStringLiteral("discover")
                                                                                   : QStringLiteral("dashboard")).toString();
 }
@@ -645,7 +648,8 @@ void ServiceManager::discoverStartPage(bool on)
     const QString start = startPage();
     if (on && start == QLatin1String("dashboard"))
         setSetting(QStringLiteral("startPage"), QStringLiteral("discover"));
-    else if (!onlineDiscover() && !onlineMusic() && !onlineBooks() && !onlineComics() && start == QLatin1String("discover"))
+    else if (!onlineDiscover() && !onlineMusic() && !onlineBooks() && !onlineComics() && !onlineManga()
+             && start == QLatin1String("discover"))
         setSetting(QStringLiteral("startPage"), QStringLiteral("dashboard"));
 }
 
@@ -724,6 +728,31 @@ bool ServiceManager::comicsAllowed()
     return g_onlineComics;
 }
 
+bool ServiceManager::onlineManga() const
+{
+    QMutexLocker lock(&g_tmdbMutex);
+    return g_onlineManga;
+}
+
+void ServiceManager::setOnlineManga(bool on)
+{
+    if (on == onlineManga())
+        return;
+    setSetting(QStringLiteral("onlineManga"), on);
+    {
+        QMutexLocker lock(&g_tmdbMutex);
+        g_onlineManga = on;
+    }
+    discoverStartPage(on);
+    emit prefsChanged();
+}
+
+bool ServiceManager::mangaAllowed()
+{
+    QMutexLocker lock(&g_tmdbMutex);
+    return g_onlineManga;
+}
+
 bool ServiceManager::hasComicVineKey() const
 {
     QMutexLocker lock(&g_tmdbMutex);
@@ -792,6 +821,7 @@ void ServiceManager::loadTmdb()
         qWarning() << "Soarr: can't decrypt the ComicVine key - re-enter it";
     QMutexLocker lock(&g_tmdbMutex);
     g_onlineComics = setting(QStringLiteral("onlineComics"), false).toBool();
+    g_onlineManga = setting(QStringLiteral("onlineManga"), false).toBool();
     g_comicVineKey = cvKey;
     g_onlineDiscover = setting(QStringLiteral("onlineDiscover"), false).toBool();
     g_onlineMusic = setting(QStringLiteral("onlineMusic"), false).toBool();

@@ -106,7 +106,7 @@ Page {
                 text: qsTr("Soarr talks only to the servers you add (and an indexer's site, when you add one). No analytics, no accounts, no tracking. "
                            + "The exceptions are Discover's lists, only when you switch them on in Settings: "
                            + "movies and series from TMDB, music from ListenBrainz, books from Open Library, "
-                           + "comics from ComicVine (with your own key).")
+                           + "comics from ComicVine (with your own key), manga from AniList.")
             }
 
             SectionHeader { text: qsTr("License") }
@@ -143,8 +143,8 @@ Page {
                 font.pixelSize: Theme.fontSizeExtraSmall
                 color: Theme.secondaryColor
                 text: qsTr("The services Soarr works with are projects of their own; Soarr is not affiliated with them. "
-                           + "Their icons come from dashboard-icons by Homarr Labs (Apache License 2.0) and only "
-                           + "identify the services.")
+                           + "Their icons come from dashboard-icons by Homarr Labs (Apache License 2.0), Tankarr's "
+                           + "from its own logo (GPL-3.0), and only identify the services.")
             }
         }
 

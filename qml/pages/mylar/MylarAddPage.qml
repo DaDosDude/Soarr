@@ -43,6 +43,7 @@ Page {
         if (!id) return app.notify(qsTr("This result has no ComicVine id"))
         Mylar.add(Api, svc, id, function(ok, st, d, err) {
             app.notify(ok ? qsTr("Added %1").arg(r.name || "") : err)
+            if (ok) app.store.touched(svc)
             if (!ok || typeof page === "undefined" || !page) return
             var h = {}
             for (var k in page.have) h[k] = page.have[k]

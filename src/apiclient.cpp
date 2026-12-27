@@ -538,8 +538,15 @@ QString extractError(const QVariant &data, const QString &fallback)
 {
     if (data.type() == QVariant::Map) {
         const QVariantMap m = data.toMap();
-        for (const char *k : {"message", "error", "errorMessage", "title"}) {
+        for (const char *k : {"message", "error", "errorMessage", "title", "detail"}) {
             const QString s = m.value(QLatin1String(k)).toString();
+            if (!s.isEmpty())
+                return s;
+        }
+        // FastAPI (Tankarr) on invalid input (422): {"detail": [{"loc": [...], "msg": "...", "type": "..."}]}
+        const QVariantList detail = m.value(QStringLiteral("detail")).toList();
+        if (!detail.isEmpty() && detail.first().type() == QVariant::Map) {
+            const QString s = detail.first().toMap().value(QStringLiteral("msg")).toString();
             if (!s.isEmpty())
                 return s;
         }
@@ -790,6 +797,41 @@ void ApiClient::sendComicVine(const QString &method, const QString &path, const 
     });
 }
 
+// AniList (graphql.anilist.co) for the manga lists on Discover: only when the user switched that on (Settings); no
+// key, no account. Reading only: a GraphQL query (a "mutation" is refused). Approved by Dos (2026-12-27) for exactly
+// this, its covers (s4.anilist.co) included. body: {query, variables}
+void ApiClient::sendAniList(const QVariant &body, const QJSValue &callback, int timeoutMs, int retried)
+{
+    followNetwork();
+    if (!ServiceManager::mangaAllowed()) {
+        deliver(callback, false, 0, QVariant(), tr("Manga discovery is off (Settings)"));
+        return;
+    }
+    const QVariantMap b = plain(body).toMap();
+    const QString query = b.value(QStringLiteral("query")).toString();
+    if (query.trimmed().isEmpty() || query.contains(QLatin1String("mutation"), Qt::CaseInsensitive)) {
+        deliver(callback, false, 0, QVariant(), tr("Only reading from AniList"));
+        return;
+    }
+    QString base = QString::fromLocal8Bit(qgetenv("SOARR_AL_URL"));       // tests: the mock server
+    if (base.isEmpty())
+        base = QStringLiteral("https://graphql.anilist.co");
+    QNetworkRequest req{QUrl(base)};
+    req.setHeader(QNetworkRequest::ContentTypeHeader, QStringLiteral("application/json"));
+    req.setRawHeader("Accept", "application/json");
+    req.setRawHeader("User-Agent", "Soarr (Sailfish OS app)");
+    QVariantMap out;
+    out.insert(QStringLiteral("query"), query);
+    out.insert(QStringLiteral("variables"), plain(b.value(QStringLiteral("variables"))));
+    QVariantMap svc;
+    svc.insert(QStringLiteral("type"), QStringLiteral("anilist"));
+    QNetworkReply *reply = m_nam->post(req, QJsonDocument::fromVariant(out).toJson(QJsonDocument::Compact));
+    prepare(reply, svc, timeoutMs);
+    connect(reply, &QNetworkReply::finished, this, [=]() {
+        handleFinished(reply, svc, QStringLiteral("POST"), QString(), body, callback, timeoutMs, retried | Rerouted | LoggedIn);
+    });
+}
+
 // Where book covers come from: Open Library's cover host, only while book discovery is on (else "")
 QString ApiClient::coverBase() const
 {
@@ -825,6 +867,10 @@ void ApiClient::send(const QVariantMap &service, const QString &methodIn, const 
     }
     if (type == QLatin1String("comicvine")) {
         sendComicVine(methodIn, path, callback, timeoutMs, retried);
+        return;
+    }
+    if (type == QLatin1String("anilist")) {
+        sendAniList(body, callback, timeoutMs, retried);
         return;
     }
     if (type == QLatin1String("openlibrary")) {
@@ -987,6 +1033,14 @@ void ApiClient::send(const QVariantMap &service, const QString &methodIn, const 
         url.setQuery(q);
         if (!user.isEmpty())
             req.setRawHeader("Authorization", basicAuth(user, pass));
+    } else if (type == QLatin1String("tankarr")) {
+        // Tankarr: its own API under /api, the key in X-Api-Key (it refuses one in the query)
+        url = QUrl(base + path);
+        if (!apiKey.isEmpty())
+            req.setRawHeader("X-Api-Key", apiKey.toUtf8());
+        if (isStructured(body))
+            payload = QJsonDocument::fromVariant(body).toJson(QJsonDocument::Compact);
+        req.setHeader(QNetworkRequest::ContentTypeHeader, QStringLiteral("application/json"));
     } else if (type == QLatin1String("tracearr")) {
         // Tracearr's public API: the key (trr_pub_…) as a bearer token
         url = QUrl(base + path);
@@ -1303,6 +1357,15 @@ void ApiClient::handleFinished(QNetworkReply *reply, const QVariantMap &service,
         // {error: "Invalid API Key" / "Rate limit exceeded…", status_code: 100 / 107 …} (also with HTTP 200)
         ok = false;
         error = QStringLiteral("ComicVine: ") + data.toMap().value(QStringLiteral("error")).toString();
+    } else if (type == QLatin1String("anilist") && data.type() == QVariant::Map
+               && data.toMap().value(QStringLiteral("errors")).type() == QVariant::List
+               && !data.toMap().value(QStringLiteral("errors")).toList().isEmpty()) {
+        // {errors: [{message, status}], data: null} (also with HTTP 200; 429 when too many requests)
+        ok = false;
+        error = QStringLiteral("AniList: ") + data.toMap().value(QStringLiteral("errors")).toList().first().toMap()
+                .value(QStringLiteral("message")).toString();
+    } else if (ok && type == QLatin1String("anilist") && data.type() == QVariant::Map) {
+        data = data.toMap().value(QStringLiteral("data"));
     } else if (ok && type == QLatin1String("comicvine") && data.type() == QVariant::Map) {
         data = data.toMap().value(QStringLiteral("results"));      // {error: "OK", status_code: 1, results}
     } else if (ok && (type == QLatin1String("listenbrainz") || type == QLatin1String("openlibrary"))
@@ -1387,6 +1450,8 @@ void ApiClient::handleFinished(QNetworkReply *reply, const QVariantMap &service,
                     : tr("Transmission login failed (check username / password)");
         else if (status == 401 || status == 403)
             fallback = tr("Unauthorized (check API key / credentials)");
+        else if (type == QLatin1String("mylar3") && (status == 408 || status == 503))
+            fallback = tr("Mylar3 is busy, try again in a moment");      // its web server ran out of free threads
         else if (type == QLatin1String("mylar3") && status == 500)
             // Its error page names the code that failed: a ComicVine search (no key) or something else
             fallback = raw.contains("findComic") || raw.contains("comicvine") || raw.contains("ComicVine")
@@ -1402,7 +1467,10 @@ void ApiClient::handleFinished(QNetworkReply *reply, const QVariantMap &service,
         }
         if (type == QLatin1String("tmdb") && data.toMap().contains(QStringLiteral("status_message")))
             fallback = QStringLiteral("TMDB: ") + data.toMap().value(QStringLiteral("status_message")).toString();
-        error = extractError(data, fallback);
+        // Mylar3 busy: its answer is only "Request Timeout"; the plain message says more
+        // Tankarr's 401 says only "Not authenticated": Soarr's own text points at the key
+        error = (type == QLatin1String("mylar3") && (status == 408 || status == 503))
+                || (type == QLatin1String("tankarr") && status == 401) ? fallback : extractError(data, fallback);
     }
 
     deliver(callback, ok, status, data, error);

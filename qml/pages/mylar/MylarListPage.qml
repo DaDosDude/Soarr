@@ -40,6 +40,7 @@ Page {
         Mylar.searchWanted(Api, svc, function(ok, st, d, err) {
             if (typeof page !== "undefined" && page) { page.searching = false; if (ok) page.load() }
             app.notify(ok ? qsTr("Search for wanted issues done") : err)
+            if (ok) app.store.touched(svc)
         })
     }
 
@@ -47,6 +48,7 @@ Page {
         var svc = service, name = (r.ComicName || "") + " " + Mylar.issueNo(r.Issue_Number || r.IssueNumber)
         ;(wanting ? Mylar.want : Mylar.skip)(Api, svc, r.IssueID, function(ok, st, d, err) {
             app.notify(ok ? (wanting ? qsTr("Searching for %1").arg(name) : qsTr("Skipped: %1").arg(name)) : err)
+            if (ok) app.store.touched(svc)
             if (ok && typeof page !== "undefined" && page) page.load()
         })
     }

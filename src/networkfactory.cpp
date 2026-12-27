@@ -49,6 +49,10 @@ protected:
                 || host == QLatin1String("archive.org") || host.endsWith(QLatin1String(".archive.org")))
                 && !ServiceManager::booksAllowed())
             req.setUrl(QUrl());              // fails at once, never sent
+        // AniList's covers only while manga discovery is on (approved for Discover manga only, 2026-12-27)
+        if ((host == QLatin1String("anilist.co") || host.endsWith(QLatin1String(".anilist.co")))
+                && !ServiceManager::mangaAllowed())
+            req.setUrl(QUrl());
         // ComicVine's covers only while comic discovery is on (approved for Discover comics only, 2026-12-25)
         if ((host == QLatin1String("comicvine.gamespot.com") || host.endsWith(QLatin1String(".comicvine.gamespot.com")))
                 && !ServiceManager::comicsAllowed())

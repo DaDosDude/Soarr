@@ -712,3 +712,14 @@ Threadfish history reviewed: all 37 commits up to `a48e766` (2026-12-03). Lemmy/
   with that name clashes with them.
 - Fix: other names (`res`, `chaptarrStates`); the page test fails on the warnings it causes.
 - Applies to: every page and component.
+
+## A service's own error text is in a field Soarr doesn't read (FastAPI's `detail`)
+
+- Symptom: an action fails with only a generic "HTTP 409" / "HTTP 500", although the server said why. Found with
+  Tankarr: "Import refused: OCR could not confirm the pages are English…" never reached the screen.
+- Cause: `extractError` knew `message`, `error`, `errorMessage` and `title`; FastAPI servers answer
+  `{"detail": "…"}`, and on invalid input (422) `{"detail": [{"loc": […], "msg": "…"}]}`.
+- Fix: `extractError` reads `detail` as text and as a list (its first `msg`). Where the server's text says less than
+  Soarr's own (Tankarr's 401 "Not authenticated"), Soarr's text stays. Test: `errors=` in the "tankarr" API case.
+- Applies to: every new service type: check what its errors look like (a wrong key, invalid input, a refused action)
+  before relying on the fallback.

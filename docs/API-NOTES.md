@@ -391,6 +391,43 @@ Readarr itself is not supported (retired upstream, its metadata server is gone; 
   last_issue), `/search/?query=&resources=volume`. Covers: `image.medium_url` / `super_url` on
   comicvine.gamespot.com (the image loader lets them through only while the switch is on).
 
+## Tankarr (checked against Tankarr 0.24.3 on Dos's NAS, 2026-12-27)
+
+- FastAPI under `/api`, the key in `X-Api-Key` (Settings → Security → API key; a key in the query gets 401). Errors
+  `{detail: "…"}`, on invalid input (422) `{detail: [{loc, msg, type}]}` (`extractError` reads both). Any other
+  path than the front page answers `{"detail":"Authentication required"}` until logged in, so the service dialog's
+  key button opens the front page (no `keyPage`).
+- `GET /api/system/status` → `{version}`; `GET /api/manga` (the library: id (uuid), title, year, authors, status,
+  cover_url (its metadata source's, e.g. images.mangabaka.dev; Dos allowed them 2026-12-27), monitor_mode,
+  `library_count {unit, downloaded_count, expected_count, missing_count}`, `last_library_update`, last_check_error);
+  `GET|PATCH|DELETE(?delete_files=)` `/api/manga/{id}` (PATCH: monitor_mode all|future|existing|none|on_completion).
+- `GET /api/manga/{id}/units` → `{series_unit, books: [{key "volume:1", volume, owned, status, ignored,
+  volume_monitor_state automatic|monitored|ignored, chapter_range {first, last}}]}`;
+  `PATCH /api/manga/{id}/volumes/{v}/monitoring {state}`; `POST /api/manga/{id}/search`, `/refresh`.
+- `GET /api/wanted` → per series `{manga, chapters: [{volume, chapter}], no_sources}` (series with nothing missing
+  too: left out); `POST /api/wanted/search`.
+- `GET /api/search?q=` (its catalogue; slow, up to a minute) → `{results: [{id "mb:997", provider "catalogue", title,
+  in_library, library_manga_id, external_sources [{source "anilist", url ".../manga/30042"}]}]}`;
+  `POST /api/manga {manga_id, provider, language, monitor_mode, series_unit automatic|chapters|volumes, search_now}`.
+- Queue: `GET /api/jobs`, `GET /api/torrents` (status queued|downloading|completed|importing|imported|failed, qbit_state,
+  progress 0..1, size_bytes, manga_title, manga_cover_url, message); `POST /api/torrents/{id}/import
+  {confirm_language}` (a 34-volume pack took over 5 minutes and goes on after the request timed out; scans its text
+  recognition can't read are refused: "confirm the language to import them"), `POST /api/torrents/{id}/retry`.
+- Setup gotchas (not settings in its web interface, only environment variables): `TANKARR_QBITTORRENT_SAVE_PATH`
+  (default `/data/downloads/tankarr`, given to its qBittorrent category; must be the folder as qBittorrent sees it)
+  and `TANKARR_TORRENT_DOWNLOAD_DIR` (the same folder as Tankarr sees it; without it no import: "torrent download
+  mount is not configured").
+
+## AniList (Discover → Manga, opt-in only, no key; approved by Dos 2026-12-27)
+
+- Only through `ApiClient::sendAniList` (`Api.call({type: "anilist"}, "POST", "", {query, variables})`): refused
+  unless "Discover manga online" is on, and for any query with "mutation"; base `https://graphql.anilist.co`
+  (`SOARR_AL_URL` for tests). Answers `{data}` (unwrapped) or `{errors: [{message, status}]}` ("AniList: …").
+- `Page(page, perPage) { pageInfo { hasNextPage } media(type: MANGA, sort: TRENDING_DESC | POPULARITY_DESC |
+  SCORE_DESC, isAdult: false, genre) {…} }`, `search:` with `SEARCH_MATCH`, `Media(id)` with description and staff
+  (story / art roles are the authors). Covers on s4.anilist.co (the image loader lets them through only while the
+  switch is on). About 90 requests a minute.
+
 ## Proxmox VE (from its API docs; not checked against a real server)
 
 - `https://host:8006/api2/json`, `Authorization: PVEAPIToken=user@realm!tokenid=secret` (Datacenter → Permissions

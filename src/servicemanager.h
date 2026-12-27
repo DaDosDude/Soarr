@@ -23,6 +23,7 @@ class ServiceManager : public QObject
     Q_PROPERTY(bool onlineMusic READ onlineMusic WRITE setOnlineMusic NOTIFY prefsChanged)
     Q_PROPERTY(bool onlineBooks READ onlineBooks WRITE setOnlineBooks NOTIFY prefsChanged)
     Q_PROPERTY(bool onlineComics READ onlineComics WRITE setOnlineComics NOTIFY prefsChanged)
+    Q_PROPERTY(bool onlineManga READ onlineManga WRITE setOnlineManga NOTIFY prefsChanged)
     Q_PROPERTY(bool hasComicVineKey READ hasComicVineKey NOTIFY prefsChanged)
     Q_PROPERTY(bool hasTmdbKey READ hasTmdbKey NOTIFY prefsChanged)
     Q_PROPERTY(bool builtinTmdbKey READ builtinTmdbKey CONSTANT)
@@ -100,6 +101,11 @@ public:
     bool hasComicVineKey() const;
     Q_INVOKABLE void setComicVineKey(const QString &key);   // stored encrypted; empty removes it
     static QString comicVineKeyIfAllowed();   // "" while comic discovery is off
+    // The user allows talking to AniList (graphql.anilist.co, its covers on s4.anilist.co; no key) for the manga lists
+    // on Discover; off by default. Approved by Dos (2026-12-27) for exactly that.
+    bool onlineManga() const;
+    void setOnlineManga(bool on);
+    static bool mangaAllowed();               // for ApiClient and the image loader, thread-safe
 
     // Thread-safe; used by the QML image loader NAM.
     static bool isInsecureHost(const QString &host);

@@ -261,6 +261,15 @@ out (Dos, 2026-12-17). Each new type: the full checklist in ARCHITECTURE.md
   default, the user's own ComicVine key (stored encrypted, in the backup).
 - [ ] Kapowarr: the newer comic manager in the *arr style (a closer fit to the *arr pages); a smaller project.
 
+## Manga (Dos, 2026-12-27: "Build for soarr. Don't forget discovery")
+- [x] Tankarr (2026-12-27; Dos runs it on his NAS): library, a series' volumes (monitor, ignore, as the series),
+  monitoring, search missing, refresh, delete (with or without files), wanted (search all), the queue (jobs and
+  torrents; import now, import confirming the pages are English, retry), add (Tankarr's catalogue, monitoring and
+  units). Covers as Tankarr gives them.
+- [x] Discover → Manga (2026-12-27, AniList approved by Dos that day): trending, popular, top rated, a row per genre
+  the user picks (Settings, first start, the tab), details, search, add to Tankarr (matched by AniList id);
+  "Recently downloaded" from Tankarr (Dos asked). Off by default.
+
 ## Later (on request only)
 - [x] Prowlarr (2026-12-14, Dos asked 2026-12-12): indexers with status (failing until …, disabled), enable/disable,
   test one or all, search across all indexers with grab (Prowlarr's download client), statistics, history.

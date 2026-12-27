@@ -22,6 +22,8 @@ import "../qml/js/Newznab.js" as Newznab
 import "../qml/js/Indexers.js" as Indexers
 import "../qml/js/Mylar.js" as Mylar
 import "../qml/js/Comics.js" as Comics
+import "../qml/js/Tankarr.js" as Tankarr
+import "../qml/js/Manga.js" as Manga
 import "../qml/js/Proxmox.js" as Proxmox
 import "../qml/js/Unraid.js" as Unraid
 import "../qml/js/Transmission.js" as Transmission
@@ -782,6 +784,7 @@ Item {
             out.push("lists=" + w.length + "/" + u.length + "/" + h.length + ":" + h[0].Provider); next() }) }) }) },
         function(next) { Mylar.find(Api, my, "saga", function(ok, st, r) { Mylar.find(Api, my, "nokey", function(ok2, st2, r2, err2) {
             out.push("find=" + r.map(function(x) { return x.name }).join(",") + " nokey=" + ok2 + ":" + err2); next() }) }) },
+        function(next) { Mylar.add(Api, my, "busy", function(okB, stB, dB, errB) { out.push("busy=" + okB + ":" + errB); next() }) },
         function(next) { Mylar.add(Api, my, "83140", function(ok) { Mylar.want(Api, my, "1190001", function(ok2, st2, d2) {
             Mylar.comic(Api, my, "160511", function(ok3, st3, c3) {
               out.push("actions=" + ok + "/" + ok2 + ":" + d2 + ":" + c3.issues[1].status); next() }) }) }) },
@@ -810,7 +813,7 @@ Item {
             + " | lib=Absolute Wonder Woman/2024 · DC Comics · 27 issues,Saga/2012 · Image · 72 issues"
             + " | comic=Absolute Wonder Woman:#27/Wanted,#26/Downloaded,#25/Skipped,#24/Skipped | lists=1/1/1:NZBgeek"
             + " | find=Saga,Paper Girls nokey=false:Mylar3 couldn't do this (is its ComicVine API key set?)"
-            + " | actions=true/true:OK:Wanted | pause=true:Paused del=true:1"
+            + " | busy=false:Mylar3 is busy, try again in a moment | actions=true/true:OK:Wanted | pause=true:Paused del=true:1"
             + " | refresh=true:OK raw=false:Mylar3 ran into an error (see its log)"
             + " | cover=http://h:8090/api?apikey=k1&cmd=getArt&id=160511 | from25=true:1"
             + " | after=27/Wanted,26/Wanted,25/Wanted,24/Skipped none=1/-1 | delq=true", got)
@@ -847,6 +850,87 @@ Item {
             + " | dc=Absolute Wonder Woman,100 Bullets: The US of Anger:false rows=week,new,pub:DC Comics,pub:Image label=New from DC bad=0"
             + " | search=Saga (2012) Image | details=Absolute Wonder Woman/DC Comics/27/#27/Diana in a new world.||Second & last. missing=false:ComicVine: Object Not Found"
             + " | post=false | host=false | week0=true:2026-12-21|2026-12-27", got)
+        }])
+    })
+
+    // Tankarr: its own API with X-Api-Key; library, volumes, monitoring, wanted (series with nothing missing left out),
+    // search with AniList ids, add, queue, delete with files
+    run("tankarr", function(f) {
+      var tk = {id: "TK", name: "Tankarr", type: "tankarr", url: base + "/tk", apiKey: "k1"}
+      var out = []
+      seq([
+        function(next) { Logic.test(Api, tk, function(ok, m) { Logic.summary(Api, tk, function(ok2, t) { out.push("test=" + ok + ":" + m + " sum=" + t); next() }) }) },
+        function(next) { Logic.test(Api, {id: "TK2", type: "tankarr", url: base + "/tk", apiKey: "bad"}, function(ok, m) { out.push("bad=" + ok + ":" + m); next() }) },
+        function(next) { Tankarr.library(Api, tk, function(ok, st, l) { out.push("lib=" + l.map(function(m) { return m.title + "/" + Tankarr.seriesLine(m) }).join(",")); next() }) },
+        function(next) { Tankarr.units(Api, tk, "d05ed5d1-edd9-4db9-a3af-de8c7270c345", function(ok, st, u) {
+            out.push("units=" + u.books.length + ":" + u.books.map(Tankarr.bookLine).slice(1, 3).join("|")); next() }) },
+        function(next) { Tankarr.setVolume(Api, tk, "d05ed5d1-edd9-4db9-a3af-de8c7270c345", "3", "ignored", function(ok) {
+            Tankarr.units(Api, tk, "d05ed5d1-edd9-4db9-a3af-de8c7270c345", function(ok2, st2, u) {
+              out.push("ignore=" + ok + ":" + Tankarr.bookLine(u.books[2]) + ":" + u.books[2].volume_monitor_state); next() }) }) },
+        function(next) { Tankarr.setMonitoring(Api, tk, "8878cd6e", "future", function(ok) { Tankarr.series(Api, tk, "8878cd6e", function(ok2, st2, s) {
+            out.push("mode=" + ok + ":" + Tankarr.monitorLabel(s.monitor_mode)); next() }) }) },
+        function(next) { Tankarr.wanted(Api, tk, function(ok, st, w) { out.push("wanted=" + w.map(function(x) { return x.manga.title + ":" + x.chapters.map(Tankarr.unitName).join("+") }).join(",")); next() }) },
+        function(next) { Tankarr.find(Api, tk, "dragon ball", function(ok, st, r) {
+            out.push("find=" + r.map(function(x) { return x.title + "/" + Tankarr.anilistId(x) + (x.in_library ? "*" : "") }).join(","))
+            Tankarr.add(Api, tk, r[1], "existing", "chapters", false, function(ok2) { next() }) }) },
+        function(next) { Tankarr.queue(Api, tk, function(ok, st, q) { out.push("queue=" + q.jobs.length + "/" + q.torrents.length); next() }) },
+        function(next) { Tankarr.searchMissing(Api, tk, "8878cd6e", function(ok) { Tankarr.searchWanted(Api, tk, function(ok2) {
+            Tankarr.remove(Api, tk, "8878cd6e", true, function(ok3, st3, d3) { Tankarr.library(Api, tk, function(ok4, st4, l4) {
+              out.push("actions=" + ok + "/" + ok2 + "/" + ok3 + ":" + d3.files + ":" + l4.length); next() }) }) }) }) },
+        function(next) { Tankarr.queue(Api, tk, function(ok, st, q) {
+            var t = q.torrents
+            Tankarr.importTorrent(Api, tk, 4, false, function(ok1) { Tankarr.retryTorrent(Api, tk, 7, function(ok2) {
+              Tankarr.importTorrent(Api, tk, 1, false, function(ok3, st3) { Tankarr.importTorrent(Api, tk, 8, false, function(ok5, st5, d5, err5) {
+                Tankarr.setVolume(Api, tk, "d05ed5d1-edd9-4db9-a3af-de8c7270c345", "1", "sometimes", function(ok7, st7, d7, err7) {
+                Tankarr.importTorrent(Api, tk, 8, true, function(ok6) { Tankarr.queue(Api, tk, function(ok4, st4, q4) {
+                out.push("torrents=" + Tankarr.canImport(t[0]) + "/" + Tankarr.canImport(t[1]) + "/" + Tankarr.canRetry(t[2]) + ":"
+                         + q4.torrents[1].status + ":" + q4.torrents[2].status + ":" + st3
+                         + " lang=" + Tankarr.needsLanguage(t[3]) + "/" + Tankarr.canImport(t[3]) + ":" + ok5 + "/" + ok6 + ":" + q4.torrents[3].status + " errors=" + err5 + "|" + err7); next() }) }) }) }) }) }) }) }) },
+        function(next) { Api.call({type: "sonarr", url: base, apiKey: "k1"}, "GET", "/__log", null, function(ok, st, log) {
+            var add = log.filter(function(e) { return e.path === "/tk/api/manga" && e.method === "POST" })[0]
+            out.push("addbody=" + (add ? add.body : "")); next() }) },
+        function() {
+          var got = out.join(" | ")
+          f(got === "test=true:Tankarr 0.24.3 sum=2 series · 74 missing | bad=false:Unauthorized (check API key / credentials)"
+            + " | lib=ATTACK ON TITAN/2009 · Hajime Isayama · 2 of 34 volumes,DRAGON BALL/1984 · Akira Toriyama · 0 of 42 volumes"
+            + " | units=4:Ch. 5–8 · Downloaded|Ch. 9–12 · Missing | ignore=true:Ch. 9–12 · Ignored:ignored | mode=true:Future only"
+            + " | wanted=ATTACK ON TITAN:Volume 3+Volume 4 | find=DRAGON BALL/30042*,Dragonball Z: Rebirth of F/86000"
+            + " | queue=1/4 | actions=true/true/true:true:1 | torrents=false/true/true:imported:queued:409 lang=true/true:false/true:imported"
+            + " errors=Import refused: OCR could not confirm the pages are English; confirm the language to import them.|Input should be 'automatic', 'monitored' or 'ignored'"
+            + ' | addbody={"language":"en","manga_id":"mb:21481","monitor_mode":"existing","provider":"catalogue","search_now":false,"series_unit":"chapters"}', got)
+        }])
+    })
+
+    // AniList (Discover manga): only while switched on; rows, a genre, search, details (staff: story/art only), the
+    // match to Tankarr by AniList id; a mutation refused; errors shown
+    run("anilist", function(f) {
+      var tk = {id: "TA", name: "Tankarr", type: "tankarr", url: base + "/tk", apiKey: "k1"}
+      var out = []
+      Services.onlineManga = false
+      seq([
+        function(next) { Manga.items(Api, "trending", 1, [], function(ok, i, m, err) { out.push("off=" + ok + ":" + err); Services.onlineManga = true; next() }) },
+        function(next) { Manga.items(Api, "trending", 1, [{title: "DRAGON BALL"}], function(ok, i, m) {
+            out.push("trend=" + i.map(function(x) { return x.title + "/" + x.subtitle + "/" + x.rating + (x.inLibrary ? "*" : "") }).join(",") + ":" + m); next() }) },
+        function(next) { Manga.items(Api, "top", 1, [], function(ok, i) { Manga.items(Api, "genre:Horror", 1, [], function(ok2, i2) {
+            out.push("top=" + i.map(function(x) { return x.title }).join(",") + " horror=" + i2.map(function(x) { return x.title }).join(",")
+                     + " rows=" + Manga.rows(["Horror"]).join(",") + " label=" + Manga.rowLabel("genre:Sci-Fi")); next() }) }) },
+        function(next) { Manga.search(Api, "dragon", [], function(ok, r) { out.push("search=" + r.map(function(x) { return x.anilistId }).join(",")); next() }) },
+        function(next) { Manga.details(Api, "30042", function(ok, d) { Manga.details(Api, "999", function(ok2, d2, err2) {
+            out.push("details=" + d.title + "/" + d.year + "/" + Manga.statusLabel(d.status) + "/" + d.volumes + "/" + d.rating + "/" + d.authors.join("+")
+                     + "/" + d.description.replace(/\n/g, "|") + " missing=" + ok2 + ":" + err2)
+            Manga.tankarrMatch(Api, tk, d, "30042", function(ok3, hit) {
+              Manga.tankarrMatch(Api, tk, {title: "Nothing"}, "1", function(ok4, hit4) {
+                out.push("match=" + (hit && hit.id) + ":" + (hit && hit.in_library) + " none=" + ok4 + ":" + hit4); next() }) }) }) }) },
+        function(next) { Api.call({type: "anilist"}, "POST", "", {query: "mutation { SaveMediaListEntry(mediaId: 1) { id } }"}, function(ok, st, d, err) {
+            out.push("mutation=" + ok + ":" + err); next() }) },
+        function(next) { out.push("norm=" + Manga.norm("JoJo's Bizarre: Part 7–Steel") + "|" + Manga.norm("進撃の巨人")); next() },
+        function() {
+          Services.onlineManga = false
+          var got = out.join(" | ")
+          f(got === "off=false:Manga discovery is off (Settings) | trend=Blink Master of the Magic Academy/Manhwa/7.6,Dragon Ball//8.4*:true"
+            + " | top=Berserk,One Piece horror=Chainsaw Man rows=trending,popular,top,genre:Horror label=Popular in Science fiction"
+            + " | search=30042,86508 | details=Dragon Ball/1984/Finished/42/8.4/Akira Toriyama/Son Goku grows up.||(Source: Viz) missing=false:AniList: Not Found."
+            + " | match=mb:997:true none=true:null | mutation=false:Only reading from AniList | norm=jojo s bizarre part 7 steel|進撃の巨人", got)
         }])
     })
 

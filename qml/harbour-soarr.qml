@@ -119,7 +119,8 @@ ApplicationWindow {
 
     // Discover's tabs (movies, series, music): only the ones switched on that have a service to add to
     readonly property var discoverKinds: Discover.kinds(Services.services, Services.onlineDiscover && Services.hasTmdbKey,
-                                                        Services.onlineMusic, Services.onlineBooks, Services.onlineComics)
+                                                        Services.onlineMusic, Services.onlineBooks, Services.onlineComics,
+                                                        Services.onlineManga)
     readonly property bool discoverOn: discoverKinds.length > 0
 
     // Discover is attached to the overview (DashboardPage): it goes there as soon as the overview is active

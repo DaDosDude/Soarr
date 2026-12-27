@@ -2242,6 +2242,111 @@ Services.onlineComics = false
 Services.setComicVineKey("")
 Services.remove(T.myId)
 ---
+// --- Tankarr: library, a series (its volumes, ignore one, monitoring), wanted / queue, add a series
+T.tkId = Services.save({ type: "tankarr", name: "Tankarr", url: "http://127.0.0.1:8765/tk", apiKey: "k1" })
+T.tkp = pageStack.push("$P/tankarr/TankarrPage.qml", { service: Services.get(T.tkId) })
+---
+void 0
+---
+expect(T.tkp.all.length === 2 && T.tkp.loadError === "", "tankarr: library: " + T.tkp.all.length + " " + T.tkp.loadError)
+T.tkp.filter = "titan"
+expect(T.tkp.shown.count === 1 && T.tkp.all[T.tkp.shown.get(0).idx].title === "ATTACK ON TITAN", "tankarr: filter by title: " + T.tkp.shown.count)
+T.tkp.filter = "kyojin"
+expect(T.tkp.shown.count === 1, "tankarr: filter by the original title")
+T.tkp.filter = ""
+T.tks = pageStack.push("$P/tankarr/TankarrSeriesPage.qml", { service: Services.get(T.tkId), seriesId: T.tkp.all[0].id, info: T.tkp.all[0] })
+---
+void 0
+---
+expect(T.tks.books.length === 4 && T.tks.info.title === "ATTACK ON TITAN", "tankarr: series and its volumes: " + T.tks.books.length + " " + T.tks.loadError)
+T.tks.setVolume(T.tks.books[3], "ignored")
+---
+void 0
+---
+expect(T.tks.books[3].ignored === true && T.tks.books[3].volume_monitor_state === "ignored", "tankarr: a volume ignored")
+T.tks.action(function(a, s, id, cb) { a.call(s, "POST", "/api/manga/" + id + "/search", {}, cb) }, "Searching")
+---
+void 0
+---
+pageStack.pop()
+T.tkl = pageStack.push("$P/tankarr/TankarrListPage.qml", { service: Services.get(T.tkId), view: "wanted" })
+---
+void 0
+---
+expect(T.tkl.rows.length === 1 && T.tkl.line(T.tkl.rows[0]).indexOf("Volume 3") > 0, "tankarr: wanted: " + T.tkl.rows.length + " " + (T.tkl.rows[0] ? T.tkl.line(T.tkl.rows[0]) : T.tkl.loadError))
+T.tkl.setView("queue")
+---
+void 0
+---
+expect(T.tkl.rows.length === 5 && T.tkl.line(T.tkl.rows[0]).indexOf("25 %") >= 0 && T.tkl.line(T.tkl.rows[1]).indexOf("Ready to import") === 0,
+       "tankarr: queue: " + T.tkl.rows.length + " " + (T.tkl.rows[1] ? T.tkl.line(T.tkl.rows[1]) : T.tkl.loadError))
+T.tkl.torrentAction(T.tkl.rows[1].x, false)
+---
+void 0
+---
+expect(T.tkl.rows[1].x.status === "imported" && !T.tkl.busy[4], "tankarr: a torrent imported: " + T.tkl.rows[1].x.status)
+T.tkl.torrentAction(T.tkl.rows[2].x, true)
+---
+void 0
+---
+expect(T.tkl.rows[2].x.status === "queued", "tankarr: a failed torrent retried: " + T.tkl.rows[2].x.status)
+pageStack.pop()
+T.tka = pageStack.push("$P/tankarr/TankarrAddPage.qml", { service: Services.get(T.tkId) })
+---
+T.tka.search("dragon ball")
+---
+void 0
+---
+expect(T.tka.results.length === 2 && T.tka.results[0].in_library === true, "tankarr: find: " + T.tka.results.length + " " + T.tka.searchError)
+T.tka.add(T.tka.results[1])
+---
+void 0
+---
+expect(T.tka.added["mb:21481"] === true, "tankarr: added")
+pageStack.pop(); pageStack.pop()
+---
+// --- Discover manga: AniList details, matched in Tankarr by AniList id (already in the library), the Discover tab
+Services.onlineManga = true
+T.mdp = pageStack.push("$P/tankarr/MangaDetailPage.qml", { seed: { anilistId: "30042", title: "Dragon Ball" }, serviceId: T.tkId })
+---
+void 0
+---
+void 0
+---
+expect(T.mdp.info && T.mdp.info.authors.join() === "Akira Toriyama" && T.mdp.inLibrary && T.mdp.match.library_manga_id === "8878cd6e",
+       "manga: details and the Tankarr match: " + T.mdp.loadError + " " + T.mdp.matchError)
+pageStack.pop()
+expect(app.discoverKinds.indexOf("manga") >= 0, "manga: a Discover tab with a Tankarr and the switch on: " + app.discoverKinds.join(","))
+Services.setSetting("mangaGenres", JSON.stringify(["Horror"]))
+Services.setSetting("discoverKind", "manga")
+T.mgd = pageStack.push("$P/arr/DiscoverPage.qml")
+---
+void 0
+---
+T.mt = function(i) { return T.mgd.mangaRow(i).items.map(function(x) { return x.title + (x.inLibrary ? "*" : "") }).join(",") }
+expect(T.mgd.manga && T.mgd.mangaRows.join(",") === "trending,popular,top,genre:Horror", "manga tab: rows " + T.mgd.mangaRows.join(","))
+expect(T.mgd.recentRow() && T.mgd.recentRow().items.length === 1 && T.mgd.recentRow().items[0].title === "ATTACK ON TITAN",
+       "manga tab: recently downloaded from Tankarr: " + (T.mgd.recentRow() ? T.mgd.recentRow().items.map(function(x) { return x.title }).join() : "none"))
+T.mgd.open(T.mgd.recentRow().items[0])
+---
+void 0
+---
+expect(top().seriesId === "d05ed5d1-edd9-4db9-a3af-de8c7270c345", "manga tab: a recent tile opens the series in Tankarr")
+pageStack.pop()
+expect(T.mt(0) === "Blink Master of the Magic Academy,Dragon Ball*" && T.mt(2) === "Berserk,One Piece" && T.mt(3) === "Chainsaw Man",
+       "manga rows: " + T.mt(0) + " | " + T.mt(2) + " | " + T.mt(3))
+T.mgd.open(T.mgd.mangaRow(2).items[0])
+---
+void 0
+---
+expect(top().seed.title === "Berserk" && top().serviceId === T.tkId, "manga tab: a tile opens its page")
+pageStack.pop(); pageStack.pop()
+Services.setSetting("discoverKind", "")
+Services.setSetting("mangaGenres", "[]")
+Services.onlineManga = false
+expect(app.discoverKinds.indexOf("manga") < 0, "manga: no tab with the switch off")
+Services.remove(T.tkId)
+---
 // --- Proxmox and Unraid (built from their API docs; mock only)
 T.pxId = Services.save({ type: "proxmox", name: "Proxmox", url: "http://127.0.0.1:8765/px", apiKey: "root@pam!soarr=secret" })
 T.pxp = pageStack.push("$P/server/ProxmoxPage.qml", { service: Services.get(T.pxId) })

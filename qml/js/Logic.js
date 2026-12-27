@@ -5,6 +5,7 @@
 .import "Tautulli.js" as Tautulli
 .import "Tracearr.js" as Tracearr
 .import "Mylar.js" as Mylar
+.import "Tankarr.js" as Tankarr
 .import "Jackett.js" as Jackett
 .import "Newznab.js" as Newznab
 .import "Proxmox.js" as Proxmox
@@ -30,6 +31,9 @@ var types = {
                    port: 8789, keyPage: "settings/general" },
     // Mylar3 (comics): Headphones' API, not the *arrs' (its own pages)
     mylar3:      { label: "Mylar3",      category: "media",     page: "mylar/MylarPage.qml", port: 8090, keyPage: "config" },
+    // Tankarr (manga, manhwa, comics): its own API, the key in X-Api-Key. No keyPage: its server answers any deeper
+    // address with {"detail":"Authentication required"} until logged in, so the key button opens its front page (login)
+    tankarr:     { label: "Tankarr",     category: "media",     page: "tankarr/TankarrPage.qml", port: 8787 },
     nzbget:      { label: "NZBGet",      category: "download",  page: "download/NzbgetPage.qml", port: 6789 },
     sabnzbd:     { label: "SABnzbd",     category: "download",  page: "download/SabnzbdPage.qml",
                    port: 8080, keyPage: "config/general/" },
@@ -115,6 +119,7 @@ function keyHint(type) {
     if (type === "tautulli") return qsTr("In Tautulli: Settings → Web Interface → API (optional: without a key Soarr only opens Tautulli)")
     if (type === "tracearr") return qsTr("In Tracearr: Settings → Data & API → API")
     if (type === "mylar3") return qsTr("In Mylar3: Settings → Web Interface → API (tick Enable API, generate, save)")
+    if (type === "tankarr") return qsTr("In Tankarr: Settings → Security → API key")
     if (type === "jackett") return qsTr("In Jackett: the API key at the top of its page. Its admin password below only if one is set")
     if (type === "newznab") return qsTr("The indexer's API key (on its site, under your profile or API). An indexer in Prowlarr: Prowlarr's key, address http://nas:9696/<the indexer's id>")
     if (!info(type).keyPage) return ""
@@ -305,6 +310,9 @@ function test(api, svc, cb) {
     case "mylar3":
         Mylar.version(api, svc, function(ok, st, d, err) { if (ok) cb(true, d); else fail(st, err) })
         break
+    case "tankarr":
+        Tankarr.version(api, svc, function(ok, st, d, err) { if (ok) cb(true, d); else fail(st, err) })
+        break
     case "jackett":
         Jackett.version(api, svc, function(ok, st, d, err) { if (ok) cb(true, d); else fail(st, err) })
         break
@@ -390,6 +398,9 @@ function summary(api, svc, cbIn) {
         break
     case "mylar3":
         Mylar.summary(apiIn, svc, function(ok, text) { if (!ok) return fail(0, text); cb(true, text, 0) })
+        break
+    case "tankarr":
+        Tankarr.summary(apiIn, svc, function(ok, text) { if (!ok) return fail(0, text); cb(true, text, 0) })
         break
     case "tracearr":
         Tracearr.activity(apiIn, svc, function(ok, a, err) {

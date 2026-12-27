@@ -60,6 +60,7 @@ Page {
         var svc = service
         fn(Api, svc, comicId, function(ok, st, d, err) {
             app.notify(ok ? okText : err)
+            if (ok) app.store.touched(svc)
             if (ok && alive()) page.load()
         })
     }
@@ -96,6 +97,7 @@ Page {
         remorse.execute(withFiles ? qsTr("Deleting with files") : qsTr("Deleting"), function() {
             Mylar.remove(Api, svc, id, withFiles, function(ok, st, d, err) {
                 app.notify(ok ? qsTr("Deleted: %1").arg(name) : err)
+                if (ok) app.store.touched(svc)
                 if (ok && alive() && pageStack.currentPage === page) pageStack.pop()
             })
         })
